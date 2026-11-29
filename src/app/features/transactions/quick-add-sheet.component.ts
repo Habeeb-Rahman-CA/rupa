@@ -51,6 +51,13 @@ import { environment } from '../../../environments/environment';
 
 const NEW_CATEGORY = '__new__';
 
+/**
+ * Lifecycle of the AI voice input bar. Errors are carried separately in
+ * `voiceError` so they can be shown alongside either `idle` or
+ * `transcription` (a failed parse keeps the transcript on screen).
+ */
+type VoicePhase = 'idle' | 'listening' | 'processing' | 'transcription';
+
 export interface QuickAddSheetData {
   defaultKind?: CategoryKind;
 }
@@ -165,43 +172,98 @@ export interface QuickAddSheetData {
       }
 
       @if (sttBeta) {
-      <div class="voice-bar">
+      <div
+        class="voice-bar"
+        [attr.data-state]="voicePhase()"
+        [class.has-error]="voiceError() !== null"
+      >
         <button
           type="button"
           class="voice-btn"
-          [class.recording]="recordingVoice()"
-          [disabled]="submitting() || scanningBill() || processingVoice()"
+          [class.is-listening]="recordingVoice()"
+          [disabled]="
+            submitting() || scanningBill() || processingVoice() || voicePhase() === 'transcription'
+          "
           (click)="onVoiceRecord()"
           [title]="
             processingVoice()
               ? 'Processing recording'
               : recordingVoice()
                 ? 'Stop recording'
-                : 'Voice input'
+                : 'Tap to speak'
           "
         >
-          <lucide-icon
-            [name]="recordingVoice() ? 'stop-circle' : 'mic'"
-            class="voice-btn-icon"
-            [class.pulse]="recordingVoice()"
-          />
-          <span>
-            {{ processingVoice() ? 'Processing…' : recordingVoice() ? 'Listening…' : 'Voice input' }}
+          <span class="voice-ai-mark" aria-hidden="true">
+            <span class="voice-ai-clip">
+              <img class="voice-ai-logo" src="bilet-ai%20logo.png" alt="" />
+              @if (processingVoice()) {
+                <span class="voice-ai-sheen"></span>
+              }
+            </span>
           </span>
-          @if (!recordingVoice() && !processingVoice()) {
-            <span class="voice-beta-badge">Beta</span>
+          <span class="voice-label">
+            {{
+              processingVoice()
+                ? 'Processing…'
+                : recordingVoice()
+                  ? 'Listening…'
+                  : 'Tap to speak'
+            }}
+          </span>
+          @if (recordingVoice()) {
+            <span class="voice-wave" aria-hidden="true">
+              @for (bar of waveBars; track bar) {
+                <i [style.animation-delay.ms]="bar * 85"></i>
+              }
+            </span>
           }
         </button>
-        @if (processingVoice()) {
-          <span class="voice-processing" role="status" aria-live="polite">
-            <mat-spinner diameter="16" class="voice-spinner" />
-            <span class="voice-processing-text">{{ voiceStatus() }}</span>
-          </span>
-        } @else if (recordingVoice()) {
-          <span class="voice-hint">Speak your entries, then tap to stop</span>
-        }
-        @if (voiceRawText() && !processingVoice()) {
-          <p class="voice-heard">Heard: {{ voiceRawText() }}</p>
+
+        @if (recordingVoice() || processingVoice() || voicePhase() === 'transcription' || voiceError()) {
+        <div class="voice-status" aria-live="polite">
+          @if (recordingVoice()) {
+            <span class="voice-hint">Speak your entries, then tap to stop</span>
+          }
+
+          @if (processingVoice()) {
+            <span class="voice-processing" role="status" aria-live="polite">
+              <mat-spinner diameter="16" class="voice-spinner" />
+              <span class="voice-processing-text">{{ voiceStatus() }}</span>
+            </span>
+          }
+
+          @if (voicePhase() === 'transcription') {
+            <div class="voice-result" role="group" aria-label="Confirm voice transcription">
+              <span class="voice-transcript" [attr.title]="voiceRawText()" aria-live="polite">
+                <lucide-icon name="sparkles" class="voice-ai-glyph" aria-hidden="true" />
+                <span class="voice-transcript-text">{{ voiceRawText() }}</span>
+              </span>
+              <button
+                type="button"
+                class="voice-confirm"
+                (click)="confirmVoiceTranscript()"
+                title="Continue with AI"
+              >
+                <lucide-icon name="check" class="voice-action-icon" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="voice-retry"
+                (click)="retryVoice()"
+                title="Record again"
+              >
+                <lucide-icon name="refresh-cw" class="voice-action-icon" aria-hidden="true" />
+              </button>
+            </div>
+          }
+
+          @if (voiceError()) {
+            <span class="voice-error" role="alert">
+              <lucide-icon name="alert-circle" class="voice-error-icon" aria-hidden="true" />
+              <span>{{ voiceError() }}</span>
+            </span>
+          }
+        </div>
         }
       </div>
       }
@@ -388,7 +450,7 @@ export interface QuickAddSheetData {
         padding: 8px 14px;
         background: var(--app-surface);
         border: 1px solid var(--app-hairline);
-        border-radius: var(--app-radius-lg);
+        border-radius: 12px;
         box-shadow: var(--app-shadow-sm);
       }
       .scan-tag {
@@ -469,77 +531,192 @@ export interface QuickAddSheetData {
         animation: ai-blink 1.2s ease-in-out infinite;
       }
 
+      /* ------------------------------------------------------------------
+       * AI voice input — premium, glass-surfaced assistant bar.
+       * States are driven by [data-state] on .voice-bar:
+       *   idle | listening | processing | transcription
+       * ------------------------------------------------------------------ */
       .voice-bar {
+        position: relative;
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 10px;
-        padding: 10px 14px;
-        background: var(--app-surface);
-        border: 1px solid var(--app-hairline);
-        border-radius: var(--app-radius-lg);
-        box-shadow: var(--app-shadow-sm);
+        padding: 0;
         margin-top: 8px;
+        border-radius: 12px;
+        background-color: var(--app-surface);
+        background-image: linear-gradient(
+          150deg,
+          rgba(255, 255, 255, 0.34),
+          rgba(255, 255, 255, 0) 45%
+        );
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: var(--app-shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        overflow: hidden;
+        transition: border-color 0.25s ease, box-shadow 0.25s ease;
       }
+      .voice-bar[data-state='listening'],
+      .voice-bar[data-state='processing'] {
+        border-color: rgba(107, 114, 128, 0.45);
+        padding: 0 0 8px;
+      }
+      .voice-bar.has-error {
+        border-color: rgba(239, 68, 68, 0.4);
+      }
+
+      .voice-status {
+        padding: 4px 12px 4px;
+      }
+
       .voice-btn {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        padding: 7px 14px;
-        border: 1px solid var(--app-hairline);
-        border-radius: 10px;
-        background: transparent;
-        color: var(--app-ink-muted);
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      .voice-btn:not([disabled]):hover {
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-        border-color: var(--app-accent);
-      }
-      .voice-btn.recording {
-        background: var(--app-negative);
-        border-color: var(--app-negative);
-        color: #fff;
-      }
-      .voice-btn.recording:hover {
-        background: var(--app-negative);
-        border-color: var(--app-negative);
-      }
-      .voice-btn[disabled] {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-      .voice-beta-badge {
+        position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        margin-left: 6px;
-        padding: 1px 7px;
-        border: 1px solid var(--app-accent);
-        border-radius: 10px;
+        gap: 9px;
+        padding: 8px 12px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 12px;
         background: var(--app-accent-soft);
-        color: var(--app-accent);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-        text-transform: uppercase;
-        opacity: 0.9;
+        color: var(--app-ink);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        cursor: pointer;
+        transition:
+          background-color 0.2s ease,
+          color 0.2s ease,
+          border-color 0.2s ease,
+          box-shadow 0.25s ease,
+          transform 0.15s ease;
+        width: 100%;
       }
-      .voice-btn-icon {
-        width: 16px;
-        height: 16px;
+      .voice-btn:not([disabled]):hover {
+        border-color: var(--app-ink);
+        box-shadow:
+          0 0 0 4px var(--app-accent-soft),
+          0 8px 16px -12px rgba(15, 17, 20, 0.7);
       }
-      .voice-btn-icon.pulse {
-        animation: ai-pulse 2s ease-in-out infinite;
-        color: #fff !important;
+      .voice-btn:not([disabled]):active {
+        transform: translateY(1px);
       }
+      .voice-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .voice-btn[disabled] {
+        cursor: default;
+        opacity: 0.72;
+      }
+      .voice-label {
+        white-space: nowrap;
+      }
+
+      /* Brand mark: gradient-ringed AI tile with a breathing halo. */
+      .voice-ai-mark {
+        position: relative;
+        display: inline-flex;
+        width: 28px;
+        height: 28px;
+        flex: 0 0 auto;
+        padding: 1.5px;
+        border-radius: 10px;
+        background: linear-gradient(145deg, #0b0d10 0%, #4b5563 55%, #e5e7eb 100%);
+        box-shadow:
+          0 2px 8px -4px rgba(15, 17, 20, 0.7),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+      /* Clips the logo + sheen; kept separate so the halo isn't clipped. */
+      .voice-ai-clip {
+        position: relative;
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 8.5px;
+        overflow: hidden;
+      }
+      .voice-ai-mark::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        animation: voice-breathe 2.8s ease-in-out infinite;
+      }
+      .voice-btn.is-listening .voice-ai-mark::after {
+        animation-duration: 1.5s;
+      }
+      /* Keeps the dark tile readable when the pill inverts to near-black. */
+      .voice-btn.is-listening .voice-ai-mark {
+        background: linear-gradient(145deg, #f3f4f6 0%, #9ca3af 60%, #6b7280 100%);
+      }
+      .voice-ai-logo {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      /* Shimmer sweeping across the mark while the AI is thinking. */
+      .voice-ai-sheen {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: linear-gradient(
+          115deg,
+          rgba(255, 255, 255, 0) 32%,
+          rgba(255, 255, 255, 0.75) 50%,
+          rgba(255, 255, 255, 0) 68%
+        );
+        transform: translateX(-130%);
+        animation: voice-sheen 1.5s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      /* Listening: inverted pill + live waveform. */
+      .voice-btn.is-listening {
+        background-color: var(--app-accent);
+        background-image: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.18),
+          rgba(255, 255, 255, 0) 60%
+        );
+        border-color: transparent;
+        color: var(--app-ink-inverse);
+        box-shadow:
+          0 12px 24px -18px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      }
+      .voice-btn.is-listening:not([disabled]):hover {
+        border-color: transparent;
+        box-shadow:
+          0 12px 24px -16px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+      .voice-wave {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 15px;
+        margin-left: 2px;
+        color: inherit;
+      }
+      .voice-wave i {
+        display: block;
+        width: 3px;
+        height: 100%;
+        border-radius: 3px;
+        background: currentColor;
+        transform-origin: center;
+        animation: voice-wave 1s ease-in-out infinite;
+      }
+
       .voice-hint {
         font-size: 12px;
         color: var(--app-ink-muted);
         flex: 1 1 auto;
       }
+
       .voice-processing {
         display: inline-flex;
         align-items: center;
@@ -547,25 +724,199 @@ export interface QuickAddSheetData {
         flex: 1 1 auto;
         min-width: 0;
         font-size: 12px;
-        color: var(--app-ink-muted);
       }
       .voice-spinner {
         display: block;
         width: 16px;
         height: 16px;
         flex: 0 0 auto;
-        --mdc-circular-progress-active-indicator-color: var(--app-accent);
+        --mdc-circular-progress-active-indicator-color: var(--app-ink);
       }
       .voice-processing-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        background-image: linear-gradient(
+          100deg,
+          var(--app-ink-muted) 25%,
+          var(--app-ink) 45%,
+          var(--app-ink-muted) 65%
+        );
+        background-size: 200% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: voice-shimmer-text 1.6s linear infinite;
+      }
+
+      /* Transcription received — confirm before anything is sent to the AI. */
+      .voice-result {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 0 0 8px;
+      }
+      .voice-transcript {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: 1 1 180px;
+        min-width: 0;
+        padding: 6px 11px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 12px;
+        background: var(--app-accent-soft);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+      .voice-ai-glyph {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+        color: var(--app-ink);
+        opacity: 0.8;
+      }
+      .voice-transcript-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        line-height: 1.35;
+        color: var(--app-ink);
+      }
+      .voice-confirm,
+      .voice-retry {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        cursor: pointer;
+        transition:
+          box-shadow 0.2s ease,
+          background-color 0.2s ease,
+          border-color 0.2s ease,
+          color 0.2s ease,
+          transform 0.15s ease;
+      }
+      .voice-confirm {
+        border: 1px solid transparent;
+        background-color: var(--app-accent);
+        background-image: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.18),
+          rgba(255, 255, 255, 0) 55%
+        );
+        color: var(--app-ink-inverse);
+        box-shadow:
+          0 10px 18px -14px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      }
+      .voice-confirm:hover {
+        box-shadow:
+          0 12px 20px -12px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+      .voice-confirm:active {
+        transform: translateY(1px);
+      }
+      .voice-retry {
+        background: transparent;
+        border: 1px solid var(--app-hairline);
+        color: var(--app-ink-muted);
+      }
+      .voice-retry:hover {
+        background: var(--app-accent-soft);
+        border-color: var(--app-ink);
+        color: var(--app-ink);
+      }
+      .voice-retry:active {
+        transform: translateY(1px);
+      }
+      .voice-confirm:focus-visible,
+      .voice-retry:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .voice-action-icon {
+        width: 13px;
+        height: 13px;
+      }
+
+      .voice-error {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1 1 100%;
+        min-width: 0;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .voice-error-icon {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+      }
+      .voice-error > span {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .voice-heard {
-        margin: 6px 14px 0;
-        font-size: 12.5px;
-        color: var(--app-accent);
-        font-weight: 600;
+
+      @keyframes voice-breathe {
+        0%,
+        100% {
+          box-shadow: 0 0 0 0 rgba(107, 114, 128, 0.38);
+        }
+        50% {
+          box-shadow: 0 0 0 7px rgba(107, 114, 128, 0);
+        }
+      }
+      @keyframes voice-wave {
+        0%,
+        100% {
+          transform: scaleY(0.25);
+          opacity: 0.55;
+        }
+        50% {
+          transform: scaleY(1);
+          opacity: 1;
+        }
+      }
+      @keyframes voice-sheen {
+        0% {
+          transform: translateX(-130%);
+        }
+        60%,
+        100% {
+          transform: translateX(130%);
+        }
+      }
+      @keyframes voice-shimmer-text {
+        to {
+          background-position: -200% 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .voice-ai-mark::after,
+        .voice-ai-sheen,
+        .voice-wave i,
+        .voice-processing-text {
+          animation: none;
+        }
       }
 
       @keyframes ai-pulse {
@@ -611,10 +962,14 @@ export class QuickAddSheetComponent {
   readonly newCategoryName = signal('');
   readonly notes = signal('');
   readonly scanProgress = signal(0);
-  readonly recordingVoice = signal(false);
-  readonly processingVoice = signal(false);
+  readonly voicePhase = signal<VoicePhase>('idle');
+  readonly recordingVoice = computed(() => this.voicePhase() === 'listening');
+  readonly processingVoice = computed(() => this.voicePhase() === 'processing');
   readonly voiceStatus = signal('');
   readonly voiceRawText = signal('');
+  readonly voiceError = signal<string | null>(null);
+  /** Waveform bar count for the listening state (staggered by inline delay). */
+  readonly waveBars = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   readonly sttBeta = environment.sttBeta;
 
   readonly paymentMode = signal<PaymentMode>('bank');
@@ -881,25 +1236,19 @@ export class QuickAddSheetComponent {
   }
 
   async onVoiceRecord(): Promise<void> {
-    if (this.recordingVoice()) {
-      this.recordingVoice.set(false);
-      this.processingVoice.set(true);
-      this.voiceStatus.set('Stopping recording…');
-      try {
-        const result = await this.audioCapture.stopRecording();
-        await this.processVoiceAudio(result.blob);
-      } catch (err: unknown) {
-        this.snack.open(errorText(err, 'Failed to record audio.'), 'Dismiss', {
-          duration: 4000,
-        });
-      } finally {
-        // Always drop the loader — even on failure — so the bar never looks stuck.
-        this.processingVoice.set(false);
-        this.voiceStatus.set('');
-      }
+    const phase = this.voicePhase();
+    if (phase === 'processing' || phase === 'transcription') return;
+
+    if (phase === 'listening') {
+      await this.stopVoiceRecording();
       return;
     }
 
+    await this.startVoiceRecording();
+  }
+
+  /** Opens the mic for a fresh recording (also used by the Retry action). */
+  private async startVoiceRecording(): Promise<void> {
     // Consent gate: audio is sent to an external STT provider.
     if (!this.aiConsent.granted()) {
       const allowed = await openAiConsent(this.dialog);
@@ -915,65 +1264,98 @@ export class QuickAddSheetComponent {
       this.aiConsent.grant();
     }
 
-    this.recordingVoice.set(true);
+    this.voicePhase.set('listening');
     this.voiceRawText.set('');
+    this.voiceError.set(null);
     try {
       await this.audioCapture.startRecording();
     } catch (err: unknown) {
-      this.recordingVoice.set(false);
-      this.snack.open(errorText(err, 'Voice input unavailable.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.voicePhase.set('idle');
+      this.voiceError.set(errorText(err, 'Voice input unavailable.'));
     }
   }
 
-  private async processVoiceAudio(blob: Blob): Promise<void> {
-    let transcript: string;
+  /** Stops the microphone and hands the captured audio to transcription. */
+  private async stopVoiceRecording(): Promise<void> {
+    this.voicePhase.set('processing');
+    this.voiceStatus.set('Stopping recording…');
+    try {
+      const result = await this.audioCapture.stopRecording();
+      await this.transcribeVoiceAudio(result.blob);
+    } catch (err: unknown) {
+      this.voicePhase.set('idle');
+      this.voiceError.set(errorText(err, 'Failed to record audio.'));
+    } finally {
+      // Always drop the status line — even on failure — so the bar never looks stuck.
+      this.voiceStatus.set('');
+    }
+  }
+
+  /**
+   * Speech-to-text only. The transcript is deliberately parked in the
+   * `transcription` phase: nothing is sent to the AI parser until the user
+   * presses Confirm (Retry throws it away and records again).
+   */
+  private async transcribeVoiceAudio(blob: Blob): Promise<void> {
     this.voiceStatus.set('Transcribing what you said…');
+    let transcript: string;
     try {
       transcript = await this.speechToText.transcribe(blob, { languageCode: 'en' });
     } catch (err: unknown) {
-      this.snack.open(errorText(err, 'Could not transcribe audio.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.voicePhase.set('idle');
+      this.voiceError.set(errorText(err, 'Could not transcribe audio.'));
       return;
     }
 
     if (!transcript || !transcript.trim()) {
-      this.snack.open(
-        'No speech detected. Please try again or enter manually.',
-        undefined,
-        { duration: 4000 },
-      );
+      this.voicePhase.set('idle');
+      this.voiceError.set('No speech detected. Please try again or enter manually.');
       return;
     }
 
     this.voiceRawText.set(transcript);
+    this.voiceError.set(null);
+    this.voicePhase.set('transcription');
+  }
+
+  /** Confirm action: send the recognised text to the AI and show the preview. */
+  confirmVoiceTranscript(): void {
+    const transcript = this.voiceRawText().trim();
+    if (!transcript) return;
+    void this.parseAndPreviewVoice(transcript);
+  }
+
+  /** Retry action: discard the transcript and record again. */
+  retryVoice(): void {
+    this.voicePhase.set('idle');
+    this.voiceRawText.set('');
+    this.voiceError.set(null);
+    void this.startVoiceRecording();
+  }
+
+  private async parseAndPreviewVoice(transcript: string): Promise<void> {
+    this.voicePhase.set('processing');
+    this.voiceError.set(null);
     this.voiceStatus.set('Reading your entries…');
 
-    let entries;
+    let entries: VoiceEntry[];
     try {
       entries = (await this.voiceParser.parse(transcript, this.relevantCategories())).entries;
     } catch (err: unknown) {
-      this.snack.open(errorText(err, 'Failed to parse voice entries.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.voiceStatus.set('');
+      this.voicePhase.set('transcription');
+      this.voiceError.set(errorText(err, 'Failed to parse voice entries.'));
       return;
     }
 
     if (entries.length === 0) {
-      this.snack.open(
-        'No entries could be parsed from what you said.',
-        undefined,
-        { duration: 4000 },
-      );
+      this.voiceStatus.set('');
+      this.voicePhase.set('transcription');
+      this.voiceError.set('No entries could be parsed from what you said.');
       return;
     }
 
-    // Work is done — hide the loader before the preview takes over the screen.
-    this.processingVoice.set(false);
-    this.voiceStatus.set('');
-
+    this.voiceStatus.set('Opening preview…');
     const ref = this.dialog.open<VoicePreviewComponent, VoicePreviewData, VoiceEntry[]>(
       VoicePreviewComponent,
       {
@@ -982,7 +1364,13 @@ export class QuickAddSheetComponent {
     );
 
     const confirmed = await firstValueFrom(ref.afterClosed());
-    if (!confirmed || confirmed.length === 0) return;
+    this.voiceStatus.set('');
+
+    if (!confirmed || confirmed.length === 0) {
+      // Preview dismissed — keep the transcript so it can be re-confirmed.
+      this.voicePhase.set('transcription');
+      return;
+    }
 
     await this.saveVoiceEntries(confirmed);
   }
@@ -1021,8 +1409,9 @@ export class QuickAddSheetComponent {
       }
     }
 
-    this.recordingVoice.set(false);
+    this.voicePhase.set('idle');
     this.voiceRawText.set('');
+    this.voiceError.set(null);
 
     if (errors.length > 0) {
       this.snack.open(errors.join('; '), 'Dismiss', { duration: 5000 });
