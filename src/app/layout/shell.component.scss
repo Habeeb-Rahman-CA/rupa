@@ -89,19 +89,17 @@
 }
 
 // ---------- Bottom nav (mobile) --------------------------------------------
+// Layout only: tabs sit together in a left pill, the add button floats at the
+// bottom-right end of the bar.
 .bottom-nav {
   position: fixed;
   left: 16px;
   right: 16px;
   bottom: calc(14px + env(safe-area-inset-bottom));
   height: 58px;
-  display: grid;
-  grid-template-columns: 1fr 1fr auto 1fr 1fr;
+  display: flex;
   align-items: center;
-  padding: 4px 8px;
-  background: var(--app-surface);
-  border-radius: 999px;
-  box-shadow: var(--app-shadow-lg);
+  gap: 12px;
   z-index: 20;
   isolation: isolate;
   view-transition-name: bottom-nav;
@@ -110,6 +108,20 @@
   will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+}
+
+.nav-pill {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 58px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  padding: 4px 8px;
+  background: var(--app-surface);
+  border-radius: 999px;
+  box-shadow: var(--app-shadow-lg);
 }
 
 .active-pill {
@@ -181,7 +193,6 @@
   box-shadow:
     0 6px 14px rgba(11, 13, 16, 0.28),
     0 2px 4px rgba(15, 17, 20, 0.10);
-  transform: translateY(-6px) translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.18s ease;

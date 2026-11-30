@@ -86,24 +86,26 @@
     </main>
 
     <nav class="bottom-nav" #bottomNav>
-      <div
-        class="active-pill"
-        [class.animated]="pillAnimated()"
-        [style.left]="pillStyle().left"
-        [style.width]="pillStyle().width"
-        [style.opacity]="pillStyle().opacity"
-      ></div>
-      @for (item of navLeft; track item.path) {
-        <a
-          [routerLink]="item.path"
-          routerLinkActive="active"
-          class="tab"
-          [attr.aria-label]="item.label"
-          (click)="onTabClick($event, item.path)"
-        >
-          <lucide-icon [name]="item.icon" />
-        </a>
-      }
+      <div class="nav-pill">
+        <div
+          class="active-pill"
+          [class.animated]="pillAnimated()"
+          [style.left]="pillStyle().left"
+          [style.width]="pillStyle().width"
+          [style.opacity]="pillStyle().opacity"
+        ></div>
+        @for (item of navLeft.concat(navRight); track item.path) {
+          <a
+            [routerLink]="item.path"
+            routerLinkActive="active"
+            class="tab"
+            [attr.aria-label]="item.label"
+            (click)="onTabClick($event, item.path)"
+          >
+            <lucide-icon [name]="item.icon" />
+          </a>
+        }
+      </div>
       <button
         class="fab"
         (click)="openQuickAdd()"
@@ -112,17 +114,6 @@
       >
         <lucide-icon name="plus" />
       </button>
-      @for (item of navRight; track item.path) {
-        <a
-          [routerLink]="item.path"
-          routerLinkActive="active"
-          class="tab"
-          [attr.aria-label]="item.label"
-          (click)="onTabClick($event, item.path)"
-        >
-          <lucide-icon [name]="item.icon" />
-        </a>
-      }
     </nav>
   </div>
 } @else {
