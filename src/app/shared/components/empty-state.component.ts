@@ -9,7 +9,11 @@ import { LucideAngularModule } from 'lucide-angular';
   template: `
     <div class="empty app-card">
       <div class="icon-wrap">
-        <lucide-icon [name]="icon()" aria-hidden="true" />
+        @if (image()) {
+          <img class="icon-img" [src]="image()" alt="" aria-hidden="true" />
+        } @else {
+          <lucide-icon [name]="icon()" aria-hidden="true" />
+        }
       </div>
       <h2>{{ title() }}</h2>
       @if (message()) {
@@ -40,6 +44,12 @@ import { LucideAngularModule } from 'lucide-angular';
         width: 26px;
         height: 26px;
       }
+      .icon-img {
+        width: 30px;
+        height: 30px;
+        object-fit: contain;
+        border-radius: 8px;
+      }
       h2 {
         margin: 0 0 4px;
         font-size: 16px;
@@ -57,6 +67,8 @@ import { LucideAngularModule } from 'lucide-angular';
 })
 export class EmptyStateComponent {
   readonly icon = input<string>('inbox');
+  /** Optional image (e.g. a logo) rendered instead of the lucide icon. */
+  readonly image = input<string>('');
   readonly title = input<string>('Nothing here yet');
   readonly message = input<string>('');
 }

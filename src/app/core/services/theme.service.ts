@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { DEVICE_KEYS } from '../config/storage-keys';
 
 const THEME_KEY = DEVICE_KEYS.THEME;
@@ -11,6 +11,15 @@ export class ThemeService {
 
   readonly theme = this.storedTheme.asReadonly();
   readonly isDark = signal(false);
+
+  /**
+   * Logo artwork for the current theme — deliberately inverted: the
+   * dark-mode art is shown on light backgrounds and the default art on
+   * dark backgrounds.
+   */
+  readonly biletLogo = computed(() =>
+    this.isDark() ? 'bilet-ai-animated-logo.gif' : 'bilet-logo-dark-mode-animated.gif',
+  );
 
   constructor() {
     // Load saved preference on init.

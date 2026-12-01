@@ -1,0 +1,892 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { Router } from '@angular/router';
+
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { LucideAngularModule } from 'lucide-angular';
+
+import { PageHeaderComponent } from '../../shared/components/page-header.component';
+import { EmptyStateComponent } from '../../shared/components/empty-state.component';
+import { openConfirm } from '../../shared/components/confirm-dialog.component';
+import { AiChatMessageComponent } from './components/ai-chat-message.component';
+import {
+  AiQuickActionsComponent,
+  AiQuickActionType,
+} from './components/ai-quick-actions.component';
+import { AiConsentService } from '../../core/services/ai-consent.service';
+import { ThemeService } from '../../core/services/theme.service';
+import {
+  AiConversation,
+  AiFinancialAssistantService,
+} from '../../core/services/ai-financial-assistant.service';
+import { AppSettingsService } from '../../core/services/app-settings.service';
+import { errText } from '../../shared/utils/error-utils';
+
+/** A quick-action answer flattened for rendering. */
+interface QuickResult {
+  action: AiQuickActionType;
+  summary: string;
+  groups: Array<{ label: string; items: string[] }>;
+}
+
+const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
+  health: { title: 'Financial Health', icon: 'gauge' },
+  insights: { title: 'Spending Insights', icon: 'trending-up' },
+  savings: { title: 'Savings Recommendations', icon: 'piggy-bank' },
+};
+
+/**
+ * AI Financial Assistant: a consent-gated chat over the user's own
+ * aggregated data plus the three one-shot quick actions.
+ *
+ * Everything stateful lives in `AiFinancialAssistantService`; this page only
+ * handles layout, the composer and rendering.
+ */
+@Component({
+  selector: 'app-ai-assistant-page',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    MatButtonModule,
+    LucideAngularModule,
+    PageHeaderComponent,
+    EmptyStateComponent,
+    AiChatMessageComponent,
+    AiQuickActionsComponent,
+  ],
+  template: `
+    <app-page-header title="Rūpa Intelligence" subtitle="Smarter financial decisions with BiletAI.">
+      <button
+        class="icon-btn toggle-list"
+        type="button"
+        (click)="toggleList()"
+        aria-label="Show conversations"
+        title="Conversations"
+      >
+        <lucide-icon name="inbox" />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        (click)="newConversation()"
+        aria-label="New conversation"
+        title="New conversation"
+      >
+        <lucide-icon name="plus" />
+      </button>
+    </app-page-header>
+
+    @if (!configured()) {
+      <app-empty-state
+        [image]="theme.biletLogo()"
+        title="The assistant needs a little setup"
+        [message]="
+          hasKey()
+            ? 'Your app has an AI provider key, but you still need to allow rūpa to send questions to it.'
+            : 'Add an AI provider key in Settings to chat about your finances. Nothing is sent until you allow it.'
+        "
+      />
+
+      <div class="cta-row">
+        @if (hasKey() && !consentGranted()) {
+          <button mat-flat-button color="primary" type="button" (click)="allowAi()">
+            Allow AI access
+          </button>
+        } @else {
+          <button mat-flat-button color="primary" type="button" (click)="openSettings()">
+            Open Settings
+          </button>
+        }
+      </div>
+    } @else {
+      @if (showList()) {
+        <div class="backdrop" (click)="toggleList()"></div>
+      }
+
+      <div class="layout" [class.list-open]="showList()">
+        <aside class="sidebar" aria-label="Conversations">
+          <div class="sidebar-head">
+            <span>Conversations</span>
+            <button
+              class="icon-btn close-list"
+              type="button"
+              (click)="toggleList()"
+              aria-label="Close conversations"
+            >
+              <lucide-icon name="x" />
+            </button>
+          </div>
+
+          @if (conversations().length === 0) {
+            <p class="empty-list">No conversations yet. Start one below.</p>
+          } @else {
+            <ul class="conv-list">
+              @for (c of conversations(); track c.id) {
+                <li class="conv-row" [class.active]="c.id === activeId()">
+                  <button
+                    class="conv"
+                    type="button"
+                    (click)="selectConversation(c.id)"
+                    [attr.aria-current]="c.id === activeId() ? 'true' : null"
+                  >
+                    <span class="conv-title">{{ c.title }}</span>
+                  </button>
+                  <button
+                    class="conv-delete"
+                    type="button"
+                    (click)="removeConversation(c)"
+                    [attr.aria-label]="'Delete ' + c.title"
+                    title="Delete conversation"
+                  >
+                    <lucide-icon name="trash-2" />
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </aside>
+
+        <section class="chat">
+          @if (svc.error()) {
+            <div class="error-banner" role="alert">
+              <lucide-icon name="alert-circle" />
+              <span>{{ svc.error() }}</span>
+              <button
+                class="dismiss"
+                type="button"
+                (click)="svc.clearError()"
+                aria-label="Dismiss error"
+              >
+                <lucide-icon name="x" />
+              </button>
+            </div>
+          }
+
+          <div class="body" #scroller>
+            @if (messages().length === 0) {
+              <div class="intro">
+                <div class="intro-icon" aria-hidden="true">
+                  <img [src]="theme.biletLogo()" alt="" />
+                </div>
+                <h2>Ask about your money</h2>
+                <p>
+                  Questions are answered from an aggregated snapshot of your transactions, budgets,
+                  subscriptions and debts.
+                </p>
+              </div>
+
+              <app-ai-quick-actions
+                [disabled]="svc.isLoading()"
+                (actionSelected)="onQuickAction($event)"
+              />
+            } @else {
+              <div class="messages">
+                @for (m of messages(); track m.id) {
+                  <app-ai-chat-message [message]="m" />
+                }
+                @if (svc.isLoading()) {
+                  <div class="typing" role="status" aria-live="polite">
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (result(); as r) {
+              <div class="result app-card">
+                <header class="result-head">
+                  <span class="result-icon" aria-hidden="true">
+                    <lucide-icon [name]="meta(r).icon" />
+                  </span>
+                  <strong>{{ meta(r).title }}</strong>
+                  <button
+                    class="dismiss"
+                    type="button"
+                    (click)="result.set(null)"
+                    aria-label="Close result"
+                  >
+                    <lucide-icon name="x" />
+                  </button>
+                </header>
+
+                <p class="summary">{{ r.summary }}</p>
+
+                @for (group of r.groups; track group.label) {
+                  <div class="group">
+                    <h3>{{ group.label }}</h3>
+                    <ul>
+                      @for (item of group.items; track $index) {
+                        <li>
+                          <lucide-icon name="check" />
+                          <span>{{ item }}</span>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+
+          <div class="composer">
+            <textarea
+              rows="1"
+              class="input"
+              [value]="draft()"
+              (input)="onComposerInput($event)"
+              (keydown)="onComposerKeydown($event)"
+              [disabled]="svc.isLoading()"
+              placeholder="Ask about your spending…"
+              aria-label="Message the financial assistant"
+            ></textarea>
+            <button
+              class="send"
+              type="button"
+              (click)="send()"
+              [disabled]="svc.isLoading() || !draft().trim()"
+              aria-label="Send message"
+              title="Send"
+            >
+              @if (svc.isLoading()) {
+                <span class="spinner" aria-hidden="true"></span>
+              } @else {
+                <lucide-icon name="send" />
+              }
+            </button>
+          </div>
+        </section>
+      </div>
+    }
+  `,
+  styles: [
+    `
+      /* Fill the shell's main area (mobile-main / desktop content) so the
+         page itself never scrolls — only the chat body does. The percentage
+         resolves against the mobile shell's fixed main region; on desktop
+         it falls back to auto and .chat's max-height keeps the page bounded. */
+      :host {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+      }
+      app-page-header,
+      .cta-row {
+        flex: 0 0 auto;
+      }
+
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        background: var(--app-input-bg);
+        border: 1px solid transparent;
+        color: var(--app-ink);
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease;
+      }
+      .icon-btn:hover {
+        background: var(--app-surface);
+        border-color: var(--app-hairline);
+      }
+      .icon-btn lucide-icon {
+        width: 20px;
+        height: 20px;
+      }
+
+      .cta-row {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      /* ---------------------------------------------------------- layout */
+      .layout {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        flex: 1 1 auto;
+        min-height: 0; /* let the flex column shrink instead of overflowing */
+      }
+
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        z-index: 29;
+      }
+
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: min(80vw, 300px);
+        z-index: 30;
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        padding: 16px;
+        background: var(--app-surface);
+        border-right: 1px solid var(--app-hairline);
+        overflow-y: auto;
+      }
+      .layout.list-open .sidebar {
+        display: flex;
+      }
+
+      .sidebar-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--app-ink);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .empty-list {
+        margin: 0;
+        font-size: 13px;
+        color: var(--app-ink-muted);
+      }
+
+      .conv-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .conv-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: var(--app-radius-sm);
+        border: 1px solid transparent;
+      }
+      .conv-row.active {
+        background: var(--app-accent-soft);
+        border-color: var(--app-hairline);
+      }
+      .conv {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        padding: 10px 8px 10px 12px;
+        background: none;
+        border: none;
+        cursor: pointer;
+        font: inherit;
+        color: var(--app-ink);
+      }
+      .conv-title {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .conv-delete {
+        width: 32px;
+        height: 32px;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: 999px;
+        background: none;
+        color: var(--app-ink-muted);
+        cursor: pointer;
+      }
+      .conv-delete:hover {
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+      }
+      .conv-delete lucide-icon {
+        width: 15px;
+        height: 15px;
+      }
+      .close-list {
+        display: grid;
+      }
+
+      /* ----------------------------------------------------------- chat */
+      .chat {
+        display: flex;
+        flex-direction: column;
+        min-height: 0; /* scroll inside .body, never grow the page */
+        max-height: calc(100vh - 210px); /* fallback bound for auto-height hosts */
+        max-height: calc(100dvh - 210px); /* tracks the mobile URL bar */
+        padding: 14px;
+        border-radius: var(--app-radius-lg);
+        background: var(--app-canvas);
+        border: 1px solid var(--app-hairline);
+        margin-bottom: 16px;
+      }
+
+      /* The mobile shell gives the host a definite height, so the chat can
+         take every remaining pixel — no clamp needed, no page scroll. */
+      @media (max-width: 767px) {
+        .chat {
+          max-height: none;
+        }
+      }
+
+      .body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .intro {
+        text-align: center;
+        padding: 18px 8px 4px;
+      }
+      .intro-icon {
+        margin: 0 auto 10px;
+        display: grid;
+        place-items: center;
+      }
+      .intro-icon lucide-icon {
+        width: 24px;
+        height: 24px;
+      }
+      .intro-icon img {
+        width: 64px;
+        height: 64px;
+        object-fit: contain;
+        border-radius: 8px;
+      }
+      .intro h2 {
+        margin: 0 0 6px;
+        font-size: 17px;
+        color: var(--app-ink);
+      }
+      .intro p {
+        margin: 0 auto;
+        max-width: 420px;
+        font-size: 13px;
+        color: var(--app-ink-muted);
+      }
+
+      .messages {
+        display: flex;
+        flex-direction: column;
+        padding-top: 4px;
+      }
+
+      .typing {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        padding: 10px 14px;
+        width: fit-content;
+        border-radius: var(--app-radius-md);
+        background: var(--app-surface);
+        border: 1px solid var(--app-hairline);
+      }
+      .typing .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--app-ink-subtle);
+        animation: pulse 1.2s infinite ease-in-out;
+      }
+      .typing .dot:nth-child(2) {
+        animation-delay: 0.15s;
+      }
+      .typing .dot:nth-child(3) {
+        animation-delay: 0.3s;
+      }
+      @keyframes pulse {
+        0%,
+        60%,
+        100% {
+          opacity: 0.3;
+          transform: translateY(0);
+        }
+        30% {
+          opacity: 1;
+          transform: translateY(-3px);
+        }
+      }
+
+      .error-banner {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+        padding: 10px 12px;
+        border-radius: var(--app-radius-sm);
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+        font-size: 13px;
+      }
+      .error-banner > lucide-icon {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+      }
+      .error-banner span {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .dismiss {
+        width: 28px;
+        height: 28px;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: 999px;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        opacity: 0.7;
+      }
+      .dismiss:hover {
+        opacity: 1;
+      }
+      .dismiss lucide-icon {
+        width: 15px;
+        height: 15px;
+      }
+
+      .result {
+        padding: 14px;
+        margin-top: 2px;
+      }
+      .result-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--app-ink);
+        font-size: 14px;
+      }
+      .result-head .dismiss {
+        margin-left: auto;
+        color: var(--app-ink-muted);
+      }
+      .result-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+      }
+      .result-icon lucide-icon {
+        width: 16px;
+        height: 16px;
+      }
+      .summary {
+        margin: 10px 0 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--app-ink);
+      }
+      .group {
+        margin-top: 12px;
+      }
+      .group h3 {
+        margin: 0 0 6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--app-ink-subtle);
+      }
+      .group ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .group li {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--app-ink-muted);
+      }
+      .group li lucide-icon {
+        width: 15px;
+        height: 15px;
+        margin-top: 2px;
+        flex: 0 0 auto;
+        color: var(--app-positive);
+      }
+
+      /* ------------------------------------------------------- composer */
+      .composer {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+        margin-top: 12px;
+        padding: 8px;
+        border-radius: var(--app-radius-md);
+        background: var(--app-surface);
+        border: 1px solid var(--app-hairline);
+        box-shadow: var(--app-shadow-sm);
+      }
+      .input {
+        flex: 1;
+        min-width: 0;
+        resize: none;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--app-ink);
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.5;
+        padding: 8px;
+        max-height: 140px;
+      }
+      .input::placeholder {
+        color: var(--app-ink-subtle);
+      }
+      .send {
+        width: 40px;
+        height: 40px;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: 999px;
+        background: var(--app-accent);
+        color: var(--app-ink-inverse);
+        cursor: pointer;
+        transition: opacity 0.15s ease;
+      }
+      .send:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .send lucide-icon {
+        width: 18px;
+        height: 18px;
+      }
+      .spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid currentColor;
+        border-top-color: transparent;
+        border-radius: 999px;
+        animation: spin 0.7s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .hint {
+        margin: 8px 0 0;
+        text-align: center;
+        font-size: 11px;
+        color: var(--app-ink-subtle);
+      }
+
+      /* ------------------------------------------------------ responsive */
+      @media (min-width: 900px) {
+        .layout {
+          grid-template-columns: 250px 1fr;
+        }
+        .sidebar {
+          position: static;
+          width: auto;
+          display: flex;
+          min-height: 60vh;
+          padding: 14px;
+          border-radius: var(--app-radius-lg);
+          background: var(--app-canvas);
+          border: 1px solid var(--app-hairline);
+        }
+        .toggle-list,
+        .close-list,
+        .backdrop {
+          display: none;
+        }
+      }
+    `,
+  ],
+})
+export class AiAssistantPage {
+  readonly svc = inject(AiFinancialAssistantService);
+  readonly theme = inject(ThemeService);
+  private readonly settings = inject(AppSettingsService);
+  private readonly consent = inject(AiConsentService);
+  private readonly dialog = inject(MatDialog);
+  private readonly snack = inject(MatSnackBar);
+  private readonly router = inject(Router);
+
+  readonly draft = signal('');
+  readonly showList = signal(false);
+  readonly result = signal<QuickResult | null>(null);
+
+  readonly conversations = this.svc.conversations;
+  readonly messages = this.svc.messages;
+  readonly activeId = this.svc.activeConversationId;
+  readonly configured = this.svc.configured;
+
+  readonly hasKey = computed(() => !!this.settings.aiApiKey().trim());
+  readonly consentGranted = this.consent.granted;
+
+  private readonly scroller = viewChild<ElementRef<HTMLDivElement>>('scroller');
+
+  constructor() {
+    // Keep the newest message in view while a reply streams in.
+    effect(() => {
+      const length = this.svc.messages().length;
+      const busy = this.svc.isLoading();
+      const element = this.scroller()?.nativeElement;
+      if (!element) return;
+      void length;
+      void busy;
+      queueMicrotask(() => {
+        element.scrollTop = element.scrollHeight;
+      });
+    });
+
+    void this.svc.listConversations();
+  }
+
+  toggleList(): void {
+    this.showList.update((open) => !open);
+  }
+
+  newConversation(): void {
+    this.svc.startNewConversation();
+    this.result.set(null);
+    this.showList.set(false);
+  }
+
+  async selectConversation(id: string): Promise<void> {
+    this.showList.set(false);
+    this.result.set(null);
+    await this.svc.loadConversation(id);
+  }
+
+  async removeConversation(conversation: AiConversation): Promise<void> {
+    const ok = await openConfirm(this.dialog, {
+      title: `Delete "${conversation.title}"?`,
+      message: 'The conversation and all of its messages are removed permanently.',
+      confirmLabel: 'Delete',
+      destructive: true,
+      icon: 'trash-2',
+    });
+    if (!ok) return;
+
+    try {
+      await this.svc.deleteConversation(conversation.id);
+    } catch (e: unknown) {
+      this.snack.open(errText(e, 'Could not delete that conversation.'), 'Dismiss', {
+        duration: 4000,
+      });
+    }
+  }
+
+  onComposerInput(event: Event): void {
+    this.draft.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  onComposerKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      void this.send();
+    }
+  }
+
+  async send(): Promise<void> {
+    const text = this.draft().trim();
+    if (!text || this.svc.isLoading()) return;
+    this.draft.set('');
+    this.result.set(null);
+    try {
+      await this.svc.sendMessage(text);
+    } catch {
+      // The service already published a human-readable error banner.
+    }
+  }
+
+  async onQuickAction(action: AiQuickActionType): Promise<void> {
+    if (this.svc.isLoading()) return;
+    this.result.set(null);
+    this.svc.clearError();
+
+    try {
+      if (action === 'health') {
+        const r = await this.svc.financialHealth();
+        this.result.set({
+          action,
+          summary: r.summary,
+          groups: [
+            { label: 'Strengths', items: r.strengths },
+            { label: 'Concerns', items: r.concerns },
+            { label: 'Suggestions', items: r.suggestions },
+          ].filter((g) => g.items.length > 0),
+        });
+      } else if (action === 'insights') {
+        const r = await this.svc.spendingInsights();
+        this.result.set({
+          action,
+          summary: r.summary,
+          groups: [{ label: 'Insights', items: r.insights }].filter((g) => g.items.length > 0),
+        });
+      } else {
+        const r = await this.svc.savingsRecommendations();
+        this.result.set({
+          action,
+          summary: r.summary,
+          groups: [{ label: 'Recommendations', items: r.recommendations }].filter(
+            (g) => g.items.length > 0,
+          ),
+        });
+      }
+    } catch {
+      // Error banner is published by the service.
+    }
+  }
+
+  meta(result: QuickResult): { title: string; icon: string } {
+    return QUICK_META[result.action];
+  }
+
+  allowAi(): void {
+    void this.svc.requestConsent();
+  }
+
+  openSettings(): void {
+    void this.router.navigate(['/settings']);
+  }
+}

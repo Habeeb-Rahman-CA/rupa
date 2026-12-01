@@ -24,8 +24,8 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '../core/services/auth.service';
-import { ThemeService } from '../core/services/theme.service';
 import { PwaUpdateService } from '../core/services/pwa-update.service';
+import { ThemeService } from '../core/services/theme.service';
 import { TIMEOUTS } from '../core/time/timeouts';
 import { TransactionsService } from '../core/services/transactions.service';
 import { CategoriesService } from '../core/services/categories.service';
@@ -47,6 +47,8 @@ interface NavItem {
   path: string;
   label: string;
   icon: string;
+  /** When true, the themed AI logo is rendered instead of the lucide icon. */
+  logo?: boolean;
 }
 
 @Component({
@@ -111,6 +113,7 @@ export class ShellComponent implements AfterViewInit {
 
   readonly moreNav: NavItem[] = [
     { path: '/reports', label: 'Reports', icon: 'trending-up' },
+    { path: '/ai-assistant', label: 'AI Assistant', icon: 'bot', logo: true },
     { path: '/subscriptions', label: 'Subscriptions', icon: 'repeat' },
     { path: '/budgets', label: 'Budgets', icon: 'gauge' },
     { path: '/interest', label: 'Interest (Riba)', icon: 'percent' },
@@ -125,12 +128,6 @@ export class ShellComponent implements AfterViewInit {
   readonly userEmail = computed(() => this.auth.user()?.email ?? '');
   readonly pwaUpdateAvailable = this.pwaUpdateService.updateAvailable;
   readonly isCheckingPwa = this.pwaUpdateService.isChecking;
-
-  /** Icon for the topbar theme toggle: sun while dark, moon while light. */
-  readonly themeIcon = computed(() => (this.theme.isDark() ? 'sun' : 'moon'));
-  readonly themeLabel = computed(() =>
-    this.theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode',
-  );
 
   readonly displayName = computed(() => {
     const u = this.auth.user();

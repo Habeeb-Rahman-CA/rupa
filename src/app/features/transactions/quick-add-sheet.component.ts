@@ -28,6 +28,7 @@ import { TransactionsService } from '../../core/services/transactions.service';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { BillScannerService, ExtractionResult } from '../../core/services/bill-scanner.service';
 import { AiConsentService } from '../../core/services/ai-consent.service';
+import { ThemeService } from '../../core/services/theme.service';
 import { openAiConsent } from '../../shared/components/ai-consent-dialog.component';
 import { AudioCaptureService } from '../../core/services/audio-capture.service';
 import { SpeechToTextService } from '../../core/services/speech-to-text.service';
@@ -130,9 +131,7 @@ export interface QuickAddSheetData {
             [class.spin]="scanningBill()"
           />
           <span>
-            {{
-              scanningBill() ? 'AI Scanning…' : 'AI Bill Scanner'
-            }}
+            {{ scanningBill() ? 'AI Scanning…' : 'AI Bill Scanner' }}
           </span>
         </span>
         <div class="scan-actions">
@@ -162,110 +161,111 @@ export interface QuickAddSheetData {
       @if (scanningBill()) {
         <div class="scan-progress">
           <div class="scan-progress-track">
-            <div
-              class="scan-progress-fill"
-              [style.width.%]="scanProgress()"
-            ></div>
+            <div class="scan-progress-fill" [style.width.%]="scanProgress()"></div>
           </div>
           <span class="scan-progress-label">{{ scanProgress() }}%</span>
         </div>
       }
 
       @if (sttBeta) {
-      <div
-        class="voice-bar"
-        [attr.data-state]="voicePhase()"
-        [class.has-error]="voiceError() !== null"
-      >
-        <button
-          type="button"
-          class="voice-btn"
-          [class.is-listening]="recordingVoice()"
-          [disabled]="
-            submitting() || scanningBill() || processingVoice() || voicePhase() === 'transcription'
-          "
-          (click)="onVoiceRecord()"
-          [title]="
-            processingVoice()
-              ? 'Processing recording'
-              : recordingVoice()
-                ? 'Stop recording'
-                : 'Tap to speak'
-          "
+        <div
+          class="voice-bar"
+          [attr.data-state]="voicePhase()"
+          [class.has-error]="voiceError() !== null"
         >
-          <span class="voice-ai-mark" aria-hidden="true">
-            <span class="voice-ai-clip">
-              <img class="voice-ai-logo" src="bilet-ai%20logo.png" alt="" />
-              @if (processingVoice()) {
-                <span class="voice-ai-sheen"></span>
-              }
-            </span>
-          </span>
-          <span class="voice-label">
-            {{
+          <button
+            type="button"
+            class="voice-btn"
+            [class.is-listening]="recordingVoice()"
+            [disabled]="
+              submitting() ||
+              scanningBill() ||
+              processingVoice() ||
+              voicePhase() === 'transcription'
+            "
+            (click)="onVoiceRecord()"
+            [title]="
               processingVoice()
-                ? 'Processing…'
+                ? 'Processing recording'
                 : recordingVoice()
-                  ? 'Listening…'
+                  ? 'Stop recording'
                   : 'Tap to speak'
-            }}
-          </span>
-          @if (recordingVoice()) {
-            <span class="voice-wave" aria-hidden="true">
-              @for (bar of waveBars; track bar) {
-                <i [style.animation-delay.ms]="bar * 85"></i>
-              }
-            </span>
-          }
-        </button>
-
-        @if (recordingVoice() || processingVoice() || voicePhase() === 'transcription' || voiceError()) {
-        <div class="voice-status" aria-live="polite">
-          @if (recordingVoice()) {
-            <span class="voice-hint">Speak your entries, then tap to stop</span>
-          }
-
-          @if (processingVoice()) {
-            <span class="voice-processing" role="status" aria-live="polite">
-              <mat-spinner diameter="16" class="voice-spinner" />
-              <span class="voice-processing-text">{{ voiceStatus() }}</span>
-            </span>
-          }
-
-          @if (voicePhase() === 'transcription') {
-            <div class="voice-result" role="group" aria-label="Confirm voice transcription">
-              <span class="voice-transcript" [attr.title]="voiceRawText()" aria-live="polite">
-                <lucide-icon name="sparkles" class="voice-ai-glyph" aria-hidden="true" />
-                <span class="voice-transcript-text">{{ voiceRawText() }}</span>
+            "
+          >
+            <span class="voice-ai-mark" aria-hidden="true">
+              <span class="voice-ai-clip">
+                <img class="voice-ai-logo" [src]="theme.biletLogo()" alt="" />
+                @if (processingVoice()) {
+                  <span class="voice-ai-sheen"></span>
+                }
               </span>
-              <button
-                type="button"
-                class="voice-confirm"
-                (click)="confirmVoiceTranscript()"
-                title="Continue with AI"
-              >
-                <lucide-icon name="check" class="voice-action-icon" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="voice-retry"
-                (click)="retryVoice()"
-                title="Record again"
-              >
-                <lucide-icon name="refresh-cw" class="voice-action-icon" aria-hidden="true" />
-              </button>
+            </span>
+            <span class="voice-label">
+              {{
+                processingVoice() ? 'Processing…' : recordingVoice() ? 'Listening…' : 'Tap to speak'
+              }}
+            </span>
+            @if (recordingVoice()) {
+              <span class="voice-wave" aria-hidden="true">
+                @for (bar of waveBars; track bar) {
+                  <i [style.animation-delay.ms]="bar * 85"></i>
+                }
+              </span>
+            }
+          </button>
+
+          @if (
+            recordingVoice() ||
+            processingVoice() ||
+            voicePhase() === 'transcription' ||
+            voiceError()
+          ) {
+            <div class="voice-status" aria-live="polite">
+              @if (recordingVoice()) {
+                <span class="voice-hint">Speak your entries, then tap to stop</span>
+              }
+
+              @if (processingVoice()) {
+                <span class="voice-processing" role="status" aria-live="polite">
+                  <mat-spinner diameter="16" class="voice-spinner" />
+                  <span class="voice-processing-text">{{ voiceStatus() }}</span>
+                </span>
+              }
+
+              @if (voicePhase() === 'transcription') {
+                <div class="voice-result" role="group" aria-label="Confirm voice transcription">
+                  <span class="voice-transcript" [attr.title]="voiceRawText()" aria-live="polite">
+                    <lucide-icon name="sparkles" class="voice-ai-glyph" aria-hidden="true" />
+                    <span class="voice-transcript-text">{{ voiceRawText() }}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="voice-confirm"
+                    (click)="confirmVoiceTranscript()"
+                    title="Continue with AI"
+                  >
+                    <lucide-icon name="check" class="voice-action-icon" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="voice-retry"
+                    (click)="retryVoice()"
+                    title="Record again"
+                  >
+                    <lucide-icon name="refresh-cw" class="voice-action-icon" aria-hidden="true" />
+                  </button>
+                </div>
+              }
+
+              @if (voiceError()) {
+                <span class="voice-error" role="alert">
+                  <lucide-icon name="alert-circle" class="voice-error-icon" aria-hidden="true" />
+                  <span>{{ voiceError() }}</span>
+                </span>
+              }
             </div>
           }
-
-          @if (voiceError()) {
-            <span class="voice-error" role="alert">
-              <lucide-icon name="alert-circle" class="voice-error-icon" aria-hidden="true" />
-              <span>{{ voiceError() }}</span>
-            </span>
-          }
         </div>
-        }
-      </div>
       }
 
       <app-text-field
@@ -330,16 +330,16 @@ export interface QuickAddSheetData {
       </div>
 
       @if (selectedCategoryId() === NEW_CATEGORY) {
-      <app-text-field
-        #newCatField
-        [label]="'New ' + txKind() + ' category'"
-        [placeholder]="txKind() === 'savings' ? 'e.g. Gold Reserve' : 'e.g. Petrol'"
-        autocomplete="off"
-        [maxlength]="40"
-        [value]="newCategoryName()"
-        (valueChange)="newCategoryName.set($event ? String($event) : '')"
-        (enter)="save()"
-      />
+        <app-text-field
+          #newCatField
+          [label]="'New ' + txKind() + ' category'"
+          [placeholder]="txKind() === 'savings' ? 'e.g. Gold Reserve' : 'e.g. Petrol'"
+          autocomplete="off"
+          [maxlength]="40"
+          [value]="newCategoryName()"
+          (valueChange)="newCategoryName.set($event ? String($event) : '')"
+          (enter)="save()"
+        />
       }
 
       <app-text-field
@@ -553,9 +553,13 @@ export interface QuickAddSheetData {
         );
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
-        box-shadow: var(--app-shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        box-shadow:
+          var(--app-shadow-md),
+          inset 0 1px 0 rgba(255, 255, 255, 0.45);
         overflow: hidden;
-        transition: border-color 0.25s ease, box-shadow 0.25s ease;
+        transition:
+          border-color 0.25s ease,
+          box-shadow 0.25s ease;
       }
       .voice-bar[data-state='listening'],
       .voice-bar[data-state='processing'] {
@@ -617,15 +621,10 @@ export interface QuickAddSheetData {
       .voice-ai-mark {
         position: relative;
         display: inline-flex;
-        width: 28px;
-        height: 28px;
+        width: 36px;
+        height: 36px;
         flex: 0 0 auto;
-        padding: 1.5px;
         border-radius: 10px;
-        background: linear-gradient(145deg, #0b0d10 0%, #4b5563 55%, #e5e7eb 100%);
-        box-shadow:
-          0 2px 8px -4px rgba(15, 17, 20, 0.7),
-          inset 0 1px 0 rgba(255, 255, 255, 0.35);
       }
       /* Clips the logo + sheen; kept separate so the halo isn't clipped. */
       .voice-ai-clip {
@@ -920,15 +919,31 @@ export interface QuickAddSheetData {
       }
 
       @keyframes ai-pulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.6; transform: scale(1.1); }
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.6;
+          transform: scale(1.1);
+        }
       }
       @keyframes ai-blink {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.4; transform: scale(0.9); }
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.4;
+          transform: scale(0.9);
+        }
       }
       @keyframes ai-spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
     `,
   ],
@@ -948,6 +963,7 @@ export class QuickAddSheetComponent {
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly billScanner = inject(BillScannerService);
+  readonly theme = inject(ThemeService);
   private readonly dialog = inject(MatDialog);
   private readonly aiConsent = inject(AiConsentService);
   private readonly audioCapture = inject(AudioCaptureService);
@@ -1096,9 +1112,7 @@ export class QuickAddSheetComponent {
     }
 
     for (const candidate of candidates) {
-      const match = categories.find(
-        (c) => c.name.toLowerCase() === candidate.toLowerCase(),
-      );
+      const match = categories.find((c) => c.name.toLowerCase() === candidate.toLowerCase());
       if (match) {
         this.selectedCategoryId.set(match.id);
         this.newCategoryName.set('');
@@ -1185,11 +1199,9 @@ export class QuickAddSheetComponent {
       if (!allowed) {
         this.aiConsent.deny();
         input.value = '';
-        this.snack.open(
-          'No problem — enter the amount and details manually.',
-          undefined,
-          { duration: 3000 },
-        );
+        this.snack.open('No problem — enter the amount and details manually.', undefined, {
+          duration: 3000,
+        });
         return;
       }
       this.aiConsent.grant();
@@ -1254,11 +1266,7 @@ export class QuickAddSheetComponent {
       const allowed = await openAiConsent(this.dialog);
       if (!allowed) {
         this.aiConsent.deny();
-        this.snack.open(
-          'No problem — enter the details manually.',
-          undefined,
-          { duration: 3000 },
-        );
+        this.snack.open('No problem — enter the details manually.', undefined, { duration: 3000 });
         return;
       }
       this.aiConsent.grant();

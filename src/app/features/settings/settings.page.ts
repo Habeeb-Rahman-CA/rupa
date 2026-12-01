@@ -52,7 +52,10 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
     PageHeaderComponent,
   ],
   template: `
-    <app-page-header title="User Settings" subtitle="Profile, notifications and app lock" />
+    <app-page-header
+      title="User Settings"
+      subtitle="Profile, appearance, notifications and app lock"
+    />
 
     <!-- ------------------------------ Profile ------------------- -->
     <section class="app-card settings-card profile-card" aria-label="Profile">
@@ -77,6 +80,35 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
       >
         <lucide-icon name="pencil" size="16" />
       </button>
+    </section>
+
+    <!-- ------------------------------ Appearance ------------------- -->
+    <section class="app-card settings-card" aria-label="Appearance">
+      <div class="section-heading">
+        <div class="heading-text">
+          <h2>Appearance</h2>
+        </div>
+        <span class="status-chip">{{ themeLabel() }}</span>
+      </div>
+
+      <p class="status-hint">
+        Pick light or dark for this device, or let System follow your device setting.
+      </p>
+
+      <div class="theme-picker">
+        <span class="theme-picker-label">Theme</span>
+        <mat-button-toggle-group
+          [value]="theme.theme()"
+          (change)="theme.setTheme($event.value)"
+          aria-label="Theme"
+        >
+          <mat-button-toggle value="light"> <lucide-icon name="sun" /> Light </mat-button-toggle>
+          <mat-button-toggle value="dark"> <lucide-icon name="moon" /> Dark </mat-button-toggle>
+          <mat-button-toggle value="system">
+            <lucide-icon name="monitor" /> System
+          </mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
     </section>
 
     <!-- ------------------------------ Push notifications ------------------- -->
@@ -556,12 +588,37 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
       .auto-lock mat-button-toggle-group {
         align-self: flex-start;
       }
+
+      .theme-picker {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .theme-picker-label {
+        color: var(--app-ink);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .theme-picker mat-button-toggle-group {
+        align-self: flex-start;
+      }
+      .theme-picker mat-button-toggle lucide-icon {
+        width: 16px;
+        height: 16px;
+        margin-right: 6px;
+      }
     `,
   ],
 })
 export class SettingsPage {
   readonly push = inject(PushService);
   readonly theme = inject(ThemeService);
+  /** Preference shown on the Appearance chip: Light / Dark / System. */
+  readonly themeLabel = computed(() => {
+    const t = this.theme.theme();
+    return t === 'light' ? 'Light' : t === 'dark' ? 'Dark' : 'System';
+  });
   readonly auth = inject(AuthService);
   readonly mpin = inject(MpinService);
   private readonly dialog = inject(MatDialog);

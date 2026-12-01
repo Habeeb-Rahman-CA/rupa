@@ -104,6 +104,11 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/reports/reports.page').then((m) => m.ReportsPage),
       },
+      {
+        path: 'ai-assistant',
+        loadComponent: () =>
+          import('./features/ai-assistant/ai-assistant.page').then((m) => m.AiAssistantPage),
+      },
     ],
   },
   { path: '**', redirectTo: '' },

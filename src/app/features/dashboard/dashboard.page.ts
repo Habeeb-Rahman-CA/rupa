@@ -106,9 +106,6 @@ type Range = 'week' | 'month' | 'year';
           <mat-button-toggle value="month">Month</mat-button-toggle>
           <mat-button-toggle value="year">Year</mat-button-toggle>
         </mat-button-toggle-group>
-        @if (periodStats().rangeUsed === 'last30') {
-          <p class="range-fallback">Showing last 30 days (no transactions this month)</p>
-        }
       </div>
 
       @if (chart().length >= 2) {
@@ -172,6 +169,18 @@ type Range = 'week' | 'month' | 'year';
         </div>
       </div>
     </section>
+
+    <!-- REPORTS CTA -->
+    <a routerLink="/reports" class="reports-cta">
+      <span class="reports-cta-icon" aria-hidden="true">
+        <lucide-icon name="trending-up" />
+      </span>
+      <span class="reports-cta-text">
+        <strong>Reports</strong>
+        <small>Trends, budgets and savings insights</small>
+      </span>
+      <lucide-icon name="chevron-right" class="reports-cta-arrow" aria-hidden="true" />
+    </a>
 
     <!-- OWED STRIPE -->
     @if (theyOweTotal() > 0 || youOweTotal() > 0) {
@@ -380,6 +389,67 @@ type Range = 'week' | 'month' | 'year';
       .move-savings-btn lucide-icon {
         width: 16px;
         height: 16px;
+      }
+
+      /* ---------- Reports CTA ------------------------------------------- */
+      .reports-cta {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 16px;
+        padding: 12px 14px;
+        border-radius: var(--app-radius-lg);
+        background: var(--app-accent);
+        color: var(--app-ink-inverse);
+        text-decoration: none;
+        box-shadow: var(--app-shadow-lg);
+        transition:
+          transform 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+      .reports-cta:hover {
+        transform: translateY(-1px);
+      }
+      .reports-cta:active {
+        transform: scale(0.985);
+      }
+      .reports-cta-icon {
+        width: 42px;
+        height: 42px;
+        flex: 0 0 auto;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        background: var(--app-surface);
+        color: var(--app-accent);
+      }
+      .reports-cta-icon lucide-icon {
+        width: 20px;
+        height: 20px;
+      }
+      .reports-cta-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+      }
+      .reports-cta-text strong {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .reports-cta-text small {
+        font-size: 12px;
+        opacity: 0.72;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .reports-cta-arrow {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+        opacity: 0.75;
       }
 
       /* ---------- Owed row --------------------------------------------- */

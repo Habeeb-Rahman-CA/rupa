@@ -10,23 +10,13 @@
         <a
           mat-icon-button
           class="header-btn"
-          routerLink="/reports"
+          routerLink="/ai-assistant"
           routerLinkActive="active"
-          aria-label="Reports"
-          title="Reports"
+          aria-label="AI Assistant"
+          title="AI Assistant"
         >
-          <lucide-icon name="trending-up" />
+          <img class="ai-logo" [src]="theme.biletLogo()" alt="" aria-hidden="true" />
         </a>
-        <button
-          mat-icon-button
-          class="header-btn theme-btn"
-          type="button"
-          (click)="theme.toggle()"
-          [attr.aria-label]="themeLabel()"
-          [attr.title]="themeLabel()"
-        >
-          <lucide-icon [name]="themeIcon()" />
-        </button>
         <button
           mat-icon-button
           class="header-btn"
@@ -65,7 +55,12 @@
           <span>{{ pwaUpdateAvailable() ? 'Update & Reload App' : 'Check for updates' }}</span>
         </button>
         <div class="menu-version" (click)="checkPwaUpdate()" title="Click to check for updates">
-          v{{ appVersion }} &middot; @if (pwaUpdateAvailable()) { <strong class="update-badge">Update Ready!</strong> } @else { built by <strong>bilet</strong> }
+          v{{ appVersion }} &middot;
+          @if (pwaUpdateAvailable()) {
+            <strong class="update-badge">Update Ready!</strong>
+          } @else {
+            built by <strong>bilet</strong>
+          }
         </div>
       </mat-menu>
     </header>
@@ -106,12 +101,7 @@
           </a>
         }
       </div>
-      <button
-        class="fab"
-        (click)="openQuickAdd()"
-        aria-label="Add transaction"
-        type="button"
-      >
+      <button class="fab" (click)="openQuickAdd()" aria-label="Add transaction" type="button">
         <lucide-icon name="plus" />
       </button>
     </nav>
@@ -121,45 +111,37 @@
   <mat-sidenav-container class="desktop-shell" autosize>
     <mat-sidenav mode="side" opened class="desktop-sidenav">
       <div class="brand">
-        <img
-          class="brand-logo"
-          src="rupa-logo-dark.png"
-          alt="rūpa"
-          width="88"
-          height="28"
-        />
+        <img class="brand-logo" src="rupa-logo-dark.png" alt="rūpa" width="88" height="28" />
       </div>
 
       <mat-nav-list class="nav-list">
         @for (item of navLeft.concat(navRight); track item.path) {
-          <a
-            mat-list-item
-            [routerLink]="item.path"
-            routerLinkActive="active"
-          >
+          <a mat-list-item [routerLink]="item.path" routerLinkActive="active">
             <lucide-icon matListItemIcon [name]="item.icon" />
             <span matListItemTitle>{{ item.label }}</span>
           </a>
         }
         <div class="nav-divider"></div>
         @for (item of moreNav; track item.path) {
-          <a
-            mat-list-item
-            [routerLink]="item.path"
-            routerLinkActive="active"
-          >
-            <lucide-icon matListItemIcon [name]="item.icon" />
+          <a mat-list-item [routerLink]="item.path" routerLinkActive="active">
+            @if (item.logo) {
+              <img
+                class="nav-logo"
+                [src]="theme.biletLogo()"
+                alt=""
+                aria-hidden="true"
+                matListItemIcon
+              />
+            } @else {
+              <lucide-icon matListItemIcon [name]="item.icon" />
+            }
             <span matListItemTitle>{{ item.label }}</span>
           </a>
         }
       </mat-nav-list>
 
       <div class="sidenav-footer">
-        <button
-          mat-button
-          class="user-menu-btn"
-          [matMenuTriggerFor]="userMenu"
-        >
+        <button mat-button class="user-menu-btn" [matMenuTriggerFor]="userMenu">
           <lucide-icon name="circle-user" />
           <span class="user-email">{{ userEmail() }}</span>
         </button>
@@ -177,7 +159,12 @@
             <span>Sign out</span>
           </button>
           <div class="menu-version" (click)="checkPwaUpdate()" title="Click to check for updates">
-            v{{ appVersion }} &middot; @if (pwaUpdateAvailable()) { <strong class="update-badge">Update Ready!</strong> } @else { built by <strong>bilet</strong> }
+            v{{ appVersion }} &middot;
+            @if (pwaUpdateAvailable()) {
+              <strong class="update-badge">Update Ready!</strong>
+            } @else {
+              built by <strong>bilet</strong>
+            }
           </div>
         </mat-menu>
       </div>
