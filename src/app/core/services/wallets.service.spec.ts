@@ -165,12 +165,15 @@ describe('WalletsService', () => {
     });
 
     // Spends must be categorized under the "Wallet spending" category.
-    expect(rpc).toHaveBeenCalledWith('create_wallet_transaction', jasmine.objectContaining({
-      p_kind: 'spend',
-      p_category_id: 'wallet-cat',
-      p_funding_mode: null,
-      p_bank_account_id: null,
-    }));
+    expect(rpc).toHaveBeenCalledWith(
+      'create_wallet_transaction',
+      jasmine.objectContaining({
+        p_kind: 'spend',
+        p_category_id: 'wallet-cat',
+        p_funding_mode: null,
+        p_bank_account_id: null,
+      }),
+    );
     expect(categoryCreate).not.toHaveBeenCalled();
   });
 

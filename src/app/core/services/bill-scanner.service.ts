@@ -73,7 +73,7 @@ export class BillScannerService {
   async extractBill(
     file: File | Blob,
     prompt: string = DEFAULT_EXTRACTION_PROMPT,
-    options: ExtractOptions = {}
+    options: ExtractOptions = {},
   ): Promise<ExtractionResult> {
     // Hard consent gate: never upload a receipt image to the external AI
     // provider unless the user has explicitly allowed it. This runs before
@@ -112,7 +112,7 @@ export class BillScannerService {
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
       // Provider-specific extras from app_settings.ai_headers win over the
       // defaults, so a provider that authenticates differently (x-api-key,
       // or no Authorization at all) works without a code change.
@@ -155,7 +155,9 @@ export class BillScannerService {
       if (response.status === 429 || response.status === 503) {
         throw new Error('The AI service is busy right now. Please try again in a moment.');
       }
-      throw new Error(`AI provider error (${response.status} ${response.statusText}): ${errorBody}`);
+      throw new Error(
+        `AI provider error (${response.status} ${response.statusText}): ${errorBody}`,
+      );
     }
 
     const data: any = await response.json();
@@ -251,11 +253,9 @@ export class BillScannerService {
     // 2) Modern libheif (WASM), lazy-loaded only when we get here.
     // Timeout covers the ~2MB lazy chunk download + WASM decode — without
     // it a stalled load would hang the scan spinner forever.
-    const modern = await this.withTimeout(
-      this.heicDecodeToJpeg(file),
-      30000,
-      'heic-decode',
-    ).catch((err) => ({ blob: null, error: this.errText(err) }));
+    const modern = await this.withTimeout(this.heicDecodeToJpeg(file), 30000, 'heic-decode').catch(
+      (err) => ({ blob: null, error: this.errText(err) }),
+    );
     if (modern.blob) return modern.blob;
     if (modern.error) failures.push(`heic-decode: ${modern.error}`);
 
@@ -300,9 +300,7 @@ export class BillScannerService {
    * ArrayBuffer throws "Spread syntax requires ...iterable[Symbol.iterator]
    * to be a function" before it ever attempts to parse the file.
    */
-  private async heicDecodeToJpeg(
-    file: Blob,
-  ): Promise<{ blob: Blob | null; error?: string }> {
+  private async heicDecodeToJpeg(file: Blob): Promise<{ blob: Blob | null; error?: string }> {
     try {
       const { default: heicDecode } = await import('heic-decode');
       const bytes = new Uint8Array(await this.toArrayBuffer(file));
@@ -320,9 +318,7 @@ export class BillScannerService {
    * the payload). Resolves `{ blob: null, error }` with the reason when the
    * browser can't decode the format, so the final error can show it.
    */
-  private transcodeViaCanvas(
-    file: Blob,
-  ): Promise<{ blob: Blob | null; error?: string }> {
+  private transcodeViaCanvas(file: Blob): Promise<{ blob: Blob | null; error?: string }> {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
@@ -336,7 +332,10 @@ export class BillScannerService {
       };
       // Some browsers neither load nor error on undecodable formats — never
       // leave the scan spinner hanging.
-      const timer = setTimeout(() => finish({ blob: null, error: 'decode timed out' }), TIMEOUTS.HEIC_DECODE_MS);
+      const timer = setTimeout(
+        () => finish({ blob: null, error: 'decode timed out' }),
+        TIMEOUTS.HEIC_DECODE_MS,
+      );
 
       img.onload = () => {
         try {
@@ -354,8 +353,7 @@ export class BillScannerService {
           }
           ctx.drawImage(img, 0, 0, width, height);
           canvas.toBlob(
-            (blob) =>
-              finish(blob ? { blob } : { blob: null, error: 'JPEG encode failed' }),
+            (blob) => finish(blob ? { blob } : { blob: null, error: 'JPEG encode failed' }),
             'image/jpeg',
             0.85,
           );
@@ -381,11 +379,7 @@ export class BillScannerService {
       const ctx = source.getContext('2d');
       if (!ctx) return null;
       // heic-decode returns an ArrayBuffer-backed view (never SharedArrayBuffer).
-      ctx.putImageData(
-        new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height),
-        0,
-        0,
-      );
+      ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
 
       const maxDim = 2048;
       if (Math.max(width, height) <= maxDim) return this.canvasToJpeg(source);

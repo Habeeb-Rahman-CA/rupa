@@ -1,6 +1,7 @@
 import { APP_COLORS } from '../theme/colors';
 
-export type TxDirection = 'in' | 'out';export type TxSource =
+export type TxDirection = 'in' | 'out';
+export type TxSource =
   | 'manual'
   | 'debt'
   | 'opening'
@@ -215,14 +216,7 @@ export interface DebtPayment {
 
 export type CardType = 'debit' | 'credit' | 'savings' | 'current' | 'prepaid';
 export type PaymentNetwork = 'visa' | 'mastercard' | 'rupay' | 'amex' | 'discover';
-export type CardTheme =
-  | 'blue'
-  | 'purple'
-  | 'dark'
-  | 'emerald'
-  | 'sunset'
-  | 'gold'
-  | 'rose';
+export type CardTheme = 'blue' | 'purple' | 'dark' | 'emerald' | 'sunset' | 'gold' | 'rose';
 
 export interface BankAccount {
   id: string;
@@ -246,14 +240,7 @@ export interface BankAccount {
 export type SubscriptionBillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 export type SubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'expired';
 
-export type SubscriptionTheme =
-  | 'mint'
-  | 'neon'
-  | 'rose'
-  | 'amber'
-  | 'scarlet'
-  | 'slate'
-  | 'violet';
+export type SubscriptionTheme = 'mint' | 'neon' | 'rose' | 'amber' | 'scarlet' | 'slate' | 'violet';
 
 export interface SubscriptionThemeOption {
   id: SubscriptionTheme;
@@ -264,13 +251,55 @@ export interface SubscriptionThemeOption {
 }
 
 export const SUBSCRIPTION_THEMES: readonly SubscriptionThemeOption[] = [
-  { id: 'mint', name: 'Mint', subtitle: 'Emerald mint', accent: APP_COLORS.theme.mint, icon: 'bot' },
-  { id: 'neon', name: 'Neon', subtitle: 'Electric green', accent: APP_COLORS.theme.neon, icon: 'music' },
-  { id: 'rose', name: 'Rose', subtitle: 'Magenta rose', accent: APP_COLORS.theme.rose, icon: 'apple' },
-  { id: 'amber', name: 'Amber', subtitle: 'Blaze orange', accent: APP_COLORS.theme.amber, icon: 'dumbbell' },
-  { id: 'scarlet', name: 'Scarlet', subtitle: 'Crimson red', accent: APP_COLORS.theme.scarlet, icon: 'tv' },
-  { id: 'slate', name: 'Slate', subtitle: 'Carbon titanium', accent: APP_COLORS.theme.slate, icon: 'repeat' },
-  { id: 'violet', name: 'Violet', subtitle: 'Royal indigo', accent: APP_COLORS.theme.violet, icon: 'zap' },
+  {
+    id: 'mint',
+    name: 'Mint',
+    subtitle: 'Emerald mint',
+    accent: APP_COLORS.theme.mint,
+    icon: 'bot',
+  },
+  {
+    id: 'neon',
+    name: 'Neon',
+    subtitle: 'Electric green',
+    accent: APP_COLORS.theme.neon,
+    icon: 'music',
+  },
+  {
+    id: 'rose',
+    name: 'Rose',
+    subtitle: 'Magenta rose',
+    accent: APP_COLORS.theme.rose,
+    icon: 'apple',
+  },
+  {
+    id: 'amber',
+    name: 'Amber',
+    subtitle: 'Blaze orange',
+    accent: APP_COLORS.theme.amber,
+    icon: 'dumbbell',
+  },
+  {
+    id: 'scarlet',
+    name: 'Scarlet',
+    subtitle: 'Crimson red',
+    accent: APP_COLORS.theme.scarlet,
+    icon: 'tv',
+  },
+  {
+    id: 'slate',
+    name: 'Slate',
+    subtitle: 'Carbon titanium',
+    accent: APP_COLORS.theme.slate,
+    icon: 'repeat',
+  },
+  {
+    id: 'violet',
+    name: 'Violet',
+    subtitle: 'Royal indigo',
+    accent: APP_COLORS.theme.violet,
+    icon: 'zap',
+  },
 ];
 
 export interface Subscription {

@@ -1,11 +1,4 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  Renderer2,
-  inject,
-  input,
-} from '@angular/core';
+import { DestroyRef, Directive, ElementRef, Renderer2, inject, input } from '@angular/core';
 
 /**
  * Swipe-down pull-to-refresh for any scroll container.
@@ -41,9 +34,9 @@ export class PullToRefreshDirective {
   private isRefreshing = false;
 
   private readonly commitThreshold = 12; // px of downward pull before we take over
-  private readonly triggerAt = 70;       // px of visual pull to trigger refresh
-  private readonly maxPull = 130;        // visual cap
-  private readonly slowdown = 0.55;      // rubber-band resistance
+  private readonly triggerAt = 70; // px of visual pull to trigger refresh
+  private readonly maxPull = 130; // visual cap
+  private readonly slowdown = 0.55; // rubber-band resistance
 
   constructor() {
     queueMicrotask(() => this.init());
@@ -172,8 +165,7 @@ export class PullToRefreshDirective {
 
     this.indicator.style.transition = 'none';
     this.indicator.style.opacity = String(progress);
-    this.indicator.style.transform =
-      `translateX(-50%) translateY(${translateY}px) scale(${scale})`;
+    this.indicator.style.transform = `translateX(-50%) translateY(${translateY}px) scale(${scale})`;
     const inner = this.indicator.firstElementChild as HTMLElement | null;
     if (inner) inner.style.transform = `rotate(${rotate}deg)`;
   }
@@ -181,8 +173,7 @@ export class PullToRefreshDirective {
   private snapBack(): void {
     this.pullDistance = 0;
     this.indicator.style.transition = 'transform .25s ease, opacity .25s ease';
-    this.indicator.style.transform =
-      'translateX(-50%) translateY(-44px) scale(0.6)';
+    this.indicator.style.transform = 'translateX(-50%) translateY(-44px) scale(0.6)';
     this.indicator.style.opacity = '0';
     const inner = this.indicator.firstElementChild as HTMLElement | null;
     if (inner) {
@@ -195,8 +186,7 @@ export class PullToRefreshDirective {
     if (on) {
       this.indicator.classList.add('spinning');
       this.indicator.style.transition = 'transform .18s ease, opacity .18s ease';
-      this.indicator.style.transform =
-        `translateX(-50%) translateY(${this.triggerAt - 44}px) scale(1)`;
+      this.indicator.style.transform = `translateX(-50%) translateY(${this.triggerAt - 44}px) scale(1)`;
       this.indicator.style.opacity = '1';
     } else {
       this.indicator.classList.remove('spinning');

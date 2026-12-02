@@ -29,14 +29,12 @@ describe('VoicePreviewComponent category mapping', () => {
   }
 
   it('selects the category the model matched', () => {
-    const comp = build([
-      { amount: 200, direction: 'out', category: 'Food & Dining', notes: null },
-    ]);
+    const comp = build([{ amount: 200, direction: 'out', category: 'Food & Dining', notes: null }]);
 
     expect(comp.selectedCategory(0)).toBe('Food & Dining');
-    expect(
-      comp.categoryOptions().find((o) => o.value === 'Food & Dining')?.label,
-    ).toBe('Food & Dining');
+    expect(comp.categoryOptions().find((o) => o.value === 'Food & Dining')?.label).toBe(
+      'Food & Dining',
+    );
   });
 
   it('resolves a loosely spoken label to the configured category', () => {
@@ -47,9 +45,7 @@ describe('VoicePreviewComponent category mapping', () => {
   });
 
   it('keeps an unmatched suggestion visible as a "+ new" option instead of blank', () => {
-    const comp = build([
-      { amount: 200, direction: 'out', category: 'Pet Supplies', notes: null },
-    ]);
+    const comp = build([{ amount: 200, direction: 'out', category: 'Pet Supplies', notes: null }]);
 
     const opt = comp.categoryOptions().find((o) => o.value === 'Pet Supplies');
     expect(opt?.label).toBe('+ Pet Supplies');

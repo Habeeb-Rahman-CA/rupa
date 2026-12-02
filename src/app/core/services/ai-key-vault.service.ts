@@ -66,11 +66,7 @@ export class AiKeyVaultService {
     const iv = fromB64(body.slice(0, sep));
     const ct = fromB64(body.slice(sep + 1));
     const key = await this.getKey();
-    const pt = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toBuf(iv) },
-      key,
-      toBuf(ct),
-    );
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toBuf(iv) }, key, toBuf(ct));
     return new TextDecoder().decode(pt);
   }
 

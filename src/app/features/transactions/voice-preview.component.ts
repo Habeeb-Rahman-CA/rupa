@@ -1,16 +1,6 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import {
-  MAT_DIALOG_DATA,
-  MatDialogModule,
-  MatDialogRef,
-} from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
@@ -82,7 +72,8 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           <div class="entries-head">
             <span class="micro-label">Entries</span>
             <span class="entries-total">
-              {{ totalOut() | signedMoney:'out' }} spent • {{ totalIn() | signedMoney:'in' }} income
+              {{ totalOut() | signedMoney: 'out' }} spent •
+              {{ totalIn() | signedMoney: 'in' }} income
             </span>
           </div>
 
@@ -376,9 +367,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
   ],
 })
 export class VoicePreviewComponent {
-  readonly ref = inject<MatDialogRef<VoicePreviewComponent, VoiceEntry[] | null>>(
-    MatDialogRef,
-  );
+  readonly ref = inject<MatDialogRef<VoicePreviewComponent, VoiceEntry[] | null>>(MatDialogRef);
   readonly data = inject<VoicePreviewData>(MAT_DIALOG_DATA);
 
   readonly rawText = signal(this.data.rawText);
@@ -497,7 +486,10 @@ export class VoicePreviewComponent {
   }
 
   addEntry(): void {
-    this.entries.set([...this.entries(), { amount: 0, direction: 'out', category: null, notes: null }]);
+    this.entries.set([
+      ...this.entries(),
+      { amount: 0, direction: 'out', category: null, notes: null },
+    ]);
   }
 
   removeEntry(index: number): void {
@@ -513,9 +505,7 @@ export class VoicePreviewComponent {
     this.entries().reduce((sum, e) => (e.direction === 'in' ? sum + e.amount : sum), 0),
   );
 
-  readonly valid = computed(() =>
-    this.entries().every((e) => e.amount > 0),
-  );
+  readonly valid = computed(() => this.entries().every((e) => e.amount > 0));
 
   close(): void {
     this.ref.close(null);

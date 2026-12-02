@@ -4,6 +4,6 @@
  */
 export const CONTACT_INFO = {
   email: 'habeebrahmanca07@gmail.com',
-  phone: '+91 79948 52898',      // e.g. '+91 98765 43210'
-  phoneE164: '+917994852898',    // digits-only form used in the tel: link
+  phone: '+91 79948 52898', // e.g. '+91 98765 43210'
+  phoneE164: '+917994852898', // digits-only form used in the tel: link
 };

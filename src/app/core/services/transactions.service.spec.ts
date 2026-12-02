@@ -33,7 +33,9 @@ describe('TransactionsService', () => {
     mockQueryBuilder.delete = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.eq = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.maybeSingle = jasmine.createSpy().and.resolveTo({ data: null, error: null });
-    mockQueryBuilder.single = jasmine.createSpy().and.resolveTo({ data: { id: 'tx_1', amount: 100, direction: 'in' }, error: null });
+    mockQueryBuilder.single = jasmine
+      .createSpy()
+      .and.resolveTo({ data: { id: 'tx_1', amount: 100, direction: 'in' }, error: null });
     mockQueryBuilder.order = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.range = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.limit = jasmine.createSpy().and.resolveTo({ data: [], error: null });
@@ -62,10 +64,11 @@ describe('TransactionsService', () => {
       select: () => ({
         eq: () => ({
           or: () => ({
-            order: () => Promise.resolve({
-              data: [{ amount: 250, direction: 'in' }],
-              error: null,
-            }),
+            order: () =>
+              Promise.resolve({
+                data: [{ amount: 250, direction: 'in' }],
+                error: null,
+              }),
           }),
         }),
       }),

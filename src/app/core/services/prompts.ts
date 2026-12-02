@@ -1,7 +1,7 @@
 import { Category } from '../../core/models/domain.models';
 
 export const DEFAULT_EXTRACTION_PROMPT =
-  'Output ONLY a JSON object with the merchant name as \'title\' and total expense as \'total_amount\'. ' +
+  "Output ONLY a JSON object with the merchant name as 'title' and total expense as 'total_amount'. " +
   'No other text. Example: {"title": "Starbucks", "total_amount": "5.50"}';
 
 /**

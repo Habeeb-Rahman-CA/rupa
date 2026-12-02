@@ -18,9 +18,7 @@ export class PwaUpdateService {
     if (this.swUpdate.isEnabled) {
       // 1. Listen for new PWA version ready events
       const sub = this.swUpdate.versionUpdates
-        .pipe(
-          filter((evt): evt is VersionReadyEvent => evt.type === 'VERSION_READY'),
-        )
+        .pipe(filter((evt): evt is VersionReadyEvent => evt.type === 'VERSION_READY'))
         .subscribe(() => {
           this.updateAvailable.set(true);
           this.promptUserToUpdate();
@@ -70,20 +68,16 @@ export class PwaUpdateService {
         this.updateAvailable.set(true);
         this.promptUserToUpdate();
       } else if (manual) {
-        this.snackBar.open(
-          `You're on the latest version (v${this.currentVersion}).`,
-          'OK',
-          { duration: 3000 },
-        );
+        this.snackBar.open(`You're on the latest version (v${this.currentVersion}).`, 'OK', {
+          duration: 3000,
+        });
       }
     } catch (err) {
       console.warn('PWA update check failed:', err);
       if (manual) {
-        const ref = this.snackBar.open(
-          `Unable to check updates. Reload app?`,
-          'Reload',
-          { duration: 5000 },
-        );
+        const ref = this.snackBar.open(`Unable to check updates. Reload app?`, 'Reload', {
+          duration: 5000,
+        });
         ref.onAction().subscribe(() => this.forceReload());
       }
     } finally {
@@ -112,13 +106,9 @@ export class PwaUpdateService {
   }
 
   private promptUserToUpdate(): void {
-    const snack = this.snackBar.open(
-      `A new version of rūpa is available!`,
-      'Reload Now',
-      {
-        duration: 15000,
-      },
-    );
+    const snack = this.snackBar.open(`A new version of rūpa is available!`, 'Reload Now', {
+      duration: 15000,
+    });
 
     snack.onAction().subscribe(() => {
       void this.reloadToUpdate();

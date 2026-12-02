@@ -9,40 +9,40 @@
 
 export const APP_COLORS = {
   // ---- Canvas / surface -------------------------------------------------
-  canvas: '#f5f5f7',        // --app-canvas
-  surface: '#ffffff',       // --app-surface
+  canvas: '#f5f5f7', // --app-canvas
+  surface: '#ffffff', // --app-surface
 
   // ---- Ink (text) -------------------------------------------------------
-  ink: '#0f1114',           // --app-ink
-  inkMuted: '#6b7280',      // --app-ink-muted
-  inkSubtle: '#9ca3af',     // --app-ink-subtle
-  inkInverse: '#ffffff',    // --app-ink-inverse
-  inkDark: '#0b0d10',       // --app-ink-dark
+  ink: '#0f1114', // --app-ink
+  inkMuted: '#6b7280', // --app-ink-muted
+  inkSubtle: '#9ca3af', // --app-ink-subtle
+  inkInverse: '#ffffff', // --app-ink-inverse
+  inkDark: '#0b0d10', // --app-ink-dark
   inkDarkSoft: 'rgba(11, 13, 16, 0.06)', // --app-ink-dark-soft
 
   // ---- Accent -----------------------------------------------------------
-  accent: '#0b0d10',        // --app-accent
+  accent: '#0b0d10', // --app-accent
   accentSoft: 'rgba(11, 13, 16, 0.06)', // --app-accent-soft
 
   // ---- Semantic money colors -------------------------------------------
-  positive: '#16a34a',      // --app-positive
+  positive: '#16a34a', // --app-positive
   positiveSoft: 'rgba(22, 163, 74, 0.12)', // --app-positive-soft
-  negative: '#ef4444',      // --app-negative
-  negativeSoft: 'rgba(239, 68, 68, 0.1)',  // --app-negative-soft
-  savings: '#0ea5e9',       // --app-savings
+  negative: '#ef4444', // --app-negative
+  negativeSoft: 'rgba(239, 68, 68, 0.1)', // --app-negative-soft
+  savings: '#0ea5e9', // --app-savings
   savingsSoft: 'rgba(14, 165, 233, 0.12)', // --app-savings-soft
-  mint: '#16a34a',          // --app-mint
-  mintSoft: 'rgba(22, 163, 74, 0.14)',     // --app-mint-soft
-  peach: '#ef4444',         // --app-peach
-  peachSoft: 'rgba(239, 68, 68, 0.12)',    // --app-peach-soft
+  mint: '#16a34a', // --app-mint
+  mintSoft: 'rgba(22, 163, 74, 0.14)', // --app-mint-soft
+  peach: '#ef4444', // --app-peach
+  peachSoft: 'rgba(239, 68, 68, 0.12)', // --app-peach-soft
 
   // ---- Warning / alert colors (budgets, over-limit states) -------------
-  warning: '#f59e0b',       // amber-500
-  warningDark: '#b45309',   // amber-700
+  warning: '#f59e0b', // amber-500
+  warningDark: '#b45309', // amber-700
 
   // ---- Hairlines / inputs ----------------------------------------------
   hairline: 'rgba(15, 17, 20, 0.06)', // --app-hairline
-  inputBg: '#f2f2f4',       // --app-input-bg
+  inputBg: '#f2f2f4', // --app-input-bg
 
   // ---- Theme accent palette (category card colors) ---------------------
   theme: {
@@ -69,7 +69,7 @@ export const APP_COLORS = {
   ],
 
   // ---- Status / info colors --------------------------------------------
-  info: '#3f4bb8',          // indigo-blue used for dev status chips
+  info: '#3f4bb8', // indigo-blue used for dev status chips
 
   // ---- Brand / fallback colors used in inline styles --------------------
   white: '#ffffff',

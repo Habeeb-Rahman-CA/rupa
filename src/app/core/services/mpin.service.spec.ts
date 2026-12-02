@@ -229,9 +229,7 @@ describe('MpinService', () => {
 
     const fresh = reinject();
     expect(fresh.autoLockSeconds()).toBe(60);
-    expect(await fresh.verify('7777')).toEqual(
-      jasmine.objectContaining({ ok: true }),
-    );
+    expect(await fresh.verify('7777')).toEqual(jasmine.objectContaining({ ok: true }));
     expect(await fresh.verify('1357').then((r) => r.ok)).toBeFalse(); // old PIN dead
   });
 

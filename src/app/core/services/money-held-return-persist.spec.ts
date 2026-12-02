@@ -146,7 +146,9 @@ function createFakeSupabase(db: FakeDb) {
 
         // select: snapshot first, then wait — this is what makes the response
         // stale relative to a write that lands meanwhile.
-        const snapshot = rowsOf(table).filter(matches).map((row) => ({ ...row }));
+        const snapshot = rowsOf(table)
+          .filter(matches)
+          .map((row) => ({ ...row }));
         const gate = db.gates[table]?.select;
         if (gate) {
           return gate.then(() => ({ data: snapshot, error: null }));
@@ -197,9 +199,7 @@ describe('money-held returns persist correctly', () => {
       db.tables['money_held_transactions'] = [{ ...RECEIVED }];
       bankUpdates = 0;
 
-      bankAccounts = signal([
-        { id: 'card-1', balance: 1000, bank_name: 'HDFC', is_primary: true },
-      ]);
+      bankAccounts = signal([{ id: 'card-1', balance: 1000, bank_name: 'HDFC', is_primary: true }]);
 
       const fake = createFakeSupabase(db);
 

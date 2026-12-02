@@ -34,9 +34,7 @@ describe('authGuard', () => {
     const mockRoute = {} as ActivatedRouteSnapshot;
     const mockState = { url: '/transactions' } as RouterStateSnapshot;
 
-    const result = await TestBed.runInInjectionContext(() =>
-      authGuard(mockRoute, mockState)
-    );
+    const result = await TestBed.runInInjectionContext(() => authGuard(mockRoute, mockState));
 
     expect(result).toBe(true);
   });
@@ -46,9 +44,7 @@ describe('authGuard', () => {
     const mockRoute = {} as ActivatedRouteSnapshot;
     const mockState = { url: '/bank-accounts?filter=active' } as RouterStateSnapshot;
 
-    const result = await TestBed.runInInjectionContext(() =>
-      authGuard(mockRoute, mockState)
-    );
+    const result = await TestBed.runInInjectionContext(() => authGuard(mockRoute, mockState));
 
     expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/login'], {
       queryParams: { returnUrl: '/bank-accounts?filter=active' },

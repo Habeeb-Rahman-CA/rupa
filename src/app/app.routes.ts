@@ -5,27 +5,23 @@ import { mpinGuard } from './core/guards/mpin.guard';
 export const routes: Routes = [
   {
     path: 'login',
-    loadComponent: () =>
-      import('./features/auth/login.page').then((m) => m.LoginPage),
+    loadComponent: () => import('./features/auth/login.page').then((m) => m.LoginPage),
   },
   {
     path: 'terms',
-    loadComponent: () =>
-      import('./features/legal/terms.page').then((m) => m.TermsPage),
+    loadComponent: () => import('./features/legal/terms.page').then((m) => m.TermsPage),
   },
   // MPIN lock screen — top-level (outside the shell) so no feature service
   // or data load while the app is locked. Still requires a valid login: the
   // forgot-MPIN reset is authorized by the existing session.
   {
     path: 'lock',
-    loadComponent: () =>
-      import('./features/lock/lock.page').then((m) => m.LockPage),
+    loadComponent: () => import('./features/lock/lock.page').then((m) => m.LockPage),
     canActivate: [authGuard],
   },
   {
     path: '',
-    loadComponent: () =>
-      import('./layout/shell.component').then((m) => m.ShellComponent),
+    loadComponent: () => import('./layout/shell.component').then((m) => m.ShellComponent),
     canActivate: [authGuard, mpinGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
@@ -41,8 +37,7 @@ export const routes: Routes = [
       },
       {
         path: 'debts',
-        loadComponent: () =>
-          import('./features/debts/debts.page').then((m) => m.DebtsPage),
+        loadComponent: () => import('./features/debts/debts.page').then((m) => m.DebtsPage),
       },
       {
         path: 'money-held',
@@ -61,8 +56,7 @@ export const routes: Routes = [
       },
       {
         path: 'wallets',
-        loadComponent: () =>
-          import('./features/wallets/wallets.page').then((m) => m.WalletsPage),
+        loadComponent: () => import('./features/wallets/wallets.page').then((m) => m.WalletsPage),
       },
       {
         path: 'subscriptions',
@@ -71,8 +65,7 @@ export const routes: Routes = [
       },
       {
         path: 'budgets',
-        loadComponent: () =>
-          import('./features/budgets/budgets.page').then((m) => m.BudgetsPage),
+        loadComponent: () => import('./features/budgets/budgets.page').then((m) => m.BudgetsPage),
       },
       {
         path: 'interest',
@@ -86,8 +79,7 @@ export const routes: Routes = [
       },
       {
         path: 'people',
-        loadComponent: () =>
-          import('./features/people/people.page').then((m) => m.PeoplePage),
+        loadComponent: () => import('./features/people/people.page').then((m) => m.PeoplePage),
       },
       {
         path: 'settings',
@@ -101,8 +93,7 @@ export const routes: Routes = [
       },
       {
         path: 'reports',
-        loadComponent: () =>
-          import('./features/reports/reports.page').then((m) => m.ReportsPage),
+        loadComponent: () => import('./features/reports/reports.page').then((m) => m.ReportsPage),
       },
       {
         path: 'ai-assistant',

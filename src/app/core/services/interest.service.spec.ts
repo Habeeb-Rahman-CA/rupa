@@ -124,9 +124,7 @@ describe('InterestService', () => {
       service.recordDisposal({
         amount: 40,
       }),
-    ).toBeRejectedWithError(
-      'Disposal cannot exceed the available balance of ₹30.00.',
-    );
+    ).toBeRejectedWithError('Disposal cannot exceed the available balance of ₹30.00.');
     expect(mockSupabase.client.from).not.toHaveBeenCalled();
   });
 

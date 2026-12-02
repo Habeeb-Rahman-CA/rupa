@@ -87,10 +87,7 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
         @for (card of cards(); track card.id) {
           <section class="card-wrapper app-card">
             <!-- Physical Card Container -->
-            <div
-              class="bank-card"
-              [attr.data-theme]="card.theme || 'blue'"
-            >
+            <div class="bank-card" [attr.data-theme]="card.theme || 'blue'">
               <!-- Card Top Header -->
               <div class="card-header">
                 <div class="bank-brand">

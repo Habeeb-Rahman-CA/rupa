@@ -1,9 +1,4 @@
-import {
-  Budget,
-  BudgetPeriod,
-  Category,
-  Transaction,
-} from '../../core/models/domain.models';
+import { Budget, BudgetPeriod, Category, Transaction } from '../../core/models/domain.models';
 import {
   BUDGET_THRESHOLDS,
   budgetPhase,
@@ -38,7 +33,9 @@ const CATEGORIES: Category[] = [
   { id: 'emergency', owner_id: 'owner', name: 'Emergency Fund', kind: 'savings', created_at: '' },
 ];
 
-function overallBudget(partial: Partial<Budget> = {}): Pick<Budget, 'category_id' | 'start_date' | 'end_date'> {
+function overallBudget(
+  partial: Partial<Budget> = {},
+): Pick<Budget, 'category_id' | 'start_date' | 'end_date'> {
   return {
     category_id: null,
     start_date: '2026-11-01',
@@ -196,11 +193,7 @@ describe('budget-utils', () => {
         source: 'wallet_spend',
         category_id: 'food',
       });
-      const spent = computeBudgetSpent(
-        overallBudget(),
-        [walletSpend],
-        CATEGORIES,
-      );
+      const spent = computeBudgetSpent(overallBudget(), [walletSpend], CATEGORIES);
       expect(spent).toBe(40);
     });
 

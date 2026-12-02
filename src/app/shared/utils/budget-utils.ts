@@ -120,8 +120,7 @@ export function nextPeriodRange(
     default: {
       const duration =
         Math.round(
-          (parseLocal(budget.end_date).getTime() -
-            parseLocal(budget.start_date).getTime()) /
+          (parseLocal(budget.end_date).getTime() - parseLocal(budget.start_date).getTime()) /
             86_400_000,
         ) + 1;
       return { start: dayAfterEnd, end: addDays(dayAfterEnd, duration - 1) };
@@ -161,9 +160,7 @@ export function computeBudgetSpent(
   categories: Category[],
 ): number {
   const categoryById = new Map(categories.map((c) => [c.id, c]));
-  const savingsIds = new Set(
-    categories.filter((c) => isSavingsCategory(c)).map((c) => c.id),
-  );
+  const savingsIds = new Set(categories.filter((c) => isSavingsCategory(c)).map((c) => c.id));
   const seen = new Set<string>();
   let spent = 0;
 

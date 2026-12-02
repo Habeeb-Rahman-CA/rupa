@@ -7,7 +7,8 @@ import { SupabaseService } from './supabase.service';
 import { errorText } from '../../shared/utils/error-utils';
 import { TIMEOUTS } from '../time/timeouts';
 
-export type PushCategory = 'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm';
+export type PushCategory =
+  'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm';
 
 export type PushCategoryState = 'on' | 'off' | 'unknown';
 
@@ -73,9 +74,7 @@ export class PushService {
   readonly lowBalanceState = computed<PushCategoryState>(() =>
     this.lowBalanceEnabled() ? 'on' : 'off',
   );
-  readonly budgetState = computed<PushCategoryState>(() =>
-    this.budgetEnabled() ? 'on' : 'off',
-  );
+  readonly budgetState = computed<PushCategoryState>(() => (this.budgetEnabled() ? 'on' : 'off'));
   readonly dailyExpenseState = computed<PushCategoryState>(() =>
     this.dailyExpenseEnabled() ? 'on' : 'off',
   );
@@ -114,9 +113,7 @@ export class PushService {
   /** Clear per-user state on sign-out (keeps the browser permission alone). */
   reset(): void {
     this.hasSubscription.set(false);
-    this.permission.set(
-      this.isSupported ? Notification.permission : 'denied',
-    );
+    this.permission.set(this.isSupported ? Notification.permission : 'denied');
     this.renewalsEnabled.set(true);
     this.lowBalanceEnabled.set(true);
     this.budgetEnabled.set(true);
@@ -251,10 +248,9 @@ export class PushService {
     this.busy.set(true);
     this.message.set(null);
     try {
-      const { data, error } = await this.supabase.client.functions.invoke(
-        'push-notifications',
-        { body: { action: 'test' } },
-      );
+      const { data, error } = await this.supabase.client.functions.invoke('push-notifications', {
+        body: { action: 'test' },
+      });
       if (error) throw error;
       const sent = Number((data as { sent?: number } | null)?.sent ?? 0);
       this.message.set(
@@ -308,8 +304,12 @@ export class PushService {
       this.renewalsEnabled.set(rows.find((r) => r.category === 'renewals')?.enabled ?? true);
       this.lowBalanceEnabled.set(rows.find((r) => r.category === 'low_balance')?.enabled ?? true);
       this.budgetEnabled.set(rows.find((r) => r.category === 'budget')?.enabled ?? true);
-      this.dailyExpenseEnabled.set(rows.find((r) => r.category === 'daily_expense')?.enabled ?? true);
-      this.dailyConfirmEnabled.set(rows.find((r) => r.category === 'daily_confirm')?.enabled ?? true);
+      this.dailyExpenseEnabled.set(
+        rows.find((r) => r.category === 'daily_expense')?.enabled ?? true,
+      );
+      this.dailyConfirmEnabled.set(
+        rows.find((r) => r.category === 'daily_confirm')?.enabled ?? true,
+      );
     } catch (error: unknown) {
       console.error('Failed to load push preferences', error);
     }
@@ -355,7 +355,9 @@ export class PushService {
     if (existing) return existing;
     return Promise.race([
       navigator.serviceWorker.ready,
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), TIMEOUTS.PUSH_REQUEST_MS)),
+      new Promise<undefined>((resolve) =>
+        setTimeout(() => resolve(undefined), TIMEOUTS.PUSH_REQUEST_MS),
+      ),
     ]);
   }
 

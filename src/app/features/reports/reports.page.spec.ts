@@ -29,11 +29,23 @@ describe('ReportsPage savingsCategoryRows', () => {
       providers: [
         { provide: TransactionsService, useValue: mockTxService },
         { provide: CategoriesService, useValue: mockCategoriesService },
-        { provide: DebtsService, useValue: { theyOweYouTotal: signal(0), youOweTotal: signal(0), openDebts: signal([]) } },
-        { provide: BankAccountsService, useValue: { bankAccounts: signal([]), primaryAccount: signal(null) } },
-        { provide: SubscriptionsService, useValue: { subscriptions: signal([]), payments: signal([]), statusFor: () => 'active' } },
+        {
+          provide: DebtsService,
+          useValue: { theyOweYouTotal: signal(0), youOweTotal: signal(0), openDebts: signal([]) },
+        },
+        {
+          provide: BankAccountsService,
+          useValue: { bankAccounts: signal([]), primaryAccount: signal(null) },
+        },
+        {
+          provide: SubscriptionsService,
+          useValue: { subscriptions: signal([]), payments: signal([]), statusFor: () => 'active' },
+        },
         { provide: WalletsService, useValue: { wallets: signal([]) } },
-        { provide: MoneyHeldService, useValue: { totalHeld: signal(0), peopleCount: signal(0), balances: signal([]) } },
+        {
+          provide: MoneyHeldService,
+          useValue: { totalHeld: signal(0), peopleCount: signal(0), balances: signal([]) },
+        },
         { provide: PeopleService, useValue: { people: signal([]) } },
         { provide: MatDialog, useValue: { open: () => ({}) } },
       ],
@@ -47,8 +59,22 @@ describe('ReportsPage savingsCategoryRows', () => {
     it('treats savings outflows as positive and inflows as negative', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
-          { amount: 30, direction: 'in', category_id: 'savings-1', occurred_on: '2026-11-15', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
+          {
+            amount: 30,
+            direction: 'in',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-15',
+            source: 'manual',
+            notes: null,
+          },
         ],
         [{ id: 'savings-1', kind: 'savings', name: 'Emergency Fund', owner_id: 'u1' }],
       );
@@ -61,8 +87,22 @@ describe('ReportsPage savingsCategoryRows', () => {
     it('excludes transfer and wallet_recharge sources', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'transfer', notes: null },
-          { amount: 50, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'transfer',
+            notes: null,
+          },
+          {
+            amount: 50,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
         ],
         [{ id: 'savings-1', kind: 'savings', name: 'Emergency Fund', owner_id: 'u1' }],
       );
@@ -74,8 +114,22 @@ describe('ReportsPage savingsCategoryRows', () => {
     it('returns empty when net savings is zero or negative', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
-          { amount: 150, direction: 'in', category_id: 'savings-1', occurred_on: '2026-11-15', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
+          {
+            amount: 150,
+            direction: 'in',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-15',
+            source: 'manual',
+            notes: null,
+          },
         ],
         [{ id: 'savings-1', kind: 'savings', name: 'Emergency Fund', owner_id: 'u1' }],
       );
@@ -86,8 +140,22 @@ describe('ReportsPage savingsCategoryRows', () => {
     it('filters by selected month', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
-          { amount: 50, direction: 'out', category_id: 'savings-1', occurred_on: '2026-10-10', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
+          {
+            amount: 50,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-10-10',
+            source: 'manual',
+            notes: null,
+          },
         ],
         [{ id: 'savings-1', kind: 'savings', name: 'Emergency Fund', owner_id: 'u1' }],
       );

@@ -26,7 +26,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       routes,
       withComponentInputBinding(),
-      withViewTransitions({ skipInitialTransition: true })
+      withViewTransitions({ skipInitialTransition: true }),
     ),
     provideAnimationsAsync(),
     provideNativeDateAdapter(),

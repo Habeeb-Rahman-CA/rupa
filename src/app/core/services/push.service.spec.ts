@@ -25,11 +25,20 @@ describe('PushService', () => {
 
   function makeQuery(table: string) {
     const q: any = {};
-    const resolve = () =>
-      Promise.resolve(tableResults[table] ?? { data: null, error: null });
+    const resolve = () => Promise.resolve(tableResults[table] ?? { data: null, error: null });
     const ops = [
-      'select', 'eq', 'in', 'insert', 'upsert', 'delete',
-      'update', 'lt', 'gt', 'gte', 'maybeSingle', 'single',
+      'select',
+      'eq',
+      'in',
+      'insert',
+      'upsert',
+      'delete',
+      'update',
+      'lt',
+      'gt',
+      'gte',
+      'maybeSingle',
+      'single',
     ];
     for (const op of ops) {
       q[op] = (...args: unknown[]) => {
@@ -37,8 +46,7 @@ describe('PushService', () => {
         return q;
       };
     }
-    q.then = (onFulfilled: any, onRejected: any) =>
-      resolve().then(onFulfilled, onRejected);
+    q.then = (onFulfilled: any, onRejected: any) => resolve().then(onFulfilled, onRejected);
     return q;
   }
 
@@ -56,9 +64,7 @@ describe('PushService', () => {
     tableResults = {};
     mockSupabase = {
       client: {
-        from: jasmine.createSpy('from').and.callFake((table: string) =>
-          makeQuery(table),
-        ),
+        from: jasmine.createSpy('from').and.callFake((table: string) => makeQuery(table)),
         functions: { invoke: jasmine.createSpy('invoke') },
       },
     };
@@ -128,9 +134,7 @@ describe('PushService', () => {
         subscribe: () => Promise.resolve(fakeSubscription),
       },
     };
-    spyOn(Notification, 'requestPermission').and.returnValue(
-      Promise.resolve('granted'),
-    );
+    spyOn(Notification, 'requestPermission').and.returnValue(Promise.resolve('granted'));
     spyOn(navigator.serviceWorker, 'getRegistration').and.returnValue(
       Promise.resolve(registration as any),
     );
@@ -142,9 +146,7 @@ describe('PushService', () => {
     expect(service.hasSubscription()).toBeTrue();
     expect(service.status()).toBe('active');
 
-    const persist = queryCalls.find(
-      (c) => c.table === 'push_subscriptions' && c.op === 'upsert',
-    );
+    const persist = queryCalls.find((c) => c.table === 'push_subscriptions' && c.op === 'upsert');
     expect(persist).toBeDefined();
     const [row, options] = persist!.args as [Record<string, unknown>, any];
     expect(row['owner_id']).toBe('u1');
@@ -155,9 +157,7 @@ describe('PushService', () => {
   });
 
   it('enable() does not subscribe when permission is denied', async () => {
-    spyOn(Notification, 'requestPermission').and.returnValue(
-      Promise.resolve('denied'),
-    );
+    spyOn(Notification, 'requestPermission').and.returnValue(Promise.resolve('denied'));
 
     service.permission.set('default');
     await service.enable();
@@ -178,10 +178,9 @@ describe('PushService', () => {
 
     await service.sendTest();
 
-    expect(mockSupabase.client.functions.invoke).toHaveBeenCalledWith(
-      'push-notifications',
-      { body: { action: 'test' } },
-    );
+    expect(mockSupabase.client.functions.invoke).toHaveBeenCalledWith('push-notifications', {
+      body: { action: 'test' },
+    });
     expect(service.message()).toBe('Test notification sent to 1 device.');
   });
 
@@ -192,9 +191,7 @@ describe('PushService', () => {
 
     await service.sendTest();
 
-    expect(service.message()).toBe(
-      'No registered devices found — turn notifications on first.',
-    );
+    expect(service.message()).toBe('No registered devices found — turn notifications on first.');
   });
 
   it('sendTest() surfaces backend errors', async () => {
@@ -215,9 +212,7 @@ describe('PushService', () => {
     expect(service.renewalsEnabled()).toBeFalse();
     expect(service.renewalsState()).toBe('off');
 
-    const upsert = queryCalls.find(
-      (c) => c.table === 'push_preferences' && c.op === 'upsert',
-    );
+    const upsert = queryCalls.find((c) => c.table === 'push_preferences' && c.op === 'upsert');
     expect(upsert).toBeDefined();
     const [row, options] = upsert!.args as [Record<string, unknown>, any];
     expect(row['owner_id']).toBe('u1');

@@ -32,7 +32,10 @@ import { LucideAngularModule } from 'lucide-angular';
         </p>
         <ul>
           <li>The image leaves this device and is processed by that provider.</li>
-          <li>Only the extracted text (merchant &amp; total) comes back — the image isn’t stored by rūpa.</li>
+          <li>
+            Only the extracted text (merchant &amp; total) comes back — the image isn’t stored by
+            rūpa.
+          </li>
           <li>You can change this choice later in Settings.</li>
         </ul>
         <p class="decline-note">
@@ -44,9 +47,7 @@ import { LucideAngularModule } from 'lucide-angular';
         <button mat-button type="button" class="cancel-btn" (click)="close(false)">
           Don’t allow
         </button>
-        <button mat-flat-button color="primary" type="button" (click)="close(true)">
-          Allow
-        </button>
+        <button mat-flat-button color="primary" type="button" (click)="close(true)">Allow</button>
       </mat-dialog-actions>
     </div>
   `,
@@ -136,9 +137,7 @@ import { LucideAngularModule } from 'lucide-angular';
   ],
 })
 export class AiConsentDialogComponent {
-  private readonly ref = inject<MatDialogRef<AiConsentDialogComponent, boolean>>(
-    MatDialogRef,
-  );
+  private readonly ref = inject<MatDialogRef<AiConsentDialogComponent, boolean>>(MatDialogRef);
 
   close(result: boolean): void {
     this.ref.close(result);
@@ -152,9 +151,7 @@ export function openAiConsent(
   dialog: import('@angular/material/dialog').MatDialog,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    const ref = dialog.open<AiConsentDialogComponent, unknown, boolean>(
-      AiConsentDialogComponent,
-    );
+    const ref = dialog.open<AiConsentDialogComponent, unknown, boolean>(AiConsentDialogComponent);
     ref.afterClosed().subscribe((r) => resolve(r === true));
   });
 }

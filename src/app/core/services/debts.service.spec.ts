@@ -31,7 +31,9 @@ describe('DebtsService', () => {
     mockQueryBuilder.update = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.delete = jasmine.createSpy().and.returnValue(mockQueryBuilder);
     mockQueryBuilder.eq = jasmine.createSpy().and.returnValue(mockQueryBuilder);
-    mockQueryBuilder.single = jasmine.createSpy().and.resolveTo({ data: { id: 'debt_1' }, error: null });
+    mockQueryBuilder.single = jasmine
+      .createSpy()
+      .and.resolveTo({ data: { id: 'debt_1' }, error: null });
     mockQueryBuilder.order = jasmine.createSpy().and.resolveTo({ data: [], error: null });
 
     mockSupabase = {

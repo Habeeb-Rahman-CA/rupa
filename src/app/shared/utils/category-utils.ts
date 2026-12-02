@@ -13,7 +13,14 @@ export function getCategoryIcon(name: string): string {
   if (key.includes('fuel') || key.includes('petrol') || key.includes('transport')) return 'fuel';
   if (key.includes('rent') || key.includes('home')) return 'home';
   if (key.includes('salary')) return 'briefcase';
-  if (key.includes('pf') || key.includes('invest') || key.includes('savin') || key.includes('fund') || key.includes('gold')) return 'piggy-bank';
+  if (
+    key.includes('pf') ||
+    key.includes('invest') ||
+    key.includes('savin') ||
+    key.includes('fund') ||
+    key.includes('gold')
+  )
+    return 'piggy-bank';
   if (key.includes('bill') || key.includes('util')) return 'receipt';
   if (key.includes('shop')) return 'shopping-bag';
   if (key.includes('travel') || key.includes('trip')) return 'plane';
@@ -86,11 +93,8 @@ export function matchCategoryName(
   return partial ? partial.name : null;
 }
 
-export function isWalletSpendingCategory(
-  category: { name: string } | null | undefined,
-): boolean {
+export function isWalletSpendingCategory(category: { name: string } | null | undefined): boolean {
   return (
-    (category?.name ?? '').trim().toLowerCase() ===
-    WALLET_SPENDING_CATEGORY_NAME.toLowerCase()
+    (category?.name ?? '').trim().toLowerCase() === WALLET_SPENDING_CATEGORY_NAME.toLowerCase()
   );
 }

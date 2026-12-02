@@ -1,11 +1,7 @@
 import { matchCategoryName } from './category-utils';
 
 describe('matchCategoryName', () => {
-  const categories = [
-    { name: 'Food & Dining' },
-    { name: 'Groceries' },
-    { name: 'Dining' },
-  ];
+  const categories = [{ name: 'Food & Dining' }, { name: 'Groceries' }, { name: 'Dining' }];
 
   it('matches exactly, ignoring case', () => {
     expect(matchCategoryName('groceries', categories)).toBe('Groceries');

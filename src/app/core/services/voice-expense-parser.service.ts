@@ -17,12 +17,27 @@ export interface VoiceParseResult {
 }
 
 const OUT_KEYWORDS = [
-  'expense', 'spent', 'paid', 'pay', 'cost', 'bought', 'purchase',
-  'deduct', 'withdraw', 'debited',
+  'expense',
+  'spent',
+  'paid',
+  'pay',
+  'cost',
+  'bought',
+  'purchase',
+  'deduct',
+  'withdraw',
+  'debited',
 ];
 const IN_KEYWORDS = [
-  'income', 'received', 'got', 'salary', 'payback', 'credited',
-  'deposited', 'refund', 'earned',
+  'income',
+  'received',
+  'got',
+  'salary',
+  'payback',
+  'credited',
+  'deposited',
+  'refund',
+  'earned',
 ];
 
 @Injectable({ providedIn: 'root' })

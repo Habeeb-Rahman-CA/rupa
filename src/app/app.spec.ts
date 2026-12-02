@@ -52,7 +52,11 @@ describe('dev service-worker cleanup marker', () => {
   it('bounds marker lifetime to the TTL', () => {
     const writtenAt = now;
     // Fresh right up to the boundary, stale the moment it passes.
-    expect(isDevCleanupMarkerFresh(String(writtenAt), writtenAt + DEV_CLEANUP_MARKER_TTL_MS - 1)).toBeTrue();
-    expect(isDevCleanupMarkerFresh(String(writtenAt), writtenAt + DEV_CLEANUP_MARKER_TTL_MS)).toBeFalse();
+    expect(
+      isDevCleanupMarkerFresh(String(writtenAt), writtenAt + DEV_CLEANUP_MARKER_TTL_MS - 1),
+    ).toBeTrue();
+    expect(
+      isDevCleanupMarkerFresh(String(writtenAt), writtenAt + DEV_CLEANUP_MARKER_TTL_MS),
+    ).toBeFalse();
   });
 });

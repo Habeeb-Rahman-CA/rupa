@@ -65,9 +65,7 @@ function resolveProviderKind(name: string | null): SttProviderKind {
   const raw = (name ?? DEFAULT_STT_PROVIDER).trim().toLowerCase();
   if (raw === 'whisper' || raw === 'openai') return 'openai';
   if (raw === 'elevenlabs' || raw === 'eleven_labs' || raw === 'eleven') return 'elevenlabs';
-  throw new Error(
-    `Unsupported STT provider "${name}" — expected elevenlabs, whisper or openai.`,
-  );
+  throw new Error(`Unsupported STT provider "${name}" — expected elevenlabs, whisper or openai.`);
 }
 
 /**
@@ -101,10 +99,7 @@ export class SpeechToTextService {
    * provider. Throws a descriptive error when offline, misconfigured, or the
    * provider rejects the audio.
    */
-  async transcribe(
-    audio: Blob,
-    options: SttTranscribeOptions = {},
-  ): Promise<string> {
+  async transcribe(audio: Blob, options: SttTranscribeOptions = {}): Promise<string> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       throw new Error('You are offline. Voice transcription needs an internet connection.');
     }
@@ -121,11 +116,10 @@ export class SpeechToTextService {
       apiKey,
       audio,
       fileName: options.fileName || `recording.${audioExtension(audio.type)}`,
-      baseUrl: (
-        options.baseUrl ||
-        this.settings.sttBaseUrl() ||
-        defaults.baseUrl
-      ).replace(/\/+$/, ''),
+      baseUrl: (options.baseUrl || this.settings.sttBaseUrl() || defaults.baseUrl).replace(
+        /\/+$/,
+        '',
+      ),
       model: options.model || this.settings.sttModel() || defaults.model,
       languageCode: normalizeLanguage(options.languageCode),
     };
@@ -196,11 +190,7 @@ class OpenAiSttProvider implements SttProvider {
 
 /* -------------------------------------------------------------- transport */
 
-async function postWithTimeout(
-  url: string,
-  init: RequestInit,
-  label: string,
-): Promise<Response> {
+async function postWithTimeout(url: string, init: RequestInit, label: string): Promise<Response> {
   const signal =
     typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
       ? AbortSignal.timeout(STT_TIMEOUT_MS)

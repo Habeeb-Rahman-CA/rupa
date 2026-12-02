@@ -20,9 +20,7 @@ declare module 'heic-decode' {
   interface HeicDecodeFunction {
     (options: HeicDecodeOptions): Promise<HeicImage>;
     /** Decode every image in a multi-image HEIC/HEIF file. */
-    all(
-      options: HeicDecodeOptions,
-    ): Promise<Array<{ decode(): Promise<HeicImage> }>>;
+    all(options: HeicDecodeOptions): Promise<Array<{ decode(): Promise<HeicImage> }>>;
   }
 
   const decode: HeicDecodeFunction;

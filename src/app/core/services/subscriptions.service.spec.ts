@@ -32,7 +32,7 @@ describe('subscription calculations', () => {
     expect(detectSubscriptionTheme('ChatGPT Plus')).toBe('mint');
     expect(detectSubscriptionTheme('Spotify Premium')).toBe('neon');
     expect(detectSubscriptionTheme('Apple Music Individual')).toBe('rose');
-    expect(detectSubscriptionTheme('Gold\'s Gym Membership')).toBe('amber');
+    expect(detectSubscriptionTheme("Gold's Gym Membership")).toBe('amber');
     expect(detectSubscriptionTheme('Netflix Standard')).toBe('scarlet');
     expect(detectSubscriptionTheme('YouTube Premium')).toBe('scarlet');
     expect(detectSubscriptionTheme('Random Gym Pass', 'Fitness')).toBe('amber');

@@ -1,10 +1,4 @@
-import {
-  Injectable,
-  computed,
-  inject,
-  signal,
-  DestroyRef,
-} from '@angular/core';
+import { Injectable, computed, inject, signal, DestroyRef } from '@angular/core';
 import { Session, User } from '@supabase/supabase-js';
 import { SupabaseService } from './supabase.service';
 import { TIMEOUTS } from '../time/timeouts';
@@ -57,14 +51,12 @@ export class AuthService {
       });
 
     // Keep the signal in sync as tokens refresh / user signs in or out.
-    const { data: sub } = this.supabase.client.auth.onAuthStateChange(
-      (event, session) => {
-        this._session.set(session);
-        if (event === 'SIGNED_OUT' || (!session && event !== 'INITIAL_SESSION')) {
-          this._session.set(null);
-        }
-      },
-    );
+    const { data: sub } = this.supabase.client.auth.onAuthStateChange((event, session) => {
+      this._session.set(session);
+      if (event === 'SIGNED_OUT' || (!session && event !== 'INITIAL_SESSION')) {
+        this._session.set(null);
+      }
+    });
     this.destroyRef.onDestroy(() => sub.subscription.unsubscribe());
 
     // ---- PWA session hardening ------------------------------------------
@@ -149,7 +141,10 @@ export class AuthService {
               await new Promise((resolve) => setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS));
               continue;
             }
-            console.warn('Session refresh failed with invalid refresh token after retries, logging out:', error.message);
+            console.warn(
+              'Session refresh failed with invalid refresh token after retries, logging out:',
+              error.message,
+            );
             await this.signOut();
             return;
           } else {

@@ -312,7 +312,7 @@ export class TransactionsService {
       .from('account_balance')
       .select('balance')
       .maybeSingle();
-    if (error && await this.auth.refreshOnClockSkew(error)) {
+    if (error && (await this.auth.refreshOnClockSkew(error))) {
       ({ data, error } = await this.supabase.client
         .from('account_balance')
         .select('balance')

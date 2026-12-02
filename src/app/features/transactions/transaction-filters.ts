@@ -46,7 +46,8 @@ export function summarizeTransactions(
 ): TransactionSummary {
   return transactions.reduce<TransactionSummary>(
     (summary, transaction) => {
-      if (transaction.source === 'transfer' || transaction.source === 'wallet_recharge') return summary;
+      if (transaction.source === 'transfer' || transaction.source === 'wallet_recharge')
+        return summary;
       const amount = Number(transaction.amount);
       const isSavings =
         transaction.category_id !== null && savingsCategoryIds.has(transaction.category_id);

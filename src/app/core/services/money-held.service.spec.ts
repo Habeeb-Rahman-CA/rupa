@@ -211,9 +211,6 @@ describe('MoneyHeldService', () => {
     await service.delete(records[1]);
 
     expect(query.delete).toHaveBeenCalled();
-    expect(service.transactions().map((record) => record.id)).toEqual([
-      'received-1',
-      'returned-1',
-    ]);
+    expect(service.transactions().map((record) => record.id)).toEqual(['received-1', 'returned-1']);
   });
 });

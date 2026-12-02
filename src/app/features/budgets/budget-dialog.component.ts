@@ -51,9 +51,7 @@ type Scope = 'overall' | 'category';
         </div>
         <div class="header-text">
           <h2 mat-dialog-title>{{ isEdit ? 'Edit Budget' : 'Add Budget' }}</h2>
-          <p class="dialog-subtitle">
-            Set a spending limit for all expenses or for one category.
-          </p>
+          <p class="dialog-subtitle">Set a spending limit for all expenses or for one category.</p>
         </div>
       </header>
 
@@ -124,7 +122,8 @@ type Scope = 'overall' | 'category';
               [value]="amount()"
               [invalid]="touched() && !amountValid()"
               (valueChange)="amount.set(toNumber($event))"
-            ><span prefix>₹</span></app-text-field>
+              ><span prefix>₹</span></app-text-field
+            >
           </div>
 
           <div>
@@ -190,7 +189,13 @@ type Scope = 'overall' | 'category';
       </mat-dialog-content>
 
       <mat-dialog-actions align="end" class="dialog-actions">
-        <button mat-button type="button" class="cancel-btn" [disabled]="submitting()" (click)="close()">
+        <button
+          mat-button
+          type="button"
+          class="cancel-btn"
+          [disabled]="submitting()"
+          (click)="close()"
+        >
           Cancel
         </button>
         <button
@@ -231,8 +236,13 @@ type Scope = 'overall' | 'category';
         background: var(--app-accent-soft);
         color: var(--app-accent);
       }
-      .header-icon lucide-icon { width: 19px; height: 19px; }
-      .header-text { min-width: 0; }
+      .header-icon lucide-icon {
+        width: 19px;
+        height: 19px;
+      }
+      .header-text {
+        min-width: 0;
+      }
       h2 {
         margin: 0 !important;
         padding: 0 !important;
@@ -250,7 +260,9 @@ type Scope = 'overall' | 'category';
       .dialog-content {
         padding: 16px !important;
       }
-      .full { grid-column: 1 / -1; }
+      .full {
+        grid-column: 1 / -1;
+      }
       .ft-label {
         display: block;
         font-size: 13px;
@@ -259,12 +271,22 @@ type Scope = 'overall' | 'category';
       }
       /* Same behaviour as the subscription dialog: fill the row, scroll only
          when a group genuinely cannot fit (very narrow phones). */
-      .wide-toggle { width: 100%; display: flex; overflow-x: auto; }
-      .wide-toggle mat-button-toggle { flex: 1 0 auto; }
+      .wide-toggle {
+        width: 100%;
+        display: flex;
+        overflow-x: auto;
+      }
+      .wide-toggle mat-button-toggle {
+        flex: 1 0 auto;
+      }
       /* Swipe-to-scroll on very narrow phones, without the scrollbar strip
          (same treatment as the categories filter bar). */
-      .wide-toggle { scrollbar-width: none; }
-      .wide-toggle::-webkit-scrollbar { display: none; }
+      .wide-toggle {
+        scrollbar-width: none;
+      }
+      .wide-toggle::-webkit-scrollbar {
+        display: none;
+      }
       .range-hint {
         margin: -4px 0 0;
         color: var(--app-ink-muted);
@@ -277,14 +299,22 @@ type Scope = 'overall' | 'category';
         line-height: 1.4;
       }
 
-      .dialog-actions { padding: 0 16px 12px; }
-      .dialog-actions button { border-radius: 999px; }
-      .cancel-btn { color: var(--app-ink-muted) !important; }
+      .dialog-actions {
+        padding: 0 16px 12px;
+      }
+      .dialog-actions button {
+        border-radius: 999px;
+      }
+      .cancel-btn {
+        color: var(--app-ink-muted) !important;
+      }
 
       @media (max-width: 540px) {
         /* minmax(0, …) stops the toggle group's min-content from expanding the
            track, which would otherwise scroll the whole dialog horizontally. */
-        .form-grid { grid-template-columns: minmax(0, 1fr); }
+        .form-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
         /* Trim toggle padding so four options still fit on a phone.
            !important matches the global rule in styles.scss. */
         .wide-toggle ::ng-deep .mat-button-toggle-label-content {
@@ -306,9 +336,7 @@ export class BudgetDialogComponent {
   readonly submitting = signal(false);
   readonly touched = signal(false);
 
-  readonly scope = signal<Scope>(
-    this.data.budget?.category_id ? 'category' : 'overall',
-  );
+  readonly scope = signal<Scope>(this.data.budget?.category_id ? 'category' : 'overall');
   readonly categoryId = signal<string | null>(this.data.budget?.category_id ?? null);
   readonly name = signal(this.data.budget?.name ?? '');
   readonly amount = signal<number | null>(
@@ -415,11 +443,9 @@ export class BudgetDialogComponent {
       }
       this.ref.close({ saved: true });
     } catch (error: unknown) {
-      this.snack.open(
-        errorText(error, 'Couldn’t save the budget.'),
-        'Dismiss',
-        { duration: SNACKBAR_DURATION.ERROR },
-      );
+      this.snack.open(errorText(error, 'Couldn’t save the budget.'), 'Dismiss', {
+        duration: SNACKBAR_DURATION.ERROR,
+      });
       this.submitting.set(false);
     }
   }
@@ -430,9 +456,7 @@ export class BudgetDialogComponent {
 
   private autoName(categoryId: string | null): string {
     if (!categoryId) return 'Overall budget';
-    const category = this.categoriesService
-      .categories()
-      .find((c) => c.id === categoryId);
+    const category = this.categoriesService.categories().find((c) => c.id === categoryId);
     return category ? `${category.name} budget` : 'Category budget';
   }
 }

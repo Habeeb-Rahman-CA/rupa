@@ -22,8 +22,7 @@ const MOCK_ENC = `${ENC_PREFIX}mock:`;
  */
 const mockVault = {
   isEncrypted: (value: string): boolean => value.startsWith(ENC_PREFIX),
-  encrypt: (plaintext: string): Promise<string> =>
-    Promise.resolve(`${MOCK_ENC}${btoa(plaintext)}`),
+  encrypt: (plaintext: string): Promise<string> => Promise.resolve(`${MOCK_ENC}${btoa(plaintext)}`),
   decrypt: (value: string): Promise<string> => {
     if (value.startsWith(MOCK_ENC)) {
       return Promise.resolve(atob(value.slice(MOCK_ENC.length)));
@@ -51,8 +50,19 @@ describe('AppSettingsService', () => {
       return Promise.resolve(next ?? { data: null, error: null });
     };
     const ops = [
-      'select', 'eq', 'is', 'in', 'insert', 'upsert', 'delete',
-      'update', 'lt', 'gt', 'gte', 'maybeSingle', 'single',
+      'select',
+      'eq',
+      'is',
+      'in',
+      'insert',
+      'upsert',
+      'delete',
+      'update',
+      'lt',
+      'gt',
+      'gte',
+      'maybeSingle',
+      'single',
     ];
     for (const op of ops) {
       q[op] = (...args: unknown[]) => {
@@ -60,8 +70,7 @@ describe('AppSettingsService', () => {
         return q;
       };
     }
-    q.then = (onFulfilled: any, onRejected: any) =>
-      resolve().then(onFulfilled, onRejected);
+    q.then = (onFulfilled: any, onRejected: any) => resolve().then(onFulfilled, onRejected);
     return q;
   }
 
@@ -161,7 +170,10 @@ describe('AppSettingsService', () => {
   it('leaves keys empty when decryption fails (foreign-device ciphertext)', async () => {
     spyOn(console, 'error');
     tableResults['app_settings'] = [
-      { data: { ai_api_key: `${ENC_PREFIX}unreadable`, stt_api_key: `${ENC_PREFIX}unreadable` }, error: null },
+      {
+        data: { ai_api_key: `${ENC_PREFIX}unreadable`, stt_api_key: `${ENC_PREFIX}unreadable` },
+        error: null,
+      },
     ];
 
     await service.loadRemoteSettings();

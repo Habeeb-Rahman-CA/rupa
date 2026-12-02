@@ -40,15 +40,7 @@ describe('BudgetsService', () => {
         queryCalls.push({ table, op, args });
         return q;
       };
-    for (const op of [
-      'select',
-      'order',
-      'insert',
-      'update',
-      'delete',
-      'eq',
-      'single',
-    ]) {
+    for (const op of ['select', 'order', 'insert', 'update', 'delete', 'eq', 'single']) {
       q[op] = record(op);
     }
     q.then = (onFulfilled: any, onRejected: any) => {
@@ -132,9 +124,7 @@ describe('BudgetsService', () => {
           provide: SupabaseService,
           useValue: {
             client: {
-              from: jasmine.createSpy('from').and.callFake((table: string) =>
-                makeQuery(table),
-              ),
+              from: jasmine.createSpy('from').and.callFake((table: string) => makeQuery(table)),
             },
           },
         },

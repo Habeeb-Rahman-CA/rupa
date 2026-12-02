@@ -10,19 +10,22 @@ describe('AuthService', () => {
     mockSupabase = {
       client: {
         auth: {
-          getSession: jasmine.createSpy().and.resolveTo({ data: { session: { user: { id: 'u1' } } }, error: null }),
-          refreshSession: jasmine.createSpy().and.resolveTo({ data: null, error: { message: 'Failed to fetch', status: 0 } }),
-          onAuthStateChange: jasmine.createSpy().and.returnValue({ data: { subscription: { unsubscribe: jasmine.createSpy() } } }),
+          getSession: jasmine
+            .createSpy()
+            .and.resolveTo({ data: { session: { user: { id: 'u1' } } }, error: null }),
+          refreshSession: jasmine
+            .createSpy()
+            .and.resolveTo({ data: null, error: { message: 'Failed to fetch', status: 0 } }),
+          onAuthStateChange: jasmine
+            .createSpy()
+            .and.returnValue({ data: { subscription: { unsubscribe: jasmine.createSpy() } } }),
           signOut: jasmine.createSpy().and.resolveTo({ error: null }),
         },
       },
     };
 
     TestBed.configureTestingModule({
-      providers: [
-        AuthService,
-        { provide: SupabaseService, useValue: mockSupabase },
-      ],
+      providers: [AuthService, { provide: SupabaseService, useValue: mockSupabase }],
     });
 
     service = TestBed.inject(AuthService);

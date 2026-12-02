@@ -31,7 +31,10 @@ describe('DashboardPage periodStats', () => {
         { provide: CategoriesService, useValue: mockCategoriesService },
         { provide: DebtsService, useValue: { theyOweYouTotal: signal(0), youOweTotal: signal(0) } },
         { provide: MatBottomSheet, useValue: { open: () => {} } },
-        { provide: AuthService, useValue: { user: signal({ id: 'u1' }), isAuthenticated: signal(true) } },
+        {
+          provide: AuthService,
+          useValue: { user: signal({ id: 'u1' }), isAuthenticated: signal(true) },
+        },
       ],
     });
 
@@ -44,12 +47,24 @@ describe('DashboardPage periodStats', () => {
     it('treats savings outflows as positive savings and inflows as reductions', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'savings-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
-          { amount: 30, direction: 'in', category_id: 'savings-1', occurred_on: '2026-11-15', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
+          {
+            amount: 30,
+            direction: 'in',
+            category_id: 'savings-1',
+            occurred_on: '2026-11-15',
+            source: 'manual',
+            notes: null,
+          },
         ],
-        [
-          { id: 'savings-1', kind: 'savings', name: 'Savings', owner_id: 'u1' },
-        ],
+        [{ id: 'savings-1', kind: 'savings', name: 'Savings', owner_id: 'u1' }],
         'month',
       );
 
@@ -61,12 +76,24 @@ describe('DashboardPage periodStats', () => {
     it('excludes transfer and wallet_recharge sources from totals', () => {
       const page = createPage(
         [
-          { amount: 100, direction: 'out', category_id: 'cat-1', occurred_on: '2026-11-10', source: 'transfer', notes: null },
-          { amount: 50, direction: 'out', category_id: 'cat-1', occurred_on: '2026-11-10', source: 'manual', notes: null },
+          {
+            amount: 100,
+            direction: 'out',
+            category_id: 'cat-1',
+            occurred_on: '2026-11-10',
+            source: 'transfer',
+            notes: null,
+          },
+          {
+            amount: 50,
+            direction: 'out',
+            category_id: 'cat-1',
+            occurred_on: '2026-11-10',
+            source: 'manual',
+            notes: null,
+          },
         ],
-        [
-          { id: 'cat-1', kind: 'expense', name: 'Food', owner_id: 'u1' },
-        ],
+        [{ id: 'cat-1', kind: 'expense', name: 'Food', owner_id: 'u1' }],
         'month',
       );
 
@@ -77,11 +104,16 @@ describe('DashboardPage periodStats', () => {
       const now = new Date('2026-11-16');
       const page = createPage(
         [
-          { amount: 50, direction: 'out', category_id: 'cat-1', occurred_on: '2026-11-05', source: 'manual', notes: null },
+          {
+            amount: 50,
+            direction: 'out',
+            category_id: 'cat-1',
+            occurred_on: '2026-11-05',
+            source: 'manual',
+            notes: null,
+          },
         ],
-        [
-          { id: 'cat-1', kind: 'expense', name: 'Food', owner_id: 'u1' },
-        ],
+        [{ id: 'cat-1', kind: 'expense', name: 'Food', owner_id: 'u1' }],
         'month',
       );
 
