@@ -1239,12 +1239,13 @@ export class QuickAddSheetComponent {
       } else {
         // Nothing usable came back — show the model's actual reply inline so
         // the failure is diagnosable from a phone (no devtools needed); the
-        // user can screenshot it for support.
+        // user can screenshot it for support. The line is always present
+        // (even for an empty reply) so an old cached build is unmistakable.
         const reply = (result.raw_output ?? '').replace(/\s+/g, ' ').trim();
-        const excerpt = reply.slice(0, 140) + (reply.length > 140 ? '…' : '');
-        statusMsg = excerpt
-          ? `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"`
-          : 'Bill scanned, but details could not be parsed automatically.';
+        const excerpt = reply
+          ? reply.slice(0, 140) + (reply.length > 140 ? '…' : '')
+          : '(empty response)';
+        statusMsg = `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"`;
         snackDuration = 8000;
       }
 
