@@ -31,3 +31,29 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # After every push to main (i.e. each release), tell all subscribed users
+  # that a new version is ready. The Edge Function de-duplicates per user per
+  # version through push_notification_log, so re-runs and pushes that do not
+  # bump package.json's version never send a second notification.
+  release-notify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Notify users of the new release
+        env:
+          SUPABASE_PROJECT_ID: kulwhzrhmpcdgwgamjzx
+          SUPABASE_CRON_SECRET: ${{ secrets.SUPABASE_CRON_SECRET }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "Announcing rūpa v${version} to all subscribed devices"
+          curl -fsS -X POST \
+            "https://${SUPABASE_PROJECT_ID}.supabase.co/functions/v1/push-notifications" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: ${SUPABASE_CRON_SECRET}" \
+            --data "{\"action\":\"release\",\"version\":\"${version}\"}"

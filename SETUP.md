@@ -67,6 +67,7 @@ Open http://localhost:4200 — you should see the rūpa login page.
 ## 7. Next: build features
 
 See `src/app/features/` — one folder per feature. We'll build in this order:
+
 1. Auth screens (login/signup)
 2. Layout shell (responsive nav: side-nav on desktop, bottom-tabs on mobile)
 3. Dashboard (balance + this month's totals)
@@ -95,7 +96,7 @@ registers devices — it never sends anything and never sees the private key.
    job called `rupa-push-notifications` every 15 minutes.
    - The schedule needs the **`pg_cron` and `pg_net`** extensions. The
      migration tries to create them; if they are missing it still succeeds and
-     prints a notice. Enable both under *Database → Extensions*, then re-run
+     prints a notice. Enable both under _Database → Extensions_, then re-run
      **section 4** (the `do $$ …` block at the bottom) of the migration.
 2. **Deploy the function** (JWT verification must be OFF — the function does
    its own auth, because pg_cron cannot present a JWT):
@@ -103,7 +104,7 @@ registers devices — it never sends anything and never sees the private key.
    supabase functions deploy push-notifications --no-verify-jwt
    ```
    (CLI config is in `supabase/config.toml`; if you deploy from the
-   dashboard, turn the **Verify JWT** toggle *off* for this function.)
+   dashboard, turn the **Verify JWT** toggle _off_ for this function.)
 3. **Set the VAPID secrets** — both keys are in the gitignored `.env` file at
    the repo root:
    ```sh
@@ -119,9 +120,22 @@ registers devices — it never sends anything and never sees the private key.
    select jobid, schedule from cron.job where jobname = 'rupa-push-notifications';
    ```
 5. **Use it in the app** — sign in, open **Settings → Push notifications**,
-   press *Turn on notifications*, then *Send test*.
+   press _Turn on notifications_, then _Send test_.
+6. **Release notifications** (one-time) — after every push to `main` CI posts
+   `{ "action": "release", "version": "<package.json version>" }` to the same
+   function, which tells **every subscribed user** that a new version is ready.
+   Add the cron secret as a repository secret (**Settings → Secrets and
+   variables → Actions**):
+   ```sh
+   gh secret set SUPABASE_CRON_SECRET
+   # value = the same cron_secret from push_config (step 4)
+   ```
+   De-duplication is per user per version (`push_notification_log`, category
+   `release`), so re-runs and pushes that don't bump the version never notify
+   twice. Requires migration `0030_release_push.sql`.
 
 Notes:
+
 - Categories: **Renewals** (active subscriptions within 3 days) and
   **Low balance** (wallet balance at/below its alert level), plus a manual
   **test**. Each event fires at most once per renewal date / per wallet per day.

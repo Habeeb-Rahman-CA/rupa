@@ -4,7 +4,7 @@
 // The single sending backend for Web Push. VAPID signing happens here; the
 // private key exists only as a function secret (never in the app or repo).
 //
-// Two modes:
+// Three modes:
 //   1. Scheduled (pg_cron + pg_net): header `x-cron-secret` must match the
 //      random secret seeded into push_config by migration 0017. Runs the
 //      renewal, low-balance and budget-threshold checks and pushes to every
@@ -12,6 +12,11 @@
 //   2. Test (the app): `Authorization: Bearer <user JWT>` (sent automatically
 //      by supabase-js `functions.invoke`) and body `{ action: "test" }`.
 //      Sends one test notification to the caller's own devices.
+//   3. Release broadcast (CI, after each deploy to main): header
+//      `x-cron-secret` (same secret as the scheduler) and body
+//      `{ action: "release", version: "1.2.3" }`. Tells EVERY subscribed
+//      user that a new version is ready — de-duplicated per user per version
+//      through push_notification_log (category 'release', ref 'v<version>').
 //
 // Deploy with JWT verification OFF (the function does its own auth):
 //   supabase functions deploy push-notifications --no-verify-jwt
@@ -34,8 +39,10 @@ const APP_TIME_ZONE = Deno.env.get('APP_TIME_ZONE') ?? 'Asia/Kolkata';
 /** How many days ahead a renewal reminder is sent (inclusive of today). */
 const RENEWAL_WINDOW_DAYS = 3;
 
-/** Notification categories the user can toggle in the app. */
-type Category = 'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm';
+/** Notification categories the user can toggle in the app (+ 'release' for
+ *  app-wide version announcements, which bypass the per-category prefs). */
+type Category =
+  'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm' | 'release';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -147,12 +154,7 @@ function fmtAmount(value: number | string): string {
   return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
-function payload(
-  title: string,
-  body: string,
-  tag: string,
-  url: string,
-): PushPayload {
+function payload(title: string, body: string, tag: string, url: string): PushPayload {
   return {
     notification: {
       title,
@@ -258,7 +260,9 @@ async function sendToOwner(
   let sent = 0;
   for (const device of devices) {
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-      console.error('push: VAPID keys are not configured (set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)');
+      console.error(
+        'push: VAPID keys are not configured (set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)',
+      );
       return sent;
     }
     try {
@@ -293,8 +297,18 @@ async function sendToOwner(
 const NON_SPEND_SOURCES = new Set(['opening', 'transfer', 'wallet_recharge']);
 
 const SAVINGS_NAME_HINTS = [
-  'saving', 'emergency', 'mutual', 'gold', 'fixed deposit',
-  'sip', 'nps', 'fd', 'investment', 'stock', 'share', 'bond',
+  'saving',
+  'emergency',
+  'mutual',
+  'gold',
+  'fixed deposit',
+  'sip',
+  'nps',
+  'fd',
+  'investment',
+  'stock',
+  'share',
+  'bond',
 ];
 
 /** kind === 'savings' or a legacy savings-style category name. */
@@ -365,7 +379,10 @@ async function findBudgetAlerts(
 
   const ownerIds = [...new Set(budgets.map((b) => b.owner_id))];
   const minStart = budgets.map((b) => String(b.start_date)).sort()[0];
-  const maxEnd = budgets.map((b) => String(b.end_date)).sort().slice(-1)[0];
+  const maxEnd = budgets
+    .map((b) => String(b.end_date))
+    .sort()
+    .slice(-1)[0];
 
   const [txResult, catResult] = await Promise.all([
     admin
@@ -374,10 +391,7 @@ async function findBudgetAlerts(
       .in('owner_id', ownerIds)
       .gte('occurred_on', minStart)
       .lte('occurred_on', maxEnd),
-    admin
-      .from('categories')
-      .select('id, owner_id, name, kind')
-      .in('owner_id', ownerIds),
+    admin.from('categories').select('id, owner_id, name, kind').in('owner_id', ownerIds),
   ]);
 
   if (txResult.error || catResult.error) {
@@ -450,9 +464,7 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
   }
 
   const renewals = (subs ?? []).filter((s) => String(s.next_renewal_date) < windowEnd);
-  const lowWallets = (wallets ?? []).filter(
-    (w) => Number(w.balance) <= Number(w.minimum_balance),
-  );
+  const lowWallets = (wallets ?? []).filter((w) => Number(w.balance) <= Number(w.minimum_balance));
   // Only budgets with at least one alert milestone configured.
   const currentBudgets = ((budgetRows ?? []) as unknown as BudgetRow[]).filter(
     (b) => Array.isArray(b.thresholds) && b.thresholds.length > 0,
@@ -461,9 +473,7 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
 
   const ownerIds = [
     ...new Set(
-      [...renewals, ...lowWallets, ...budgetAlerts.map((a) => a.budget)].map(
-        (row) => row.owner_id,
-      ),
+      [...renewals, ...lowWallets, ...budgetAlerts.map((a) => a.budget)].map((row) => row.owner_id),
     ),
   ];
 
@@ -546,9 +556,7 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
     const devices = deviceMap.get(budget.owner_id) ?? [];
     sent += await sendToOwner(admin, devices, budget.owner_id, {
       notification: {
-        title: over
-          ? `Budget exceeded: ${budget.name}`
-          : `Budget at ${highest}%: ${budget.name}`,
+        title: over ? `Budget exceeded: ${budget.name}` : `Budget at ${highest}%: ${budget.name}`,
         body: over
           ? `${fmtAmount(spent)} spent of ${fmtAmount(budget.amount)} limit`
           : `${fmtAmount(spent)} of ${fmtAmount(budget.amount)} spent`,
@@ -586,10 +594,7 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
       // Group totals per user
       const perUser = new Map<string, number>();
       for (const row of expenseRows ?? []) {
-        perUser.set(
-          row.owner_id,
-          (perUser.get(row.owner_id) ?? 0) + Number(row.amount),
-        );
+        perUser.set(row.owner_id, (perUser.get(row.owner_id) ?? 0) + Number(row.amount));
       }
 
       const ownerIds = [...perUser.keys()];
@@ -642,10 +647,13 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
   if (isTenPM()) {
     const today = dayIso(0);
 
-    const ownerIds = [...new Set(
-      [...renewals, ...lowWallets, ...budgetAlerts.map((a) => a.budget)]
-        .map((row) => row.owner_id),
-    )];
+    const ownerIds = [
+      ...new Set(
+        [...renewals, ...lowWallets, ...budgetAlerts.map((a) => a.budget)].map(
+          (row) => row.owner_id,
+        ),
+      ),
+    ];
 
     const [prefs, deviceMap] = await Promise.all([
       loadPrefs(admin, ownerIds),
@@ -715,6 +723,81 @@ async function runTest(admin: SupabaseClient, userId: string): Promise<Response>
   return json(200, { mode: 'test', devices: list.length, sent });
 }
 
+// --------------------------- release broadcast ------------------------------
+
+/** Strict-ish semver with an optional pre-release/build suffix (capped). */
+const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,32})?$/;
+
+/**
+ * Tell EVERY subscribed user that a new app version has shipped.
+ *
+ * - Authenticated by the cron secret (CI calls this after each deploy).
+ * - De-duplicated per user per version via push_notification_log
+ *   (`category: 'release'`, `ref: 'v<version>'`), so retried CI runs and
+ *   pushes that do not bump the version never spam anyone.
+ * - Ignores per-category preferences: a release note is an app-wide
+ *   announcement. The browser-level permission still applies.
+ * - Tapping the notification opens the app at `/`, where PwaUpdateService
+ *   detects the new build and prompts "Reload Now" (plus the shell banner).
+ */
+async function runRelease(admin: SupabaseClient, version: string): Promise<Response> {
+  if (!VERSION_RE.test(version)) {
+    return json(400, { error: 'invalid version' });
+  }
+
+  // One query: every registered device, grouped by owner.
+  const { data: rows, error } = await admin
+    .from('push_subscriptions')
+    .select('id, owner_id, endpoint, p256dh, auth');
+  if (error) {
+    console.error('push: release subscription query failed', error);
+    return json(500, { error: 'subscription query failed' });
+  }
+
+  const deviceMap = new Map<string, Device[]>();
+  for (const row of rows ?? []) {
+    const list = deviceMap.get(row.owner_id) ?? [];
+    list.push({
+      id: row.id,
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+    });
+    deviceMap.set(row.owner_id, list);
+  }
+
+  let claimed = 0;
+  let sent = 0;
+  for (const [ownerId, devices] of deviceMap) {
+    if (!(await claim(admin, ownerId, 'release', `v${version}`))) continue;
+    claimed++;
+    sent += await sendToOwner(admin, devices, ownerId, {
+      notification: {
+        title: `rūpa ${version} is available`,
+        body: 'A new version has shipped — open the app to reload onto it.',
+        tag: `rupa-release-${version}`, // one banner per release
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-96x96.png',
+        requireInteraction: true,
+        data: {
+          url: '/',
+          onActionClick: {
+            default: { url: '/', operation: 'navigateLastFocusedOrOpen' },
+          },
+        },
+      },
+    });
+  }
+
+  return json(200, {
+    mode: 'release',
+    version,
+    users: deviceMap.size,
+    claimed,
+    sent,
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
@@ -727,7 +810,7 @@ Deno.serve(async (req) => {
     const admin = adminClient();
     const cronSecret = req.headers.get('x-cron-secret');
 
-    // ----- mode 1: scheduler -------------------------------------------------
+    // ----- mode 1: scheduler / release broadcast (cron secret) --------------
     if (cronSecret) {
       const { data: row } = await admin
         .from('push_config')
@@ -736,6 +819,10 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!row || row.value !== cronSecret) {
         return json(401, { error: 'invalid cron secret' });
+      }
+      const body = await req.json().catch(() => ({}));
+      if (body?.action === 'release') {
+        return await runRelease(admin, String(body?.version ?? ''));
       }
       return await runScheduled(admin);
     }
