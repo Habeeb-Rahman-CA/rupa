@@ -1246,7 +1246,11 @@ export class QuickAddSheetComponent {
         const excerpt = reply
           ? reply.slice(0, 140) + (reply.length > 140 ? '…' : '')
           : `(${emptyNote})`;
-        statusMsg = `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"`;
+        const kb =
+          result.image_bytes != null
+            ? ` · image ${result.image_bytes >= 1024 ? Math.round(result.image_bytes / 1024) + ' KB' : result.image_bytes + ' B'}`
+            : '';
+        statusMsg = `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"${kb}`;
         snackDuration = 8000;
       }
 

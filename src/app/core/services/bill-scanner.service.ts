@@ -13,6 +13,8 @@ export interface ExtractionResult {
   raw_output: string;
   /** Provider's finish_reason (stop / length / content_filter / …) — surfaced when nothing could be extracted. */
   finish_reason?: string | null;
+  /** Size of the image actually uploaded (post-conversion) — a tiny value means a blank decode. */
+  image_bytes?: number;
   latency_ms: number;
   parsed_json: Record<string, any> | null;
 }
@@ -230,6 +232,7 @@ export class BillScannerService {
         model,
         reply: rawOutput,
         finishReason,
+        imageBytes: image.size,
         latencyMs: Math.round(latencyMs),
       });
     }
@@ -241,6 +244,7 @@ export class BillScannerService {
       category_alternatives: categoryAlternatives,
       raw_output: rawOutput,
       finish_reason: finishReason,
+      image_bytes: image.size,
       latency_ms: latencyMs,
       parsed_json: parsed,
     };
@@ -413,10 +417,20 @@ export class BillScannerService {
 
       img.onload = () => {
         try {
+          // A decode that reports no dimensions would otherwise silently
+          // produce a 1×1 blank JPEG — useless to the provider, which then
+          // answers with nothing. Treat it as a miss so the WASM decoders
+          // (the path that works everywhere) take over.
+          const nw = img.naturalWidth;
+          const nh = img.naturalHeight;
+          if (!nw || !nh) {
+            finish({ blob: null, error: 'decoded with no dimensions' });
+            return;
+          }
           const maxDim = 2048;
-          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-          const width = Math.max(1, Math.round(img.naturalWidth * scale));
-          const height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const scale = Math.min(1, maxDim / Math.max(nw, nh));
+          const width = Math.max(1, Math.round(nw * scale));
+          const height = Math.max(1, Math.round(nh * scale));
           const canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
@@ -427,7 +441,19 @@ export class BillScannerService {
           }
           ctx.drawImage(img, 0, 0, width, height);
           canvas.toBlob(
-            (blob) => finish(blob ? { blob } : { blob: null, error: 'JPEG encode failed' }),
+            (blob) => {
+              // A real downscale is always several KB; a sub-1KB JPEG means
+              // the encoder produced something blank — fall through instead
+              // of uploading it.
+              if (blob && blob.size >= 1024) {
+                finish({ blob });
+              } else {
+                finish({
+                  blob: null,
+                  error: blob ? 'blank encode (too small)' : 'JPEG encode failed',
+                });
+              }
+            },
             'image/jpeg',
             0.85,
           );

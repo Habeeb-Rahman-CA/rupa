@@ -58,6 +58,7 @@ describe('BillScannerService HEIC normalization', () => {
     expect(sentUrl.startsWith('data:image/jpeg;base64,')).toBeTrue();
     expect(result.title).toBe('Test Shop');
     expect(result.total_amount).toBe('12.34');
+    expect(result.image_bytes).toBeGreaterThan(1024);
   }, 60000);
 
   // Direct decoder checks: isolate which library handles the fixture so a
