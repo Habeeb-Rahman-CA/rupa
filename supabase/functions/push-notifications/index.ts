@@ -773,8 +773,8 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
     claimed++;
     sent += await sendToOwner(admin, devices, ownerId, {
       notification: {
-        title: `rūpa ${version} is available`,
-        body: 'A new version has shipped — open the app to reload onto it.',
+        title: 'Update available',
+        body: `Rūpa ${version} is ready. Tap to refresh the app.`,
         tag: `rupa-release-${version}`, // one banner per release
         icon: '/icons/icon-192x192.png',
         badge: '/icons/icon-96x96.png',
