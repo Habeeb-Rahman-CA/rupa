@@ -46,6 +46,26 @@ const HEIC_MIME_TYPES = new Set([
   'image/heif-sequence',
 ]);
 
+/** ISO-BMFF `ftyp` brands that carry HEIF/HEIC (or AVIF) images. */
+const HEIF_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'mif1',
+  'msf1',
+  'miaf',
+  'avif',
+  'avis',
+]);
+
+/**
+ * Images larger than this are downscaled before upload — base64 inflates the
+ * payload by a third, and multi-MB uploads are slow on mobile for no benefit
+ * when the provider downsamples them anyway.
+ */
+const MAX_INLINE_IMAGE_BYTES = 1_500_000;
+
 const PRIORITY_AMOUNT_KEYS = [
   'total_amount',
   'grand_total',
@@ -311,7 +331,13 @@ export class BillScannerService {
    * HEIC/HEIF (the default camera format on iPhone) is transcoded to JPEG
    * in the browser before upload, because providers don't reliably decode
    * `data:image/heic` payloads — they silently return unusable output while
-   * plain JPEG works. Other formats pass through untouched.
+   * plain JPEG works. Oversized images (any format) are downscaled too; a
+   * small JPEG passes through untouched.
+   *
+   * HEIC detection does NOT trust the picker: iOS Safari can hand a file
+   * with an unexpected name/MIME, in which case the raw 4MB HEIC used to be
+   * uploaded and the provider answered with nothing. The bytes are sniffed
+   * (`ftyp` box) as a final authority.
    *
    * Order: native decode (iOS Safari, recent Android Chrome — also
    * downscales to ≤2048px) → heic-decode (modern libheif WASM; handles
@@ -319,7 +345,14 @@ export class BillScannerService {
    * last resort) → error listing exactly which step failed.
    */
   private async normalizeImage(file: File | Blob): Promise<Blob> {
-    if (!this.isHeic(file)) return file;
+    const heicFile = await this.isHeic(file);
+    if (!heicFile) {
+      // Not HEIC: only intervene when the payload is oversized. If the
+      // browser can't decode it, send it untouched rather than fail the scan.
+      if (file.size <= MAX_INLINE_IMAGE_BYTES) return file;
+      const scaled = await this.transcodeViaCanvas(file);
+      return scaled.blob ?? file;
+    }
 
     const failures: string[] = [];
 
@@ -362,12 +395,34 @@ export class BillScannerService {
     );
   }
 
-  private isHeic(file: File | Blob): boolean {
+  /**
+   * HEIC/HEIF detection — MIME, then file extension, then the file's own
+   * bytes. The `ftyp` brand sniff is the authority: iOS Safari's photo
+   * picker has been observed delivering a HEIC whose name/MIME our check
+   * didn't recognize, which let the raw file through to the provider.
+   */
+  private async isHeic(file: File | Blob): Promise<boolean> {
     const type = (file as File).type?.toLowerCase() ?? '';
     if (HEIC_MIME_TYPES.has(type)) return true;
-    // Some pickers report an empty type — fall back to the file extension.
+
+    // Some pickers report an empty type — try the file extension.
     const name = (file as File).name ?? '';
-    return /\.hei[cf]$/i.test(name);
+    if (/\.hei[cf]$/i.test(name)) return true;
+
+    // Last resort: bytes 4..8 must be 'ftyp' and bytes 8..12 a HEIF brand.
+    try {
+      const head = new Uint8Array(await this.toArrayBuffer(file.slice(0, 12)));
+      if (head.length < 12) return false;
+      const box = String.fromCharCode(head[4], head[5], head[6], head[7]);
+      if (box !== 'ftyp') return false;
+      const brand = String.fromCharCode(head[8], head[9], head[10], head[11])
+        .replace('\0', ' ')
+        .trim()
+        .toLowerCase();
+      return HEIF_BRANDS.has(brand);
+    } catch {
+      return false;
+    }
   }
 
   /**

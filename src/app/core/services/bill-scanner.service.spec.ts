@@ -61,6 +61,87 @@ describe('BillScannerService HEIC normalization', () => {
     expect(result.image_bytes).toBeGreaterThan(1024);
   }, 60000);
 
+  function buildScanService(): BillScannerService {
+    return TestBed.configureTestingModule({
+      providers: [
+        BillScannerService,
+        {
+          provide: AppSettingsService,
+          useValue: {
+            aiApiKey: () => 'test-key',
+            aiModel: () => null,
+            aiBaseUrl: () => null,
+            aiHeaders: () => null,
+          },
+        },
+        { provide: AiConsentService, useValue: { granted: () => true } },
+      ],
+    }).inject(BillScannerService);
+  }
+
+  function mockJsonFetch(content: string): jasmine.Spy {
+    return spyOn(globalThis, 'fetch').and.returnValue(
+      Promise.resolve(
+        new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+  }
+
+  it('detects HEIC by magic bytes when the picker gives no name or MIME', async () => {
+    const service = buildScanService();
+
+    const bytes = Uint8Array.from(atob(HEIC_B64), (c) => c.charCodeAt(0));
+    // The iPhone failure: HEIC bytes delivered as an extension-less,
+    // MIME-less file — used to be uploaded raw and answered with nothing.
+    const file = new File([bytes], 'IMG_0001', { type: '' });
+
+    const fetchSpy = mockJsonFetch('{"title":"Shop","total_amount":"12.34"}');
+
+    const result = await service.extractBill(file);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const init = fetchSpy.calls.mostRecent().args[1] as RequestInit;
+    const body = JSON.parse(String(init.body));
+    const sentUrl = body.messages[0].content[0].image_url.url as string;
+    // Converted: raw HEIC would arrive as data:application/octet-stream…
+    expect(sentUrl.startsWith('data:image/jpeg;base64,')).toBeTrue();
+    expect(result.image_bytes).not.toBe(file.size);
+  }, 60000);
+
+  it('downsizes an oversized JPEG instead of uploading it raw', async () => {
+    const service = buildScanService();
+
+    // Noise compresses poorly, so this reliably exceeds the 1.5MB inline cap.
+    const canvas = document.createElement('canvas');
+    canvas.width = 2600;
+    canvas.height = 2600;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no canvas context in test');
+    const pixels = ctx.createImageData(2600, 2600);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      pixels.data[i] = (Math.random() * 256) | 0;
+      pixels.data[i + 1] = (Math.random() * 256) | 0;
+      pixels.data[i + 2] = (Math.random() * 256) | 0;
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.95),
+    );
+    if (!blob || blob.size <= 1_500_000) throw new Error('fixture not large enough');
+    const big = new File([blob], 'big.jpg', { type: 'image/jpeg' });
+
+    const fetchSpy = mockJsonFetch('{"title":"Shop","total_amount":"1.00"}');
+
+    const result = await service.extractBill(big);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(result.image_bytes).toBeLessThan(big.size);
+  }, 60000);
+
   // Direct decoder checks: isolate which library handles the fixture so a
   // future "could not be converted" report points at the right culprit.
 
