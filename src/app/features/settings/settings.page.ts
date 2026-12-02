@@ -234,6 +234,32 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
             aria-label="Daily transaction confirm"
           />
         </li>
+        <li class="category-row">
+          <div class="category-text">
+            <span class="category-name">Weekly expense summary</span>
+            <span class="category-desc">Every Monday, show last week’s total spending</span>
+          </div>
+          <mat-slide-toggle
+            color="primary"
+            [checked]="push.weeklyExpenseEnabled()"
+            [disabled]="push.busy()"
+            (change)="setCategory('weekly_expense', $event.checked)"
+            aria-label="Weekly expense summary"
+          />
+        </li>
+        <li class="category-row">
+          <div class="category-text">
+            <span class="category-name">Monthly expense summary</span>
+            <span class="category-desc">On the 1st, show last month’s total spending</span>
+          </div>
+          <mat-slide-toggle
+            color="primary"
+            [checked]="push.monthlyExpenseEnabled()"
+            [disabled]="push.busy()"
+            (change)="setCategory('monthly_expense', $event.checked)"
+            aria-label="Monthly expense summary"
+          />
+        </li>
       </ul>
 
       <ul class="notes">

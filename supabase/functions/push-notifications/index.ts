@@ -42,7 +42,14 @@ const RENEWAL_WINDOW_DAYS = 3;
 /** Notification categories the user can toggle in the app (+ 'release' for
  *  app-wide version announcements, which bypass the per-category prefs). */
 type Category =
-  'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm' | 'release';
+  | 'renewals'
+  | 'low_balance'
+  | 'budget'
+  | 'daily_expense'
+  | 'daily_confirm'
+  | 'weekly_expense'
+  | 'monthly_expense'
+  | 'release';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -136,6 +143,78 @@ function isTenPM(): boolean {
   }).formatToParts(new Date());
   const hour = parts.find((p) => p.type === 'hour')?.value;
   return hour === '22';
+}
+
+/** True when today (in APP_TIME_ZONE) is a Monday — used with isEightAM()
+ *  for the weekly expense summary that the every-15-minutes cron only fires
+ *  on Mondays. */
+function isMonday(): boolean {
+  const [y, m, d] = dayIso(0).split('-').map(Number);
+  if (!y || !m || !d) return false;
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 1;
+}
+
+/**
+ * First and last day (YYYY-MM-DD) of the calendar week (Mon–Sun) before the
+ * one containing today, in APP_TIME_ZONE — the window the weekly expense
+ * summary totals.
+ */
+function previousWeekRange(): { first: string; last: string } {
+  const [y, m, d] = dayIso(0).split('-').map(Number);
+  if (!y || !m || !d) return { first: dayIso(-7), last: dayIso(-1) };
+
+  const today = Date.UTC(y, m - 1, d);
+  const daysSinceMonday = (new Date(today).getUTCDay() + 6) % 7; // 0 = Monday
+  const thisMonday = today - daysSinceMonday * 86_400_000;
+  const prevMonday = thisMonday - 7 * 86_400_000;
+  const prevSunday = thisMonday - 86_400_000;
+
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { first: iso(prevMonday), last: iso(prevSunday) };
+}
+
+/** True when today (in APP_TIME_ZONE) is the 1st of the month — used with
+ *  isEightAM() for the monthly expense summary that the every-15-minutes
+ *  cron only fires on the 1st. */
+function isFirstOfMonth(): boolean {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: APP_TIME_ZONE,
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const day = parts.find((p) => p.type === 'day')?.value;
+  return day === '01';
+}
+
+/**
+ * First and last day (YYYY-MM-DD) of the month before the current one, in
+ * APP_TIME_ZONE — the window the monthly expense summary totals.
+ */
+function previousMonthRange(): { first: string; last: string } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: APP_TIME_ZONE,
+    year: 'numeric',
+    month: 'numeric',
+  }).formatToParts(new Date());
+  const year = Number(parts.find((p) => p.type === 'year')?.value);
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  // Day 0 of the next month = last day of prevMonth.
+  const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+  const mm = String(prevMonth).padStart(2, '0');
+
+  return {
+    first: `${prevYear}-${mm}-01`,
+    last: `${prevYear}-${mm}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/** '2026-11-01' → 'November 2026' (date-only string, no timezone math). */
+function monthLabel(isoDate: string): string {
+  const [y, m] = isoDate.split('-').map(Number);
+  if (!y || !m) return isoDate;
+  return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
 }
 
 /** '2026-11-20' → 'Nov 20' (date-only string, no timezone math). */
@@ -686,6 +765,144 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
           },
         },
       });
+    }
+  }
+
+  // ---- 7. Weekly expense summary (Mondays, 8 AM IST only) -------------------
+  // The cron runs every 15 minutes; this block fires once every Monday at
+  // 8 AM. Totals every expense in the previous calendar week (Mon–Sun) for
+  // the users who spent anything in it. De-duplication via
+  // push_notification_log (ref: weekly-expense:<prev Monday>).
+  if (isEightAM() && isMonday()) {
+    const { first: prevFirst, last: prevLast } = previousWeekRange();
+    const weekKey = prevFirst; // Monday of the previous week
+
+    const { data: weekRows, error: weekError } = await admin
+      .from('transactions')
+      .select('owner_id, amount')
+      .eq('direction', 'out')
+      .gte('occurred_on', prevFirst)
+      .lte('occurred_on', prevLast)
+      .gt('amount', 0);
+
+    if (weekError) {
+      console.error('push: weekly expense query failed', weekError);
+    } else {
+      // Group totals per user
+      const perUser = new Map<string, number>();
+      for (const row of weekRows ?? []) {
+        perUser.set(row.owner_id, (perUser.get(row.owner_id) ?? 0) + Number(row.amount));
+      }
+
+      const ownerIds = [...perUser.keys()];
+      const [prefs, deviceMap] = await Promise.all([
+        loadPrefs(admin, ownerIds),
+        loadDevices(admin, ownerIds),
+      ]);
+
+      const amountFmt = new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: 2,
+      });
+      const rangeLabel = `${shortDate(prevFirst)} – ${shortDate(prevLast)}`;
+
+      for (const [ownerId, totalAmount] of perUser) {
+        if (!categoryEnabled(prefs, ownerId, 'weekly_expense')) continue;
+        const ref = `weekly-expense:${weekKey}`;
+        if (!(await claim(admin, ownerId, 'weekly_expense', ref))) continue;
+        claimed++;
+
+        const devices = deviceMap.get(ownerId) ?? [];
+        sent += await sendToOwner(admin, devices, ownerId, {
+          notification: {
+            title: 'Last week’s expenses',
+            body: `You spent ${amountFmt.format(totalAmount)} last week (${rangeLabel})`,
+            tag: `weekly-expense-${weekKey}`,
+            icon: '/icons/icon-192x192.png',
+            badge: '/icons/icon-96x96.png',
+            requireInteraction: true,
+            data: {
+              url: '/dashboard',
+              onActionClick: {
+                default: {
+                  url: '/dashboard',
+                  operation: 'navigateLastFocusedOrOpen',
+                },
+              },
+            },
+          },
+        });
+      }
+    }
+  }
+
+  // ---- 8. Monthly expense summary (1st of the month, 8 AM IST only) --------
+  // The cron runs every 15 minutes; this block fires once on the 1st at 8 AM.
+  // Totals every expense in the previous calendar month, for the users who
+  // spent anything in it. De-duplication via push_notification_log
+  // (ref: monthly-expense:<YYYY-MM> of the previous month).
+  if (isEightAM() && isFirstOfMonth()) {
+    const { first: prevFirst, last: prevLast } = previousMonthRange();
+    const monthKey = prevFirst.slice(0, 7); // 'YYYY-MM'
+    const label = monthLabel(prevFirst);
+
+    const { data: monthRows, error: monthError } = await admin
+      .from('transactions')
+      .select('owner_id, amount')
+      .eq('direction', 'out')
+      .gte('occurred_on', prevFirst)
+      .lte('occurred_on', prevLast)
+      .gt('amount', 0);
+
+    if (monthError) {
+      console.error('push: monthly expense query failed', monthError);
+    } else {
+      // Group totals per user
+      const perUser = new Map<string, number>();
+      for (const row of monthRows ?? []) {
+        perUser.set(row.owner_id, (perUser.get(row.owner_id) ?? 0) + Number(row.amount));
+      }
+
+      const ownerIds = [...perUser.keys()];
+      const [prefs, deviceMap] = await Promise.all([
+        loadPrefs(admin, ownerIds),
+        loadDevices(admin, ownerIds),
+      ]);
+
+      const amountFmt = new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: 2,
+      });
+
+      for (const [ownerId, totalAmount] of perUser) {
+        if (!categoryEnabled(prefs, ownerId, 'monthly_expense')) continue;
+        const ref = `monthly-expense:${monthKey}`;
+        if (!(await claim(admin, ownerId, 'monthly_expense', ref))) continue;
+        claimed++;
+
+        const devices = deviceMap.get(ownerId) ?? [];
+        sent += await sendToOwner(admin, devices, ownerId, {
+          notification: {
+            title: 'Last month’s expenses',
+            body: `You spent ${amountFmt.format(totalAmount)} in ${label}`,
+            tag: `monthly-expense-${monthKey}`,
+            icon: '/icons/icon-192x192.png',
+            badge: '/icons/icon-96x96.png',
+            requireInteraction: true,
+            data: {
+              url: '/dashboard',
+              onActionClick: {
+                default: {
+                  url: '/dashboard',
+                  operation: 'navigateLastFocusedOrOpen',
+                },
+              },
+            },
+          },
+        });
+      }
     }
   }
 

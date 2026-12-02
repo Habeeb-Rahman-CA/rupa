@@ -8,7 +8,13 @@ import { errorText } from '../../shared/utils/error-utils';
 import { TIMEOUTS } from '../time/timeouts';
 
 export type PushCategory =
-  'renewals' | 'low_balance' | 'budget' | 'daily_expense' | 'daily_confirm';
+  | 'renewals'
+  | 'low_balance'
+  | 'budget'
+  | 'daily_expense'
+  | 'daily_confirm'
+  | 'weekly_expense'
+  | 'monthly_expense';
 
 export type PushCategoryState = 'on' | 'off' | 'unknown';
 
@@ -59,6 +65,8 @@ export class PushService {
   readonly budgetEnabled = signal(true);
   readonly dailyExpenseEnabled = signal(true);
   readonly dailyConfirmEnabled = signal(true);
+  readonly weeklyExpenseEnabled = signal(true);
+  readonly monthlyExpenseEnabled = signal(true);
 
   readonly status = computed<PushStatus>(() => {
     if (!this.isSupported) return 'unsupported';
@@ -81,6 +89,12 @@ export class PushService {
   readonly dailyConfirmState = computed<PushCategoryState>(() =>
     this.dailyConfirmEnabled() ? 'on' : 'off',
   );
+  readonly weeklyExpenseState = computed<PushCategoryState>(() =>
+    this.weeklyExpenseEnabled() ? 'on' : 'off',
+  );
+  readonly monthlyExpenseState = computed<PushCategoryState>(() =>
+    this.monthlyExpenseEnabled() ? 'on' : 'off',
+  );
 
   private readonly categorySignals: Record<PushCategory, WritableSignal<boolean>> = {
     renewals: this.renewalsEnabled,
@@ -88,6 +102,8 @@ export class PushService {
     budget: this.budgetEnabled,
     daily_expense: this.dailyExpenseEnabled,
     daily_confirm: this.dailyConfirmEnabled,
+    weekly_expense: this.weeklyExpenseEnabled,
+    monthly_expense: this.monthlyExpenseEnabled,
   };
 
   private initialized = false;
@@ -119,6 +135,8 @@ export class PushService {
     this.budgetEnabled.set(true);
     this.dailyExpenseEnabled.set(true);
     this.dailyConfirmEnabled.set(true);
+    this.weeklyExpenseEnabled.set(true);
+    this.monthlyExpenseEnabled.set(true);
     this.message.set(null);
   }
 
@@ -309,6 +327,12 @@ export class PushService {
       );
       this.dailyConfirmEnabled.set(
         rows.find((r) => r.category === 'daily_confirm')?.enabled ?? true,
+      );
+      this.weeklyExpenseEnabled.set(
+        rows.find((r) => r.category === 'weekly_expense')?.enabled ?? true,
+      );
+      this.monthlyExpenseEnabled.set(
+        rows.find((r) => r.category === 'monthly_expense')?.enabled ?? true,
       );
     } catch (error: unknown) {
       console.error('Failed to load push preferences', error);
