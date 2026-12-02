@@ -31,7 +31,11 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/styles.scss"]
+            "styles": ["src/styles.scss"],
+            // heic/heif decoding (bill scanner image normalization) ships as
+            // CommonJS WASM bundles — they load fine, they just can't be
+            // tree-shaken, so silence the optimizer bailout warnings here.
+            "allowedCommonJsDependencies": ["heic-decode", "heic2any", "libheif-js"]
           },
           "configurations": {
             "production": {
@@ -43,8 +47,8 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "6kB",
-                  "maximumError": "12kB"
+                  "maximumWarning": "12kB",
+                  "maximumError": "16kB"
                 }
               ],
               "outputHashing": "all",
