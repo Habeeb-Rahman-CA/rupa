@@ -366,6 +366,84 @@ describe('BillScannerService prose fallback', () => {
     const payload = warn.calls.mostRecent().args[1] as { reply: string };
     expect(payload.reply).toContain('cannot read this receipt');
   });
+
+  it('reads content parts arrays the way some providers shape them', async () => {
+    const service = buildService();
+    spyOn(globalThis, 'fetch').and.returnValue(
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: [{ type: 'text', text: '{"title":"Shop","total_amount":"5.50"}' }],
+                },
+                finish_reason: 'stop',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.title).toBe('Shop');
+    expect(result.total_amount).toBe('5.50');
+  });
+
+  it('falls back to reasoning_content when content is empty', async () => {
+    const service = buildService();
+    spyOn(globalThis, 'fetch').and.returnValue(
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: { content: '', reasoning_content: 'Grand total: ₹450.50' },
+                finish_reason: 'stop',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.total_amount).toBe('450.50');
+  });
+
+  it('retries with a bigger token budget when finish_reason is length', async () => {
+    const service = buildService();
+    const first = new Response(
+      JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const second = new Response(
+      JSON.stringify({
+        choices: [
+          { message: { content: '{"title":"Shop","total_amount":"9.99"}' }, finish_reason: 'stop' },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(first),
+      Promise.resolve(second),
+    );
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(result.title).toBe('Shop');
+    expect(result.total_amount).toBe('9.99');
+    const init = fetchSpy.calls.mostRecent().args[1] as RequestInit;
+    const parsedBody = JSON.parse(String(init.body));
+    expect(parsedBody.max_tokens).toBe(8192);
+  });
 });
 
 describe('QuickAddSheetComponent matchCategory', () => {

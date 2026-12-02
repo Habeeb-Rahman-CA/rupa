@@ -1242,9 +1242,10 @@ export class QuickAddSheetComponent {
         // user can screenshot it for support. The line is always present
         // (even for an empty reply) so an old cached build is unmistakable.
         const reply = (result.raw_output ?? '').replace(/\s+/g, ' ').trim();
+        const emptyNote = `empty response${result.finish_reason ? `, finish_reason=${result.finish_reason}` : ''}`;
         const excerpt = reply
           ? reply.slice(0, 140) + (reply.length > 140 ? '…' : '')
-          : '(empty response)';
+          : `(${emptyNote})`;
         statusMsg = `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"`;
         snackDuration = 8000;
       }

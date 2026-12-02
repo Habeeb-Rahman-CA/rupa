@@ -11,6 +11,8 @@ export interface ExtractionResult {
   category_name: string | null;
   category_alternatives: string[];
   raw_output: string;
+  /** Provider's finish_reason (stop / length / content_filter / …) — surfaced when nothing could be extracted. */
+  finish_reason?: string | null;
   latency_ms: number;
   parsed_json: Record<string, any> | null;
 }
@@ -141,14 +143,9 @@ export class BillScannerService {
     };
 
     const startTime = performance.now();
+    const body = JSON.stringify(payload);
 
-    const response = await this.postChat(
-      `${baseUrl}/chat/completions`,
-      headers,
-      JSON.stringify(payload),
-    );
-
-    const latencyMs = performance.now() - startTime;
+    const response = await this.postChat(`${baseUrl}/chat/completions`, headers, body);
 
     if (!response.ok) {
       const errorBody = await response.text();
@@ -160,8 +157,31 @@ export class BillScannerService {
       );
     }
 
-    const data: any = await response.json();
-    const rawOutput = data.choices?.[0]?.message?.content?.trim() ?? '';
+    let data: any = await response.json();
+    let rawOutput = BillScannerService.replyText(data);
+    let finishReason = BillScannerService.finishReason(data);
+
+    // A truncated completion (`finish_reason: "length"`) can leave the
+    // visible content empty when the model burns its token budget on
+    // reasoning — retry once with an explicit budget.
+    if (!rawOutput && finishReason === 'length') {
+      try {
+        const retry = await this.postChat(
+          `${baseUrl}/chat/completions`,
+          headers,
+          JSON.stringify({ ...payload, max_tokens: 8192 }),
+        );
+        if (retry.ok) {
+          data = await retry.json();
+          rawOutput = BillScannerService.replyText(data);
+          finishReason = BillScannerService.finishReason(data);
+        }
+      } catch {
+        // Keep the first (empty) reply — reported below like any other miss.
+      }
+    }
+
+    const latencyMs = performance.now() - startTime;
 
     let title: string | null = null;
     let totalAmount: string | null = null;
@@ -209,6 +229,7 @@ export class BillScannerService {
       console.warn('[bill-scan] no title or amount in model reply', {
         model,
         reply: rawOutput,
+        finishReason,
         latencyMs: Math.round(latencyMs),
       });
     }
@@ -219,9 +240,43 @@ export class BillScannerService {
       category_name: categoryName,
       category_alternatives: categoryAlternatives,
       raw_output: rawOutput,
+      finish_reason: finishReason,
       latency_ms: latencyMs,
       parsed_json: parsed,
     };
+  }
+
+  /**
+   * Extracts the assistant's text from an OpenAI-compatible completion,
+   * tolerating the shapes different providers use: a plain string `content`,
+   * an array of content parts, or — for reasoning models that leave `content`
+   * empty — `reasoning_content` / `reasoning`.
+   */
+  private static replyText(data: any): string {
+    const message = data?.choices?.[0]?.message;
+    for (const candidate of [message?.content, message?.reasoning_content, message?.reasoning]) {
+      const text = BillScannerService.textOf(candidate);
+      if (text) return text;
+    }
+    return '';
+  }
+
+  private static textOf(value: unknown): string {
+    if (typeof value === 'string') return value.trim();
+    if (Array.isArray(value)) {
+      return value
+        .map((part: any) =>
+          typeof part === 'string' ? part : typeof part?.text === 'string' ? part.text : '',
+        )
+        .join('')
+        .trim();
+    }
+    return '';
+  }
+
+  private static finishReason(data: any): string | null {
+    const reason = data?.choices?.[0]?.finish_reason;
+    return typeof reason === 'string' && reason.length > 0 ? reason : null;
   }
 
   /**
