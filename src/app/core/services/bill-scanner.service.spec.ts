@@ -293,6 +293,81 @@ describe('BillScannerService category parsing', () => {
   });
 });
 
+describe('BillScannerService prose fallback', () => {
+  function buildService(): BillScannerService {
+    return TestBed.configureTestingModule({
+      providers: [
+        BillScannerService,
+        {
+          provide: AppSettingsService,
+          useValue: {
+            aiApiKey: () => 'test-key',
+            aiModel: () => null,
+            aiBaseUrl: () => null,
+            aiHeaders: () => null,
+          },
+        },
+        { provide: AiConsentService, useValue: { granted: () => true } },
+      ],
+    }).inject(BillScannerService);
+  }
+
+  const jpegFile = () => new File([new Uint8Array([1, 2, 3])], 'bill.jpg', { type: 'image/jpeg' });
+
+  function mockReply(content: string): void {
+    spyOn(globalThis, 'fetch').and.returnValue(
+      Promise.resolve(
+        new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+  }
+
+  it('salvages a total-anchored amount when the model replies in prose', async () => {
+    const service = buildService();
+    mockReply('Sure! Here you go.\nGrand total: ₹450.50\nAnything else?');
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.total_amount).toBe('450.50');
+  });
+
+  it('accepts the single unambiguous money amount in the reply', async () => {
+    const service = buildService();
+    mockReply('That will be ₹99 today.');
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.total_amount).toBe('99');
+  });
+
+  it('refuses to guess when the prose mentions several different amounts', async () => {
+    const service = buildService();
+    mockReply('The items cost ₹100 or ₹200 depending on the option.');
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.total_amount).toBeNull();
+    expect(result.title).toBeNull();
+  });
+
+  it('logs the raw reply when nothing usable came back', async () => {
+    const service = buildService();
+    mockReply("I'm sorry, I cannot read this receipt.");
+    const warn = spyOn(console, 'warn');
+
+    const result: ExtractionResult = await service.extractBill(jpegFile());
+
+    expect(result.total_amount).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    expect(warn.calls.mostRecent().args[0]).toBe('[bill-scan] no title or amount in model reply');
+    const payload = warn.calls.mostRecent().args[1] as { reply: string };
+    expect(payload.reply).toContain('cannot read this receipt');
+  });
+});
+
 describe('QuickAddSheetComponent matchCategory', () => {
   function buildComponent(categories: Category[]): QuickAddSheetComponent {
     TestBed.configureTestingModule({

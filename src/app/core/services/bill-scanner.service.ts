@@ -194,6 +194,25 @@ export class BillScannerService {
       }
     }
 
+    // Salvage from prose: models occasionally ignore the JSON-only
+    // instruction and answer "The total is ₹450". Only unambiguous figures
+    // are used — one anchored on a total-ish keyword, or a reply that
+    // mentions exactly one distinct money amount.
+    if (totalAmount === null || totalAmount === '') {
+      totalAmount = this.findAmountInText(rawOutput);
+    }
+
+    if (!title && !totalAmount) {
+      // The UI toast stays human-friendly; the raw reply logged here is
+      // what actually diagnoses a non-JSON answer
+      // (Safari: Develop → Web Inspector → Console).
+      console.warn('[bill-scan] no title or amount in model reply', {
+        model,
+        reply: rawOutput,
+        latencyMs: Math.round(latencyMs),
+      });
+    }
+
     return {
       title,
       total_amount: totalAmount,
@@ -493,6 +512,32 @@ export class BillScannerService {
   /**
    * Recursively search object for total expense / total amount keys.
    */
+  /**
+   * Best-effort total extraction from a PROSE model reply — used only when
+   * the reply contained no usable JSON. Anchors on a total-ish keyword
+   * first ("Grand total: ₹450"), then accepts the reply's single distinct
+   * money amount; multiple different amounts means it's ambiguous, so we
+   * return null rather than guess and pre-fill a wrong figure.
+   */
+  private findAmountInText(text: string): string | null {
+    if (!text) return null;
+
+    const anchored =
+      /\b(?:grand\s+)?total(?:\s+(?:amount|payable|due|paid))?\b[^0-9₹]{0,40}(?:₹|\bRs\.?\s*|\bINR\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i.exec(
+        text,
+      );
+    if (anchored) return anchored[1];
+
+    const seen = new Set<string>();
+    for (const match of text.matchAll(
+      /(?:₹|\bRs\.?\s*|\bINR\s*)([0-9][0-9,]*(?:\.[0-9]{1,2})?)/gi,
+    )) {
+      seen.add(match[1]);
+      if (seen.size > 1) return null; // ambiguous — don't guess
+    }
+    return seen.size === 1 ? [...seen][0] : null;
+  }
+
   private findAmountInJson(obj: any): string | null {
     if (!obj || typeof obj !== 'object') return null;
 
