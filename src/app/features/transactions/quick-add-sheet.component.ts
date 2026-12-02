@@ -1231,12 +1231,24 @@ export class QuickAddSheetComponent {
         this.matchCategory(result.category_name, result.category_alternatives);
       }
 
-      const statusMsg =
-        result.total_amount || result.title
-          ? `Bill scanned: ${result.title ?? ''} ${result.total_amount ? '₹' + result.total_amount : ''}`.trim()
+      let statusMsg: string;
+      let snackDuration = 3500;
+      if (result.total_amount || result.title) {
+        statusMsg =
+          `Bill scanned: ${result.title ?? ''} ${result.total_amount ? '₹' + result.total_amount : ''}`.trim();
+      } else {
+        // Nothing usable came back — show the model's actual reply inline so
+        // the failure is diagnosable from a phone (no devtools needed); the
+        // user can screenshot it for support.
+        const reply = (result.raw_output ?? '').replace(/\s+/g, ' ').trim();
+        const excerpt = reply.slice(0, 140) + (reply.length > 140 ? '…' : '');
+        statusMsg = excerpt
+          ? `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"`
           : 'Bill scanned, but details could not be parsed automatically.';
+        snackDuration = 8000;
+      }
 
-      this.snack.open(statusMsg, 'OK', { duration: 3500 });
+      this.snack.open(statusMsg, 'OK', { duration: snackDuration });
     } catch (err: unknown) {
       this.snack.open(errorText(err, 'Failed to scan bill image.'), 'Dismiss', {
         duration: 4000,
