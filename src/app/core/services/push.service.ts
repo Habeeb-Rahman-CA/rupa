@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal, WritableSignal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, WritableSignal } from '@angular/core';
 import { SwPush } from '@angular/service-worker';
 
 import { environment } from '../../../environments/environment';
@@ -34,8 +34,7 @@ export type PushStatus = 'unsupported' | 'dev' | 'denied' | 'off' | 'active';
  *  - permission is ONLY requested from `enable()` (an explicit user action),
  *  - one row in `push_subscriptions` per device, kept in sync (healed after
  *    browser-side rotation via `pushsubscriptionchange`, removed on disable),
- *  - per-category preferences (missing row = enabled),
- *  - test notifications through the push-notifications Edge Function.
+ *  - per-category preferences (missing row = enabled).
  *
  * Sending, scheduling and de-duplication all happen on the backend — this
  * service never sends anything itself and there are no browser timers.
@@ -57,6 +56,12 @@ export class PushService {
   );
   readonly hasSubscription = signal(false);
   readonly busy = signal(false);
+  /**
+   * True while `init()` is re-checking this device's subscription (startup,
+   * login). The settings card shows a spinner instead of "Turn notifications
+   * on", so a reopened app doesn't look like push was never enabled.
+   */
+  readonly checking = signal(false);
   /** Feedback line for the settings card (success or error, transient). */
   readonly message = signal<string | null>(null);
 
@@ -106,29 +111,58 @@ export class PushService {
     monthly_expense: this.monthlyExpenseEnabled,
   };
 
-  private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private watchingRotation = false;
+
+  constructor() {
+    // Push state belongs to the signed-in user: re-establish this device's
+    // subscription whenever the session appears (cold start with a restored
+    // session, or login) and clear the per-user state on sign-out. Without
+    // this, nothing ran init() on startup — the only other caller is the
+    // pull-to-refresh — so a reopened app kept offering "Turn notifications
+    // on" even though the device was already subscribed.
+    effect(() => {
+      if (this.auth.user()) void this.init();
+      else this.reset();
+    });
+  }
 
   // --------------------------------------------------------------- lifecycle
 
   /**
-   * Called after sign-in (from the data sync). Loads preferences, reconciles
-   * this device's subscription (heals lost rows, silently re-subscribes after
+   * Re-checks this device on startup / login: loads preferences, reconciles
+   * the push subscription (heals lost rows, silently re-subscribes after
    * browser rotation when permission is already granted) and starts watching
    * for `pushsubscriptionchange`. Never requests permission here.
+   *
+   * Safe to call again at any time — concurrent callers share one run.
    */
   async init(): Promise<void> {
     if (!this.isSupported || !this.swPush.isEnabled) return;
     if (!this.auth.user()) return;
+    if (this.initPromise) return this.initPromise;
 
-    this.watchRotation();
-    await this.loadPreferences();
-    await this.reconcile();
+    this.initPromise = this.runInit().finally(() => {
+      this.initPromise = null;
+    });
+    return this.initPromise;
+  }
+
+  private async runInit(): Promise<void> {
+    this.checking.set(true);
+    try {
+      this.watchRotation();
+      await this.loadPreferences();
+      await this.reconcile();
+    } finally {
+      this.checking.set(false);
+    }
   }
 
   /** Clear per-user state on sign-out (keeps the browser permission alone). */
   reset(): void {
     this.hasSubscription.set(false);
+    this.checking.set(false);
     this.permission.set(this.isSupported ? Notification.permission : 'denied');
     this.renewalsEnabled.set(true);
     this.lowBalanceEnabled.set(true);
@@ -255,29 +289,6 @@ export class PushService {
       this.message.set('Notifications turned off on this device.');
     } catch (error: unknown) {
       this.message.set(errorText(error, 'Couldn’t turn off notifications.'));
-    } finally {
-      this.busy.set(false);
-    }
-  }
-
-  /** Send a test notification to this device via the backend. */
-  async sendTest(): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.message.set(null);
-    try {
-      const { data, error } = await this.supabase.client.functions.invoke('push-notifications', {
-        body: { action: 'test' },
-      });
-      if (error) throw error;
-      const sent = Number((data as { sent?: number } | null)?.sent ?? 0);
-      this.message.set(
-        sent > 0
-          ? `Test notification sent to ${sent} device${sent === 1 ? '' : 's'}.`
-          : 'No registered devices found — turn notifications on first.',
-      );
-    } catch (error: unknown) {
-      this.message.set(errorText(error, 'Couldn’t send the test notification.'));
     } finally {
       this.busy.set(false);
     }

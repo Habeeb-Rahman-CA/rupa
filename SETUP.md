@@ -120,7 +120,10 @@ registers devices — it never sends anything and never sees the private key.
    select jobid, schedule from cron.job where jobname = 'rupa-push-notifications';
    ```
 5. **Use it in the app** — sign in, open **Settings → Push notifications**,
-   press _Turn on notifications_, then _Send test_.
+   press _Turn on notifications_ and grant the browser prompt; the status
+   chip should read _On_. (The Edge Function still accepts a
+   `{ "action": "test" }` body with a signed-in user's JWT if you ever want
+   to poke the plumbing from `curl`.)
 6. **Release notifications** (one-time) — after every push to `main` CI posts
    `{ "action": "release", "version": "<package.json version>" }` to the same
    function, which tells **every subscribed user** that a new version is ready.

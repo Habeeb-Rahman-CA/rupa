@@ -130,21 +130,29 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
 
       <div class="primary-actions">
         @if (push.status() === 'off' || push.status() === 'denied') {
-          <button
-            mat-flat-button
-            color="primary"
-            type="button"
-            class="pill-btn"
-            [disabled]="push.busy()"
-            (click)="push.enable()"
-          >
-            @if (push.busy()) {
+          @if (push.checking() && push.permission() === 'granted') {
+            <!-- Already permitted: init() is still confirming the stored subscription. -->
+            <button mat-stroked-button type="button" class="pill-btn" disabled>
               <mat-spinner diameter="16" class="btn-spinner" />
-            } @else {
-              <lucide-icon name="bell" />
-            }
-            Turn on notifications
-          </button>
+              Checking this device…
+            </button>
+          } @else {
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              class="pill-btn"
+              [disabled]="push.busy()"
+              (click)="push.enable()"
+            >
+              @if (push.busy()) {
+                <mat-spinner diameter="16" class="btn-spinner" />
+              } @else {
+                <lucide-icon name="bell" />
+              }
+              Turn on notifications
+            </button>
+          }
         }
         @if (push.status() === 'active') {
           <button
@@ -155,15 +163,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
             (click)="push.disable()"
           >
             Turn off on this device
-          </button>
-          <button
-            mat-stroked-button
-            type="button"
-            class="pill-btn test-btn"
-            [disabled]="push.busy()"
-            (click)="push.sendTest()"
-          >
-            <lucide-icon name="send" /> Send test
           </button>
         }
       </div>
@@ -517,9 +516,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
       .feedback.error {
         background: var(--app-negative-soft, rgba(239, 68, 68, 0.1));
         color: var(--app-negative, #dc2626);
-      }
-      .test-btn {
-        color: var(--app-accent) !important;
       }
       .btn-spinner {
         display: inline-block;

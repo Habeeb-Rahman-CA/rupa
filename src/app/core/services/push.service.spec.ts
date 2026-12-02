@@ -169,41 +169,6 @@ describe('PushService', () => {
     expect(service.message()).toContain('blocked');
   });
 
-  // --------------------------------------------------------------- sendTest
-
-  it('sendTest() reports how many devices received the notification', async () => {
-    mockSupabase.client.functions.invoke.and.returnValue(
-      Promise.resolve({ data: { mode: 'test', devices: 1, sent: 1 }, error: null }),
-    );
-
-    await service.sendTest();
-
-    expect(mockSupabase.client.functions.invoke).toHaveBeenCalledWith('push-notifications', {
-      body: { action: 'test' },
-    });
-    expect(service.message()).toBe('Test notification sent to 1 device.');
-  });
-
-  it('sendTest() explains when no devices are registered', async () => {
-    mockSupabase.client.functions.invoke.and.returnValue(
-      Promise.resolve({ data: { mode: 'test', devices: 0, sent: 0 }, error: null }),
-    );
-
-    await service.sendTest();
-
-    expect(service.message()).toBe('No registered devices found — turn notifications on first.');
-  });
-
-  it('sendTest() surfaces backend errors', async () => {
-    mockSupabase.client.functions.invoke.and.returnValue(
-      Promise.resolve({ data: null, error: { message: 'Edge Function deploy required' } }),
-    );
-
-    await service.sendTest();
-
-    expect(service.message()).toBe('Edge Function deploy required');
-  });
-
   // ------------------------------------------------------------- preferences
 
   it('setCategory() updates the signal and upserts the preference row', async () => {
