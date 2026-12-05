@@ -52,6 +52,18 @@ export interface MoneyHeldBalance {
   records: MoneyHeldTransaction[];
 }
 
+/** What `record_money_held` returns: the ledger row plus the card balance it moved. */
+interface MoneyHeldRpcResult {
+  transaction: MoneyHeldTransaction;
+  bank_balance: number | null;
+}
+
+/** What `delete_money_held` returns: whether a row was removed, plus the card balance. */
+interface MoneyHeldDeleteRpcResult {
+  deleted: boolean;
+  bank_balance: number | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class MoneyHeldService {
   private readonly supabase = inject(SupabaseService);
@@ -228,35 +240,42 @@ export class MoneyHeldService {
   }
 
   /**
-   * Persist a ledger row and move the linked card balance.
+   * Persist a ledger row and move the linked card balance — in ONE database
+   * transaction via the `record_money_held` RPC.
    *
-   * The row is written first, so a retry that finds it already present knows
-   * the previous attempt never reached the balance step. Replaying a
-   * half-finished attempt therefore neither duplicates the record nor applies
-   * the balance twice.
+   * Because the row and the balance commit together, a replay that finds the
+   * row already present (a previous attempt that committed but lost its
+   * response) knows the balance was already moved and must not move it
+   * again. The RPC applies the delta server-side under a row lock, so two
+   * tabs recording against the same card can no longer overwrite each
+   * other's stale absolute value.
    */
   private async insertAndAdjust(payload: MoneyHeldInsertPayload): Promise<MoneyHeldTransaction> {
-    let created: MoneyHeldTransaction;
-
-    const { data, error } = await this.supabase.client
-      .from('money_held_transactions')
-      .insert({ ...payload })
-      .select()
-      .single();
+    const { data, error } = await this.supabase.client.rpc('record_money_held', {
+      p_id: payload.id,
+      p_owner_id: payload.owner_id,
+      p_held_person_id: payload.held_person_id,
+      p_direction: payload.direction,
+      p_amount: payload.amount,
+      p_occurred_on: payload.occurred_on,
+      p_payment_mode: payload.payment_mode,
+      p_bank_account_id: payload.bank_account_id,
+      p_notes: payload.notes,
+    });
 
     if (error) {
-      if (!isDuplicateKey(error)) {
+      if (isMissingRpc(error)) {
+        console.error('money-held record RPC is missing — apply db/migrations/0033 first', error);
+      } else {
         console.error('Failed to record money held', error);
-        throw error;
       }
-      const existing = await this.fetchTransaction(payload.id);
-      if (!existing) {
-        console.error('Failed to record money held', error);
-        throw error;
-      }
-      created = existing;
-    } else {
-      created = data as MoneyHeldTransaction;
+      throw error;
+    }
+
+    const result = data as MoneyHeldRpcResult | null;
+    const created = result?.transaction;
+    if (!created) {
+      throw new Error('Record was not returned after saving.');
     }
 
     this._transactions.update((list) => {
@@ -268,20 +287,12 @@ export class MoneyHeldService {
     });
     this.writeVersion += 1;
 
-    await this.adjustBankBalance(created, 1);
+    this.adoptBankBalance(
+      payload.payment_mode,
+      payload.bank_account_id,
+      result?.bank_balance ?? null,
+    );
     return created;
-  }
-
-  private async fetchTransaction(id: string): Promise<MoneyHeldTransaction | null> {
-    const { data, error } = await this.supabase.client
-      .from('money_held_transactions')
-      .select(
-        'id, owner_id, held_person_id, direction, amount, occurred_on, payment_mode, bank_account_id, notes, created_at',
-      )
-      .eq('id', id)
-      .single();
-    if (error) return null;
-    return data as MoneyHeldTransaction;
   }
 
   async delete(record: MoneyHeldTransaction): Promise<void> {
@@ -299,51 +310,46 @@ export class MoneyHeldService {
     this._transactions.update((list) => list.filter((item) => item.id !== record.id));
     this.writeVersion += 1;
 
-    try {
-      await this.adjustBankBalance(record, -1);
-    } catch (err) {
-      // Nothing has reached the database yet, so put the record back and keep
-      // the list matching what is actually stored.
-      this._transactions.update((list) => [record, ...list]);
-      this.writeVersion += 1;
-      throw err;
-    }
+    // One atomic RPC: reverses the card balance and removes the ledger row in
+    // the same database transaction (the over-return guard runs inside it
+    // too). A failure therefore leaves both untouched — nothing to
+    // compensate for — and a replay of an already-deleted row is a no-op.
+    const { data, error } = await this.supabase.client.rpc('delete_money_held', {
+      p_id: record.id,
+    });
 
-    const { error } = await this.supabase.client
-      .from('money_held_transactions')
-      .delete()
-      .eq('id', record.id);
     if (error) {
       this._transactions.update((list) => [record, ...list]);
       this.writeVersion += 1;
-      try {
-        await this.adjustBankBalance(record, 1);
-      } catch (balanceError) {
-        console.error('Failed to restore bank account balance for money held', balanceError);
+      if (isMissingRpc(error)) {
+        console.error('money-held delete RPC is missing — apply db/migrations/0033 first', error);
+      } else {
+        console.error('Failed to delete money-held transaction', error);
       }
-      console.error('Failed to delete money-held transaction', error);
       throw error;
     }
+
+    const result = data as MoneyHeldDeleteRpcResult | null;
+    this.adoptBankBalance(
+      record.payment_mode,
+      record.bank_account_id,
+      result?.bank_balance ?? null,
+    );
   }
 
-  private async adjustBankBalance(record: MoneyHeldTransaction, sign: 1 | -1): Promise<void> {
-    if (record.payment_mode !== 'bank' || !record.bank_account_id) return;
-    const account = this.bankAccountsService
-      .bankAccounts()
-      .find((item) => item.id === record.bank_account_id);
-    if (!account || account.balance === undefined) return;
-
-    const directionSign = record.direction === 'received' ? 1 : -1;
-    try {
-      await this.bankAccountsService.update(account.id, {
-        balance: roundCurrency(account.balance + directionSign * sign * Number(record.amount)),
-      });
-    } catch (error) {
-      console.error('Failed to update bank account balance for money held', error);
-      // Swallowing this would leave the ledger and the card balance diverging
-      // with no way for the caller to notice. The caller may retry safely.
-      throw new Error('Couldn’t update the card balance — please try again.');
-    }
+  /**
+   * Points the local card snapshot at the balance the database just wrote.
+   *
+   * The RPC returns the post-update balance, so the display adopts server
+   * truth instead of re-deriving it from a possibly stale local read.
+   */
+  private adoptBankBalance(
+    paymentMode: PaymentMode | undefined,
+    bankAccountId: string | null | undefined,
+    balance: number | null,
+  ): void {
+    if (paymentMode !== 'bank' || !bankAccountId || balance === null) return;
+    this.bankAccountsService.applyServerBalance(bankAccountId, balance);
   }
 
   private requireUserId(): string {
@@ -380,9 +386,15 @@ function sumByDirection(records: MoneyHeldTransaction[], direction: MoneyHeldDir
   );
 }
 
-/** Postgres unique-violation: this exact row id already exists. */
-function isDuplicateKey(error: { code?: string; message?: string }): boolean {
-  return error.code === '23505' || (error.message ?? '').toLowerCase().includes('duplicate key');
+/**
+ * PostgREST "function not found": the matching migration (0033) has not been
+ * applied yet. Called out separately so the logs point at the fix.
+ */
+function isMissingRpc(error: { code?: string; message?: string }): boolean {
+  return (
+    error.code === 'PGRST202' ||
+    (error.message ?? '').toLowerCase().includes('could not find the function')
+  );
 }
 
 /**

@@ -284,6 +284,19 @@ export class BankAccountsService {
     return updatedCard;
   }
 
+  /**
+   * Adopts a balance the database has already written (via an atomic RPC).
+   *
+   * The server value is ground truth, so the local snapshot is replaced with
+   * it rather than incremented — a stale local read can never drift the
+   * display, and a concurrent writer's change is picked up as-is.
+   */
+  applyServerBalance(id: string, balance: number): void {
+    if (!this._bankAccounts().some((c) => c.id === id)) return;
+    this._bankAccounts.update((list) => list.map((c) => (c.id === id ? { ...c, balance } : c)));
+    this.writeVersion += 1;
+  }
+
   async delete(id: string): Promise<void> {
     const ownerId = this.auth.user()?.id;
     if (!ownerId) throw new Error('Not signed in.');

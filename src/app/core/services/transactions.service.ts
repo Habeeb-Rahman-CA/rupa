@@ -401,54 +401,46 @@ export class TransactionsService {
     this.applyToTotals(removed, -1);
 
     try {
-      // Clean up debt_payments referencing this transaction if any
-      const { data: debtPayments } = await this.supabase.client
+      // Read-only lookup captured BEFORE the delete: the debt_payments rows
+      // themselves are removed by the database (ON DELETE CASCADE) inside the
+      // atomic RPC below, so we must learn which debts are affected first.
+      // A failed read is not fatal — the cascade and
+      // trg_debt_payment_deleted still restore debt data correctly; we only
+      // lose the optional ground-truth reconciliation afterwards.
+      const { data: debtPayments, error: debtPaymentsErr } = await this.supabase.client
         .from('debt_payments')
-        .select('id, debt_id, amount')
+        .select('debt_id')
         .eq('transaction_id', id);
-
-      if (debtPayments && debtPayments.length > 0) {
-        for (const dp of debtPayments) {
-          await this.supabase.client.from('debt_payments').delete().eq('id', dp.id);
-          // Restore debt balance based on ground-truth principal minus remaining payments
-          const { data: debt } = await this.supabase.client
-            .from('debts')
-            .select('principal')
-            .eq('id', dp.debt_id)
-            .maybeSingle();
-
-          if (debt) {
-            const { data: remainingPayments } = await this.supabase.client
-              .from('debt_payments')
-              .select('amount')
-              .eq('debt_id', dp.debt_id);
-
-            const totalPaid = (remainingPayments ?? []).reduce(
-              (sum, p) => sum + Number(p.amount),
-              0,
-            );
-            const restoredOutstanding = Math.max(
-              0,
-              Math.round((Number(debt.principal) - totalPaid + Number.EPSILON) * 100) / 100,
-            );
-            const patch: Record<string, unknown> = { outstanding: restoredOutstanding };
-            if (restoredOutstanding > 0) {
-              patch['closed_on'] = null;
-            }
-
-            await this.supabase.client.from('debts').update(patch).eq('id', dp.debt_id);
-          }
-        }
+      if (debtPaymentsErr) {
+        console.error('Failed to look up debt payments before delete', debtPaymentsErr);
       }
 
-      // Atomic delete: reverts bank balance and removes the transaction row
-      // in the same database transaction.
+      // Atomic delete FIRST: reverts the bank balance and removes the
+      // transaction row in the same database transaction. Linked
+      // debt_payments rows are removed by ON DELETE CASCADE and
+      // trg_debt_payment_deleted restores each debt's outstanding within that
+      // same transaction, so a failure here rolls back everything at once and
+      // leaves no partial debt state behind.
       const { error: delErr } = await this.supabase.client.rpc(
         'delete_transaction_with_balance_update',
         { p_transaction_id: id },
       );
 
       if (delErr) throw delErr;
+
+      // Post-delete reconciliation (best effort): the DB trigger already
+      // restored outstanding by adding the payment back; this re-derives it
+      // from ground truth (principal minus remaining payments) to correct any
+      // pre-existing drift. The transaction is already gone at this point, so
+      // a failure here must not fail the delete.
+      const affectedDebtIds = [...new Set((debtPayments ?? []).map((dp) => dp.debt_id))];
+      for (const debtId of affectedDebtIds) {
+        try {
+          await this.reconcileDebtOutstanding(debtId);
+        } catch (err) {
+          console.error('Failed to reconcile debt outstanding after delete', debtId, err);
+        }
+      }
 
       // Refresh DebtsService if present
       try {
@@ -457,12 +449,50 @@ export class TransactionsService {
       } catch {}
     } catch (error) {
       console.error('Failed to delete transaction', error);
-      // Revert state if backend request fails
+      // Revert local state if the backend request fails. Safe to do so: the
+      // atomic RPC guarantees nothing was written (and the debt_payments
+      // lookup above is read-only), so the database still holds the
+      // pre-delete state.
       this._transactions.update((list) => [removed, ...list]);
       this._stats.update((list) => [removed, ...list]);
       this.applyToTotals(removed, +1);
       throw error;
     }
+  }
+
+  /**
+   * Recomputes a debt's outstanding from ground truth (principal minus the
+   * payments still recorded) and reopens the debt when a balance comes back.
+   */
+  private async reconcileDebtOutstanding(debtId: string): Promise<void> {
+    const { data: debt, error: debtErr } = await this.supabase.client
+      .from('debts')
+      .select('principal')
+      .eq('id', debtId)
+      .maybeSingle();
+
+    // A failed read must abort (not fall through to principal with no
+    // payments, which would wipe out the payment credits).
+    if (debtErr) throw debtErr;
+    if (!debt) return;
+
+    const { data: remainingPayments, error: paymentsErr } = await this.supabase.client
+      .from('debt_payments')
+      .select('amount')
+      .eq('debt_id', debtId);
+    if (paymentsErr) throw paymentsErr;
+
+    const totalPaid = (remainingPayments ?? []).reduce((sum, p) => sum + Number(p.amount), 0);
+    const restoredOutstanding = Math.max(
+      0,
+      Math.round((Number(debt.principal) - totalPaid + Number.EPSILON) * 100) / 100,
+    );
+    const patch: Record<string, unknown> = { outstanding: restoredOutstanding };
+    if (restoredOutstanding > 0) {
+      patch['closed_on'] = null;
+    }
+
+    await this.supabase.client.from('debts').update(patch).eq('id', debtId);
   }
 
   async loadOpeningBalance(): Promise<void> {

@@ -45,11 +45,18 @@ interface FakeDb {
   tables: Record<string, Row[]>;
   /**
    * Per-table gates. `select` delays the response *after* the row snapshot has
-   * been taken (so the payload is stale), `insert` delays the write itself.
+   * been taken (so the payload is stale); `rpc` delays the whole atomic
+   * record/delete call (its writes land only once the gate opens).
    */
   gates: Record<string, { select?: Promise<void>; insert?: Promise<void> }>;
-  /** Simulates a write that reached the database but lost its response. */
-  failInsertOnce?: boolean;
+  /** Delays the `record_money_held` / `delete_money_held` RPC itself. */
+  rpcGate?: Promise<void>;
+  /**
+   * Simulates an RPC that reached the database and committed (row + balance)
+   * but lost its response — the client sees an error while the data is
+   * already stored.
+   */
+  failRpcOnce?: boolean;
 }
 
 function createFakeSupabase(db: FakeDb) {
@@ -111,10 +118,6 @@ function createFakeSupabase(db: FakeDb) {
           return { data: null, error: { code: '23505', message: 'duplicate key value' } };
         }
         rowsOf(table).push(payload);
-        if (db.failInsertOnce) {
-          db.failInsertOnce = false;
-          return { data: null, error: { message: 'TypeError: Failed to fetch' } };
-        }
         return { data: { ...payload }, error: null };
       }
 
@@ -158,6 +161,85 @@ function createFakeSupabase(db: FakeDb) {
 
       return q;
     },
+
+    /**
+     * Atomic money-held RPCs (migration 0033). The fake mirrors the SQL:
+     * ledger row and card balance move together, a replayed row id returns
+     * the stored row WITHOUT moving the balance again, and deleting reverses
+     * the balance before removing the row.
+     */
+    rpc(name: string, args: Record<string, any>) {
+      const bankBalanceFor = (row: Row): number | null => {
+        if (row['payment_mode'] !== 'bank' || !row['bank_account_id']) return null;
+        const account = rowsOf('bank_accounts').find((a) => a['id'] === row['bank_account_id']);
+        return account ? Number(account['balance']) : null;
+      };
+
+      const moveBalance = (row: Row, sign: 1 | -1): number | null => {
+        const balance = bankBalanceFor(row);
+        if (balance === null) return null;
+        const directionSign = row['direction'] === 'received' ? 1 : -1;
+        const delta = directionSign * sign * Number(row['amount']);
+        const account = rowsOf('bank_accounts').find((a) => a['id'] === row['bank_account_id'])!;
+        account['balance'] = Math.round((balance + delta) * 100) / 100;
+        return Number(account['balance']);
+      };
+
+      const run = (): { data: any; error: any } => {
+        if (name === 'record_money_held') {
+          const rows = rowsOf('money_held_transactions');
+          const existing = rows.find((r) => r['id'] === args['p_id']);
+          if (existing) {
+            // Already committed: return it, do NOT move the balance again.
+            return {
+              data: { transaction: { ...existing }, bank_balance: bankBalanceFor(existing) },
+              error: null,
+            };
+          }
+
+          const row: Row = {
+            id: args['p_id'],
+            owner_id: args['p_owner_id'],
+            held_person_id: args['p_held_person_id'],
+            direction: args['p_direction'],
+            amount: args['p_amount'],
+            occurred_on: args['p_occurred_on'],
+            payment_mode: args['p_payment_mode'],
+            bank_account_id: args['p_bank_account_id'],
+            notes: args['p_notes'],
+            created_at: new Date().toISOString(),
+          };
+          rows.push(row);
+          const bank_balance = moveBalance(row, 1);
+
+          if (db.failRpcOnce) {
+            // Committed, but the response is lost — the client sees an error.
+            db.failRpcOnce = false;
+            return { data: null, error: { message: 'TypeError: Failed to fetch' } };
+          }
+          return { data: { transaction: { ...row }, bank_balance }, error: null };
+        }
+
+        if (name === 'delete_money_held') {
+          const rows = rowsOf('money_held_transactions');
+          const index = rows.findIndex((r) => r['id'] === args['p_id']);
+          if (index === -1) {
+            return { data: { deleted: false, bank_balance: null }, error: null };
+          }
+          const row = rows[index];
+          const bank_balance = moveBalance(row, -1);
+          rows.splice(index, 1);
+          return { data: { deleted: true, bank_balance }, error: null };
+        }
+
+        return {
+          data: null,
+          error: { code: 'PGRST202', message: `Could not find the function ${name}` },
+        };
+      };
+
+      return db.rpcGate ? db.rpcGate.then(run) : Promise.resolve(run());
+    },
   };
 
   return { client };
@@ -191,12 +273,13 @@ describe('money-held returns persist correctly', () => {
     let db: FakeDb;
     let bankAccounts: any;
     let bankUpdates: number;
-    let failBalanceOnce: boolean;
 
     beforeEach(() => {
       db = { tables: {}, gates: {} };
       db.tables['money_held_people'] = [{ ...HELD_PERSON }];
       db.tables['money_held_transactions'] = [{ ...RECEIVED }];
+      // The card as the database sees it (what the atomic RPC moves).
+      db.tables['bank_accounts'] = [{ id: 'card-1', owner_id: 'u1', balance: 1000 }];
       bankUpdates = 0;
 
       bankAccounts = signal([{ id: 'card-1', balance: 1000, bank_name: 'HDFC', is_primary: true }]);
@@ -219,15 +302,18 @@ describe('money-held returns persist correctly', () => {
             provide: BankAccountsService,
             useValue: {
               bankAccounts,
-              update: jasmine.createSpy('update').and.callFake((id: string, changes: any) => {
-                bankUpdates += 1;
-                bankAccounts.update((list: { id: string }[]) =>
-                  list.map((account: { id: string }) =>
-                    account.id === id ? { ...account, ...changes } : account,
-                  ),
-                );
-                return Promise.resolve(null);
-              }),
+              // The legacy absolute-balance write — the racy path, must stay unused.
+              update: jasmine.createSpy('update'),
+              applyServerBalance: jasmine
+                .createSpy('applyServerBalance')
+                .and.callFake((id: string, balance: number) => {
+                  bankUpdates += 1;
+                  bankAccounts.update((list: { id: string }[]) =>
+                    list.map((account: { id: string }) =>
+                      account.id === id ? { ...account, balance } : account,
+                    ),
+                  );
+                }),
             },
           },
         ],
@@ -254,21 +340,19 @@ describe('money-held returns persist correctly', () => {
 
     it('keeps a saved return when a background load resolves after it', async () => {
       const selectGate = deferred();
-      const insertGate = deferred();
-      db.gates['money_held_transactions'] = {
-        select: selectGate.promise,
-        insert: insertGate.promise,
-      };
+      const rpcGate = deferred();
+      db.gates['money_held_transactions'] = { select: selectGate.promise };
+      db.rpcGate = rpcGate.promise;
 
       // A sync whose SELECT snapshot is taken before the write lands.
       const backgroundLoad = service.load();
       const pendingRecord = recordReturn();
 
-      // Let the background SELECT be issued (and snapshot) while the insert
-      // is still in flight.
+      // Let the background SELECT be issued (and snapshot) while the atomic
+      // record RPC is still in flight.
       await flush();
 
-      insertGate.resolve();
+      rpcGate.resolve();
       await pendingRecord;
 
       // The slow SELECT now comes back with pre-write state.
@@ -281,20 +365,84 @@ describe('money-held returns persist correctly', () => {
       expect(bankUpdates).toBe(1);
     });
 
-    it('does not insert the row twice when a save is retried after a lost response', async () => {
-      db.failInsertOnce = true;
+    it('does not record twice when a save is retried after a lost response', async () => {
+      // The first attempt commits (row + balance together) but its response
+      // is lost — the classic half-finished save.
+      db.failRpcOnce = true;
 
       await expectAsync(recordReturn(RETURN_ID)).toBeRejected();
       expect(storedReturns().length).toBe(1);
+      // The client never saw the response, so it never adopted the balance.
       expect(bankUpdates).toBe(0);
+      expect(bankAccounts()[0].balance).toBe(1000);
 
       // The user taps Save again with the same id.
       await recordReturn(RETURN_ID);
 
+      // The replay returns the stored row WITHOUT moving the balance again:
+      // one record, one balance move — not two.
       expect(storedReturns().length).toBe(1);
       expect(returns().length).toBe(1);
       expect(bankUpdates).toBe(1);
+      expect(db.tables['bank_accounts'][0]['balance']).toBe(950);
       expect(bankAccounts()[0].balance).toBe(950);
+    });
+
+    it('does not lose a credit when two tabs record against the same card', async () => {
+      // The QA race: both tabs start from a card showing ₹500 and each
+      // records a ₹100 receipt. The RPC applies deltas server-side, so the
+      // final balance is ₹700 — an absolute write from a stale read would
+      // show ₹600.
+      db.tables['bank_accounts'] = [{ id: 'card-1', owner_id: 'u1', balance: 500 }];
+      bankAccounts.set([{ id: 'card-1', balance: 500, bank_name: 'HDFC', is_primary: true }]);
+
+      const tabA = service.record({
+        id: 'race-a',
+        held_person_id: 'held-1',
+        direction: 'received',
+        amount: 100,
+        occurred_on: '2026-11-11',
+        payment_mode: 'bank',
+        bank_account_id: 'card-1',
+      });
+      const tabB = service.record({
+        id: 'race-b',
+        held_person_id: 'held-1',
+        direction: 'received',
+        amount: 100,
+        occurred_on: '2026-11-11',
+        payment_mode: 'bank',
+        bank_account_id: 'card-1',
+      });
+
+      await Promise.all([tabA, tabB]);
+
+      expect(db.tables['bank_accounts'][0]['balance']).toBe(700);
+      expect(bankAccounts()[0].balance).toBe(700);
+      expect(service.transactions().filter((r) => r.direction === 'received').length).toBe(3);
+      // The legacy absolute write must never be used.
+      expect((TestBed.inject(BankAccountsService) as any).update).not.toHaveBeenCalled();
+    });
+
+    it('adopts the server balance instead of adding to a stale local snapshot', async () => {
+      // Another tab already moved the server row to ₹970; this tab's local
+      // snapshot still shows ₹1000.
+      db.tables['bank_accounts'] = [{ id: 'card-1', owner_id: 'u1', balance: 970 }];
+      bankAccounts.set([{ id: 'card-1', balance: 1000, bank_name: 'HDFC', is_primary: true }]);
+
+      await service.record({
+        id: 'drift-1',
+        held_person_id: 'held-1',
+        direction: 'received',
+        amount: 30,
+        occurred_on: '2026-11-11',
+        payment_mode: 'bank',
+        bank_account_id: 'card-1',
+      });
+
+      // Server: 970 + 30 = 1000. Local adopts 1000 — not 1000 + 30 = 1030.
+      expect(db.tables['bank_accounts'][0]['balance']).toBe(1000);
+      expect(bankAccounts()[0].balance).toBe(1000);
     });
   });
 
@@ -355,6 +503,38 @@ describe('money-held returns persist correctly', () => {
       await backgroundLoad;
 
       expect(service.bankAccounts()[0].balance).toBe(950);
+    });
+
+    it('applyServerBalance adopts the given balance and ignores unknown accounts', async () => {
+      await service.load();
+      expect(service.bankAccounts()[0].balance).toBe(1000);
+
+      service.applyServerBalance('card-1', 777);
+      expect(service.bankAccounts()[0].balance).toBe(777);
+
+      // An account this tab has never seen must not be invented locally.
+      service.applyServerBalance('missing-card', 123);
+      expect(service.bankAccounts().map((c) => c.id)).toEqual(['card-1']);
+      expect(service.bankAccounts()[0].balance).toBe(777);
+    });
+
+    it('applyServerBalance wins over a load that was already in flight', async () => {
+      await service.load();
+
+      const selectGate = deferred();
+      db.gates['bank_accounts'] = { select: selectGate.promise };
+
+      // A refresh whose SELECT snapshot predates the balance the RPC wrote.
+      const backgroundLoad = service.load();
+      await flush();
+
+      service.applyServerBalance('card-1', 777);
+
+      selectGate.resolve();
+      await backgroundLoad;
+
+      // The stale snapshot must not roll the adopted balance back.
+      expect(service.bankAccounts()[0].balance).toBe(777);
     });
   });
 });

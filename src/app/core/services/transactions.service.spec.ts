@@ -112,4 +112,181 @@ describe('TransactionsService', () => {
       'Linked entries must be managed from their dedicated screen.',
     );
   });
+
+  describe('delete() debt consistency', () => {
+    const debtTx = {
+      id: 'tx_debt_1',
+      owner_id: 'u1',
+      occurred_on: '2026-12-01',
+      amount: 40,
+      direction: 'out',
+      category_id: null,
+      notes: 'loan payment',
+      source: 'debt',
+      source_ref_id: 'd1',
+      payment_mode: 'cash',
+      bank_account_id: null,
+      created_at: '2026-12-01T00:00:00.000Z',
+    } as any;
+
+    /** Generic thenable query builder for tables the test does not care about. */
+    const fallbackBuilder = (): any => {
+      const b: any = {};
+      for (const m of [
+        'select',
+        'insert',
+        'update',
+        'delete',
+        'eq',
+        'neq',
+        'or',
+        'in',
+        'order',
+        'range',
+        'limit',
+      ]) {
+        b[m] = jasmine.createSpy(m).and.returnValue(b);
+      }
+      b.maybeSingle = () => Promise.resolve({ data: null, error: null });
+      b.single = () => Promise.resolve({ data: null, error: null });
+      b.then = (onFulfilled: any, onRejected: any) =>
+        Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected);
+      return b;
+    };
+
+    const seed = () => {
+      (service as any)._transactions.set([debtTx]);
+      (service as any)._stats.set([debtTx]);
+      (service as any)._balance.set(0);
+    };
+
+    it('rolls back fully when the atomic delete RPC fails', async () => {
+      seed();
+
+      const debtPaymentsDelete = jasmine.createSpy('debtPaymentsDelete');
+      const rpc = jasmine
+        .createSpy('rpc')
+        .and.resolveTo({ error: { message: 'network error', code: '57P01' } });
+      mockSupabase.client.rpc = rpc;
+      mockSupabase.client.from = jasmine.createSpy().and.callFake((table: string) => {
+        if (table === 'debt_payments') {
+          return {
+            select: () => ({
+              eq: () => Promise.resolve({ data: [{ debt_id: 'd1' }], error: null }),
+            }),
+            delete: debtPaymentsDelete,
+          };
+        }
+        return fallbackBuilder();
+      });
+
+      await expectAsync(service.delete('tx_debt_1')).toBeRejected();
+
+      expect(rpc).toHaveBeenCalledWith('delete_transaction_with_balance_update', {
+        p_transaction_id: 'tx_debt_1',
+      });
+      // Nothing debt-related may be written before the atomic RPC succeeds —
+      // the DB cascade/trigger inside the RPC owns that cleanup.
+      expect(debtPaymentsDelete).not.toHaveBeenCalled();
+      // Local state fully restored so UI matches the untouched database.
+      expect(service.transactions().map((t) => t.id)).toEqual(['tx_debt_1']);
+      expect(service.balance()).toBe(0);
+    });
+
+    it('runs the atomic RPC first, then reconciles debt outstanding from ground truth', async () => {
+      seed();
+
+      const calls: string[] = [];
+      const debtPaymentsDelete = jasmine.createSpy('debtPaymentsDelete');
+      const updateDebt = jasmine
+        .createSpy('updateDebt')
+        .and.returnValue(Promise.resolve({ error: null }));
+
+      mockSupabase.client.rpc = jasmine.createSpy('rpc').and.callFake(() => {
+        calls.push('rpc');
+        return Promise.resolve({ error: null });
+      });
+      mockSupabase.client.from = jasmine.createSpy().and.callFake((table: string) => {
+        if (table === 'debt_payments') {
+          return {
+            select: (cols: string) => ({
+              eq: () => {
+                calls.push(cols === 'debt_id' ? 'read-debt-payments' : 'read-remaining-payments');
+                return Promise.resolve({
+                  data: cols === 'debt_id' ? [{ debt_id: 'd1' }] : [{ amount: 40 }],
+                  error: null,
+                });
+              },
+            }),
+            delete: debtPaymentsDelete,
+          };
+        }
+        if (table === 'debts') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: () => {
+                  calls.push('read-debt-principal');
+                  return Promise.resolve({ data: { principal: 100 }, error: null });
+                },
+              }),
+              order: () => Promise.resolve({ data: [], error: null }),
+            }),
+            update: (patch: Record<string, unknown>) => {
+              calls.push('update-debt');
+              updateDebt(patch);
+              return { eq: () => Promise.resolve({ error: null }) };
+            },
+          };
+        }
+        return fallbackBuilder();
+      });
+
+      await service.delete('tx_debt_1');
+
+      // The lookup must precede the RPC (rows are gone afterwards)…
+      expect(calls.indexOf('read-debt-payments')).toBeLessThan(calls.indexOf('rpc'));
+      // …and the debt write must happen strictly AFTER the atomic delete.
+      expect(calls.indexOf('update-debt')).toBeGreaterThan(calls.indexOf('rpc'));
+      // Payment rows are removed by the DB cascade inside the RPC, never by
+      // client-side deletes that could outlive a failed RPC.
+      expect(debtPaymentsDelete).not.toHaveBeenCalled();
+      // principal 100 − remaining payments 40 = 60 outstanding, reopened.
+      expect(updateDebt).toHaveBeenCalledWith({ outstanding: 60, closed_on: null });
+      expect(service.transactions()).toEqual([]);
+    });
+
+    it('still succeeds when post-delete debt reconciliation fails', async () => {
+      seed();
+
+      mockSupabase.client.rpc = jasmine.createSpy('rpc').and.resolveTo({ error: null });
+      mockSupabase.client.from = jasmine.createSpy().and.callFake((table: string) => {
+        if (table === 'debt_payments') {
+          return {
+            select: () => ({
+              eq: () => Promise.resolve({ data: [{ debt_id: 'd1' }], error: null }),
+            }),
+            delete: jasmine.createSpy('debtPaymentsDelete'),
+          };
+        }
+        if (table === 'debts') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: () => Promise.reject(new Error('read failed')),
+              }),
+              order: () => Promise.resolve({ data: [], error: null }),
+            }),
+            update: () => ({ eq: () => Promise.resolve({ error: null }) }),
+          };
+        }
+        return fallbackBuilder();
+      });
+
+      // The transaction IS deleted at this point, so a reconciliation failure
+      // must not reject (which would restore a phantom row in the UI).
+      await expectAsync(service.delete('tx_debt_1')).toBeResolved();
+      expect(service.transactions()).toEqual([]);
+    });
+  });
 });

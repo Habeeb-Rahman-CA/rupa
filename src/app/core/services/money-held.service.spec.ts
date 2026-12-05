@@ -13,7 +13,7 @@ describe('MoneyHeldService', () => {
   let mockSupabase: any;
 
   beforeEach(() => {
-    mockSupabase = { client: { from: jasmine.createSpy() } };
+    mockSupabase = { client: { from: jasmine.createSpy(), rpc: jasmine.createSpy() } };
 
     TestBed.configureTestingModule({
       providers: [
@@ -36,7 +36,9 @@ describe('MoneyHeldService', () => {
           provide: BankAccountsService,
           useValue: {
             bankAccounts: signal([]),
-            update: jasmine.createSpy().and.resolveTo(),
+            // The legacy absolute-balance write. The racy path — must stay unused.
+            update: jasmine.createSpy('update').and.resolveTo(),
+            applyServerBalance: jasmine.createSpy('applyServerBalance').and.resolveTo(),
           },
         },
       ],
@@ -123,9 +125,10 @@ describe('MoneyHeldService', () => {
     ).toBeRejectedWithError('Return amount cannot exceed the outstanding balance.');
 
     expect(mockSupabase.client.from).not.toHaveBeenCalled();
+    expect(mockSupabase.client.rpc).not.toHaveBeenCalled();
   });
 
-  it('writes received records to the separate money-held ledger', async () => {
+  it('writes received records through the atomic record_money_held RPC', async () => {
     (service as any)._heldPeople.set([
       { id: 'held-1', owner_id: 'u1', person_id: 'person-1', created_at: '' },
     ]);
@@ -141,11 +144,10 @@ describe('MoneyHeldService', () => {
       notes: 'For tickets',
       created_at: '',
     };
-    const query: any = {};
-    query.insert = jasmine.createSpy().and.returnValue(query);
-    query.select = jasmine.createSpy().and.returnValue(query);
-    query.single = jasmine.createSpy().and.resolveTo({ data: created, error: null });
-    mockSupabase.client.from.and.returnValue(query);
+    mockSupabase.client.rpc.and.resolveTo({
+      data: { transaction: created, bank_balance: null },
+      error: null,
+    });
 
     await service.record({
       held_person_id: 'held-1',
@@ -155,11 +157,108 @@ describe('MoneyHeldService', () => {
       notes: 'For tickets',
     });
 
-    expect(mockSupabase.client.from).toHaveBeenCalledWith('money_held_transactions');
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith(
+      'record_money_held',
+      jasmine.objectContaining({
+        p_id: jasmine.any(String),
+        p_owner_id: 'u1',
+        p_held_person_id: 'held-1',
+        p_direction: 'received',
+        p_amount: 80,
+        p_payment_mode: 'cash',
+        p_bank_account_id: null,
+        p_notes: 'For tickets',
+      }),
+    );
     expect(service.transactions()[0]).toEqual(created);
   });
 
-  it('allows deleting a receipt when the remaining receipts still cover returns', async () => {
+  it('adopts the balance returned by the RPC instead of writing an absolute value', async () => {
+    (service as any)._heldPeople.set([
+      { id: 'held-1', owner_id: 'u1', person_id: 'person-1', created_at: '' },
+    ]);
+    const created: MoneyHeldTransaction = {
+      id: 'received-bank',
+      owner_id: 'u1',
+      held_person_id: 'held-1',
+      direction: 'received',
+      amount: 100,
+      occurred_on: '2026-11-11',
+      payment_mode: 'bank',
+      bank_account_id: 'card-1',
+      notes: null,
+      created_at: '',
+    };
+    // The server reports the post-delta balance; the client must adopt it as
+    // ground truth rather than re-deriving it from its own snapshot.
+    mockSupabase.client.rpc.and.resolveTo({
+      data: { transaction: created, bank_balance: 600 },
+      error: null,
+    });
+
+    await service.record({
+      held_person_id: 'held-1',
+      direction: 'received',
+      amount: 100,
+      payment_mode: 'bank',
+      bank_account_id: 'card-1',
+    });
+
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith(
+      'record_money_held',
+      jasmine.objectContaining({ p_bank_account_id: 'card-1', p_payment_mode: 'bank' }),
+    );
+    // No absolute-balance write — the racy path must never be taken.
+    const bankAccounts = TestBed.inject(BankAccountsService) as any;
+    expect(bankAccounts.update).not.toHaveBeenCalled();
+    expect(mockSupabase.client.rpc.calls.mostRecent().args[1].balance).toBeUndefined();
+    expect(bankAccounts.applyServerBalance).toHaveBeenCalledWith('card-1', 600);
+  });
+
+  it('leaves the local list untouched when the record RPC fails', async () => {
+    (service as any)._heldPeople.set([
+      { id: 'held-1', owner_id: 'u1', person_id: 'person-1', created_at: '' },
+    ]);
+    mockSupabase.client.rpc.and.resolveTo({ data: null, error: { message: 'network down' } });
+
+    await expectAsync(
+      service.record({
+        held_person_id: 'held-1',
+        direction: 'received',
+        amount: 100,
+      }),
+    ).toBeRejected();
+
+    expect(service.transactions()).toEqual([]);
+    const bankAccounts = TestBed.inject(BankAccountsService) as any;
+    expect(bankAccounts.applyServerBalance).not.toHaveBeenCalled();
+  });
+
+  it('restores the record locally when the delete RPC fails', async () => {
+    (service as any)._heldPeople.set([
+      { id: 'held-1', owner_id: 'u1', person_id: 'person-1', created_at: '' },
+    ]);
+    const record: MoneyHeldTransaction = {
+      id: 'received-1',
+      owner_id: 'u1',
+      held_person_id: 'held-1',
+      direction: 'received',
+      amount: 100,
+      occurred_on: '2026-11-01',
+      payment_mode: 'cash',
+      bank_account_id: null,
+      notes: null,
+      created_at: '',
+    };
+    (service as any)._transactions.set([record]);
+    mockSupabase.client.rpc.and.resolveTo({ data: null, error: { message: 'network down' } });
+
+    await expectAsync(service.delete(record)).toBeRejected();
+
+    expect(service.transactions().map((r) => r.id)).toEqual(['received-1']);
+  });
+
+  it('deletes through the atomic delete_money_held RPC', async () => {
     (service as any)._heldPeople.set([
       { id: 'held-1', owner_id: 'u1', person_id: 'person-1', created_at: '' },
     ]);
@@ -202,15 +301,19 @@ describe('MoneyHeldService', () => {
       },
     ];
     (service as any)._transactions.set(records);
-
-    const query: any = {};
-    query.delete = jasmine.createSpy().and.returnValue(query);
-    query.eq = jasmine.createSpy().and.resolveTo({ data: null, error: null });
-    mockSupabase.client.from.and.returnValue(query);
+    mockSupabase.client.rpc.and.resolveTo({
+      data: { deleted: true, bank_balance: null },
+      error: null,
+    });
 
     await service.delete(records[1]);
 
-    expect(query.delete).toHaveBeenCalled();
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith('delete_money_held', {
+      p_id: 'received-2',
+    });
+    // The racy two-step (balance write first, row delete second) is gone.
+    const bankAccounts = TestBed.inject(BankAccountsService) as any;
+    expect(bankAccounts.update).not.toHaveBeenCalled();
     expect(service.transactions().map((record) => record.id)).toEqual(['received-1', 'returned-1']);
   });
 });

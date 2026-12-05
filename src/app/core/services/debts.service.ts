@@ -8,6 +8,13 @@ import { todayIso } from '../../shared/utils/budget-utils';
 
 export type DebtTransactionImpact = 'default' | 'income' | 'expense' | 'none';
 
+/**
+ * Every column the app reads onto a `Debt` row — kept in one place so a
+ * read-back after a payment returns exactly what a load() would.
+ */
+const DEBT_SELECT =
+  'id, owner_id, person_id, direction, principal, outstanding, reason, opened_on, closed_on, created_at';
+
 export interface CreateDebtInput {
   person_id: string;
   direction: DebtDirection;
@@ -78,9 +85,7 @@ export class DebtsService {
       try {
         const { data, error } = await this.supabase.client
           .from('debts')
-          .select(
-            'id, owner_id, person_id, direction, principal, outstanding, reason, opened_on, closed_on, created_at',
-          )
+          .select(DEBT_SELECT)
           .order('opened_on', { ascending: false });
 
         if (error) {
@@ -181,7 +186,13 @@ export class DebtsService {
    * Add a payment against a debt.
    *   Paying an 'i_owe' debt    → 'out' transaction (YOU pay them back)
    *   Receiving on 'they_owe'   → 'in' transaction  (they pay YOU back)
-   * Updates outstanding; closes the debt if outstanding hits 0.
+   *
+   * The balance movement happens INSIDE the database, in the same
+   * transaction as the payment insert (migration 0034's trigger locks the
+   * debt, re-reads the committed outstanding, rejects an overpayment and
+   * decrements the balance). The client-side check below is only a fast
+   * fail for the common case — it reads a local snapshot that another tab
+   * may have already consumed.
    */
   async addPayment(input: AddPaymentInput): Promise<void> {
     if (!(input.amount > 0)) throw new Error('Payment must be greater than zero.');
@@ -206,7 +217,11 @@ export class DebtsService {
       bank_account_id: input.bank_account_id ?? null,
     });
 
-    // 2. debt_payment row
+    // 2. debt_payment row. The insert trigger validates the payment against
+    // the locked debt and moves outstanding + closed_on in this same
+    // database transaction, so the row and the balance commit together — or
+    // neither does. A rejection (e.g. a concurrent tab already consumed the
+    // balance) leaves nothing behind beyond the transaction above.
     const { error: payErr } = await this.supabase.client.from('debt_payments').insert({
       debt_id: debt.id,
       amount: input.amount,
@@ -220,30 +235,33 @@ export class DebtsService {
       throw payErr;
     }
 
-    // 3. Update outstanding (and close if 0)
-    const newOutstanding = round2(Number(debt.outstanding) - input.amount);
-    const patch: Partial<Debt> = { outstanding: newOutstanding };
-    if (newOutstanding <= 0) patch.closed_on = paidOn;
-
-    const { data: updated, error: updErr } = await this.supabase.client
+    // 3. Read the balance the trigger just wrote. Writing it back from a
+    // local snapshot is what raced before, so the database value is ground
+    // truth.
+    const { data, error: readErr } = await this.supabase.client
       .from('debts')
-      .update(patch)
+      .select(DEBT_SELECT)
       .eq('id', debt.id)
-      .select()
-      .single();
-    if (updErr) {
-      console.error(
-        'Failed to update debt outstanding, rolling back payment & transaction',
-        updErr,
-      );
-      try {
-        await this.supabase.client.from('debt_payments').delete().eq('transaction_id', tx.id);
-      } catch {}
-      await this.safeDeleteTx(tx.id);
-      throw updErr;
+      .maybeSingle();
+
+    let updated: Debt;
+    if (!readErr && data) {
+      updated = data as Debt;
+    } else {
+      // The payment IS committed: failing here would show the dialog an
+      // error for a saved payment, and a retry would record it twice. Fall
+      // back to an optimistic value — display-only, corrected by the next
+      // load().
+      console.error('Failed to read debt back after payment', readErr);
+      const remaining = Math.max(0, round2(Number(debt.outstanding) - input.amount));
+      updated = {
+        ...debt,
+        outstanding: remaining,
+        closed_on: remaining <= 0 ? paidOn : debt.closed_on,
+      };
     }
 
-    this._debts.update((list) => list.map((d) => (d.id === debt.id ? (updated as Debt) : d)));
+    this._debts.update((list) => list.map((d) => (d.id === debt.id ? updated : d)));
     await this.txService.refresh();
   }
 
