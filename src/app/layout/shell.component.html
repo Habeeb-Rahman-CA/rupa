@@ -68,26 +68,26 @@
     <main class="mobile-main" appPullToRefresh [onRefresh]="refreshAll">
       @if (pwaUpdateAvailable()) {
         <div class="pwa-update-banner">
-          <div class="pwa-update-text">
+          <div class="pwa-update-header">
             <lucide-icon name="download" />
-            <div>
-              <strong>New version {{ appVersion }} is available!</strong>
-              <p class="pwa-changelog-label">What's new:</p>
-              <ul class="pwa-changelog-list">
-                @for (note of releaseNotes; track note.title) {
-                  <li>
-                    <strong>{{ note.title }}</strong>
-                    @if (note.body) {
-                      <span> — {{ note.body }}</span>
-                    }
-                  </li>
-                }
-              </ul>
-            </div>
+            <strong>New version {{ appVersion }} is available!</strong>
           </div>
-          <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
-            Reload Now
-          </button>
+          <p class="pwa-changelog-label">What's new:</p>
+          <ul class="pwa-changelog-list">
+            @for (note of releaseNotes; track note.title) {
+              <li>
+                <strong>{{ note.title }}</strong>
+                @if (note.body) {
+                  <span> — {{ note.body }}</span>
+                }
+              </li>
+            }
+          </ul>
+          <div class="pwa-actions">
+            <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
+              Reload Now
+            </button>
+          </div>
         </div>
       }
       <router-outlet />
@@ -187,26 +187,26 @@
       <div class="desktop-inner">
         @if (pwaUpdateAvailable()) {
           <div class="pwa-update-banner">
-            <div class="pwa-update-text">
+            <div class="pwa-update-header">
               <lucide-icon name="download" />
-              <div>
-                <strong>New version {{ appVersion }} is available!</strong>
-                <p class="pwa-changelog-label">What's new:</p>
-                <ul class="pwa-changelog-list">
-                  @for (note of releaseNotes; track note.title) {
-                    <li>
-                      <strong>{{ note.title }}</strong>
-                      @if (note.body) {
-                        <span> — {{ note.body }}</span>
-                      }
-                    </li>
-                  }
-                </ul>
-              </div>
+              <strong>New version {{ appVersion }} is available!</strong>
             </div>
-            <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
-              Reload Now
-            </button>
+            <p class="pwa-changelog-label">What's new:</p>
+            <ul class="pwa-changelog-list">
+              @for (note of releaseNotes; track note.title) {
+                <li>
+                  <strong>{{ note.title }}</strong>
+                  @if (note.body) {
+                    <span> — {{ note.body }}</span>
+                  }
+                </li>
+              }
+            </ul>
+            <div class="pwa-actions">
+              <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
+                Reload Now
+              </button>
+            </div>
           </div>
         }
         <router-outlet />
