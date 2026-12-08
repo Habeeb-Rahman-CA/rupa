@@ -89,6 +89,114 @@ describe('TransactionsService', () => {
     expect(mockBankAccountsService.update).toHaveBeenCalledWith('bank_1', { balance: 600 });
   });
 
+  it('sends the caller-supplied idempotency key to the create RPC', async () => {
+    const created = {
+      id: 'req-1',
+      owner_id: 'u1',
+      occurred_on: '2026-12-08',
+      amount: 100,
+      direction: 'out',
+      category_id: null,
+      notes: null,
+      source: 'manual',
+      source_ref_id: null,
+      payment_mode: 'cash',
+      bank_account_id: null,
+      created_at: '2026-12-08T00:00:00.000Z',
+    };
+    mockSupabase.client.rpc = jasmine
+      .createSpy('rpc')
+      .and.resolveTo({ data: [created], error: null });
+
+    const tx = await service.create({
+      amount: 100,
+      direction: 'out',
+      payment_mode: 'cash',
+      idempotency_key: 'req-1',
+    });
+
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith(
+      'create_transaction_with_balance_update',
+      jasmine.objectContaining({ p_request_id: 'req-1' }),
+    );
+    // The returned row is adopted locally exactly once, as with any create.
+    expect(tx.id).toBe('req-1');
+    expect(service.transactions()[0].id).toBe('req-1');
+  });
+
+  it('sends a null request id when the caller has no idempotency key', async () => {
+    mockSupabase.client.rpc = jasmine.createSpy('rpc').and.resolveTo({
+      data: [
+        {
+          id: 'tx_fresh',
+          owner_id: 'u1',
+          occurred_on: '2026-12-08',
+          amount: 100,
+          direction: 'out',
+          category_id: null,
+          notes: null,
+          source: 'manual',
+          source_ref_id: null,
+          payment_mode: 'cash',
+          bank_account_id: null,
+          created_at: '',
+        },
+      ],
+      error: null,
+    });
+
+    await service.create({ amount: 100, direction: 'out', payment_mode: 'cash' });
+
+    // No key from the caller: the database mints the row id itself, so
+    // callers that do not opt in keep their previous behaviour exactly.
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith(
+      'create_transaction_with_balance_update',
+      jasmine.objectContaining({ p_request_id: null }),
+    );
+  });
+
+  it('monthly received excludes the opening balance', () => {
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const today = `${now.getFullYear()}-${mm}-${dd}`;
+
+    (service as any)._stats.set([
+      {
+        id: 'tx_open',
+        owner_id: 'u1',
+        occurred_on: today,
+        amount: 10000,
+        direction: 'in',
+        category_id: null,
+        notes: null,
+        source: 'opening',
+        source_ref_id: null,
+        payment_mode: 'cash',
+        bank_account_id: null,
+        created_at: '',
+      },
+      {
+        id: 'tx_salary',
+        owner_id: 'u1',
+        occurred_on: today,
+        amount: 2000,
+        direction: 'in',
+        category_id: null,
+        notes: null,
+        source: 'manual',
+        source_ref_id: null,
+        payment_mode: 'cash',
+        bank_account_id: null,
+        created_at: '',
+      },
+    ]);
+
+    // The dashboard's periodStats is aligned to this figure: an opening
+    // balance is a starting position, never income for the period.
+    expect(service.monthly().received).toBe(2000);
+  });
+
   it('should keep wallet spending under wallet history management', async () => {
     (service as any)._transactions.set([
       {

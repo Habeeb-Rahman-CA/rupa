@@ -236,7 +236,60 @@ export class MoneyHeldService {
       notes: input.notes?.trim() || null,
     };
 
-    return this.insertAndAdjust(payload);
+    return this.insertWithOverReturnRecovery(payload);
+  }
+
+  /**
+   * Saves the ledger row, recovering from the database's over-return guard.
+   *
+   * The pre-check above reads this tab's snapshot, which another tab may
+   * already have invalidated: both tabs can pass it, and the loser is then
+   * rejected by the `prevent_over_returned_money` trigger as a raw database
+   * error — long after the input was accepted. Without a re-read, the stale
+   * pre-check would let that tab retry the same doomed save forever. So this
+   * refreshes server truth first, retries once if the amount fits again (the
+   * conflicting write may itself have been removed), and otherwise surfaces
+   * a message that says what actually happened.
+   */
+  private async insertWithOverReturnRecovery(
+    payload: MoneyHeldInsertPayload,
+  ): Promise<MoneyHeldTransaction> {
+    const MAX_ATTEMPTS = 2; // the initial attempt plus one retry.
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.insertAndAdjust(payload);
+      } catch (error) {
+        if (!isOverReturnGuardError(error)) throw error;
+
+        // Re-read server truth before deciding. Best effort: if this refresh
+        // fails the stale snapshot may still look valid, but the attempt cap
+        // below keeps the outcome a clear message rather than a loop.
+        await this.reloadQuietly();
+
+        const stillFits =
+          payload.direction !== 'returned' ||
+          payload.amount <= this.balanceFor(payload.held_person_id) + 0.000001;
+
+        if (attempt >= MAX_ATTEMPTS || !stillFits) {
+          throw new Error(
+            'The outstanding balance changed — please check the amount and try again.',
+          );
+        }
+        // The amount fits again: retry with the same id. A replay of a row
+        // that somehow committed is idempotent — the RPC does not move the
+        // balance a second time — so this cannot double-record.
+      }
+    }
+  }
+
+  /** Best-effort refresh of the local snapshot from the database. */
+  private async reloadQuietly(): Promise<void> {
+    try {
+      await this.load();
+    } catch (error) {
+      console.error('Failed to refresh money-held state after a rejected save', error);
+    }
   }
 
   /**
@@ -383,6 +436,21 @@ function sumByDirection(records: MoneyHeldTransaction[], direction: MoneyHeldDir
     records
       .filter((record) => record.direction === direction)
       .reduce((sum, record) => sum + Number(record.amount), 0),
+  );
+}
+
+/**
+ * The `prevent_over_returned_money` trigger (migration 0010) rejects a
+ * return that would take a person's returned total past what was received —
+ * the losing side of two tabs returning the same balance at once. The
+ * advisory lock inside it makes that rejection the database's atomic
+ * verdict; the client's job is only to turn it into a human message.
+ */
+function isOverReturnGuardError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const message = (error as { message?: unknown }).message;
+  return (
+    typeof message === 'string' && message.includes('Returned amount cannot exceed money received')
   );
 }
 

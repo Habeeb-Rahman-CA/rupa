@@ -94,8 +94,12 @@ export class CategoriesService {
       .select()
       .single();
 
-    if (result.error && (kind === 'savings' || result.error.code === '23514')) {
-      // Fallback if DB check constraint on Supabase cloud hasn't been updated yet
+    if (result.error?.code === '23514') {
+      // Fallback if DB check constraint on Supabase cloud hasn't been
+      // updated yet — store the row as 'expense'; the domain model is
+      // corrected to the requested kind below. Only a check-constraint
+      // rejection may fall back: a duplicate or any other failure must
+      // never silently create a wrong-kind row.
       result = await this.supabase.client
         .from('categories')
         .insert({ owner_id: ownerId, name: trimmed, kind: 'expense' })
@@ -104,6 +108,11 @@ export class CategoriesService {
     }
 
     if (result.error) {
+      if (isDuplicateViolation(result.error)) {
+        // The same owner + name + kind already exists — say so instead of
+        // falling back to a wrong-kind row or surfacing a raw SQL error.
+        throw new Error('Category already exists.');
+      }
       console.error('Failed to create category', result.error);
       throw result.error;
     }
@@ -165,4 +174,9 @@ export class CategoriesService {
     if (!id) throw new Error('Not signed in.');
     return id;
   }
+}
+
+/** PostgreSQL unique-violation code (mirrors interest.service). */
+function isDuplicateViolation(error: { code?: string }): boolean {
+  return error.code === '23505';
 }

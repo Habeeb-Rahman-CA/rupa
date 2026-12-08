@@ -63,6 +63,20 @@ export interface QuickAddSheetData {
   defaultKind?: CategoryKind;
 }
 
+/**
+ * Client-generated idempotency key for a save attempt (same fallback chain
+ * as the wallet and money-held services).
+ */
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const hex = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`
+    .padEnd(32, '0')
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-4${hex.slice(9, 12)}-8${hex.slice(13, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 @Component({
   selector: 'app-quick-add-sheet',
   standalone: true,
@@ -1127,6 +1141,16 @@ export class QuickAddSheetComponent {
     }
   }
 
+  /**
+   * Idempotency key for the form's current contents. A retry after a lost
+   * response must present the same key so the database returns the row that
+   * already committed instead of creating a duplicate transaction and
+   * debiting the bank balance twice. Changing the form is a new logical
+   * save and gets a fresh key, so an edit is never swallowed by a replay.
+   */
+  private saveRequestId: string | null = null;
+  private saveRequestFingerprint: string | null = null;
+
   async save(): Promise<void> {
     if (!this.canSave() || this.submitting()) return;
     this.submitting.set(true);
@@ -1148,13 +1172,18 @@ export class QuickAddSheetComponent {
       const mode = this.paymentMode();
       const bankAccountId = mode === 'bank' ? this.selectedBankAccountId() : null;
 
-      await this.transactionsService.create({
+      const payload = {
         amount: Number(this.amount()),
         direction,
         category_id: categoryId,
         notes: this.notes(),
         payment_mode: mode,
         bank_account_id: bankAccountId,
+      };
+
+      await this.transactionsService.create({
+        ...payload,
+        idempotency_key: this.nextSaveRequestId(payload),
       });
 
       const message =
@@ -1172,6 +1201,19 @@ export class QuickAddSheetComponent {
       });
       this.submitting.set(false);
     }
+  }
+
+  /**
+   * Key for one logical save: stable across retries of an unchanged form,
+   * regenerated as soon as any field differs from the previous attempt.
+   */
+  private nextSaveRequestId(payload: object): string {
+    const fingerprint = JSON.stringify(payload);
+    if (this.saveRequestId === null || fingerprint !== this.saveRequestFingerprint) {
+      this.saveRequestId = generateUuid();
+      this.saveRequestFingerprint = fingerprint;
+    }
+    return this.saveRequestId;
   }
 
   openStartingBalance(): void {

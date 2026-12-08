@@ -23,6 +23,13 @@ export interface CreateTransactionInput {
   bank_account_id?: string | null;
   source?: 'manual' | 'debt' | 'opening' | 'subscription' | 'voice';
   source_ref_id?: string | null;
+  /**
+   * Client-generated idempotency key. A retry of the same logical save must
+   * reuse it: the RPC returns the row that already committed instead of
+   * creating a duplicate (and moving the bank balance twice). Omitting it
+   * disables idempotency — each call creates a fresh row, as before.
+   */
+  idempotency_key?: string;
 }
 
 export interface MonthlyStats {
@@ -178,6 +185,17 @@ export class TransactionsService {
     }
   }
 
+  /**
+   * Bumped after every local write to the transaction lists or totals.
+   *
+   * `refresh()` records it before issuing its SELECTs and drops any
+   * response that moved on in the meantime. Without that guard a
+   * refresh already in flight (navigation-triggered or pull-to-refresh)
+   * would resolve after a create/delete and restore the pre-write
+   * snapshot. Mirrors BankAccountsService.writeVersion.
+   */
+  private writeVersion = 0;
+
   private refreshPromise: Promise<void> | null = null;
 
   async refresh(): Promise<void> {
@@ -190,6 +208,7 @@ export class TransactionsService {
     }
     if (this.refreshPromise) return this.refreshPromise;
 
+    const guard = this.writeVersion;
     this._isLoading.set(true);
     this.refreshPromise = (async () => {
       try {
@@ -197,9 +216,9 @@ export class TransactionsService {
         this._hasMore.set(false);
         this._lastCursor.set(null);
         await Promise.all([
-          this.loadTransactions(),
-          this.loadStats(),
-          this.loadBalance(),
+          this.loadTransactions(50, undefined, guard),
+          this.loadStats(guard),
+          this.loadBalance(guard),
           this.loadOpeningBalance(),
         ]);
         try {
@@ -218,7 +237,7 @@ export class TransactionsService {
     return this.refreshPromise;
   }
 
-  async loadTransactions(limit = 50, cursor?: string): Promise<void> {
+  async loadTransactions(limit = 50, cursor?: string, guardVersion?: number): Promise<void> {
     const ownerId = this.auth.user()?.id;
     if (!ownerId) return;
 
@@ -239,6 +258,12 @@ export class TransactionsService {
       console.error('Failed to load transactions', error);
       return;
     }
+
+    // A local write landed while this SELECT was in flight, so the
+    // snapshot predates it. Publishing would revert the new/removed
+    // row — drop it and let the next refresh reconcile instead
+    // (same guard bank-accounts and money-held use for load()).
+    if (guardVersion !== undefined && guardVersion !== this.writeVersion) return;
 
     const rows = (data ?? []) as Transaction[];
     const hasMore = rows.length > limit;
@@ -271,7 +296,7 @@ export class TransactionsService {
    * Paged explicitly because PostgREST applies a default row cap — an
    * unbounded select would silently truncate and put us back to wrong totals.
    */
-  async loadStats(): Promise<void> {
+  async loadStats(guardVersion?: number): Promise<void> {
     const ownerId = this.auth.user()?.id;
     if (!ownerId) {
       this._stats.set([]);
@@ -304,10 +329,13 @@ export class TransactionsService {
       if (rows.length < pageSize) break;
     }
 
+    // Discard a snapshot that predates a local write — publishing it
+    // would revert the create/delete that landed while we were paging.
+    if (guardVersion !== undefined && guardVersion !== this.writeVersion) return;
     this._stats.set(all);
   }
 
-  async loadBalance(): Promise<void> {
+  async loadBalance(guardVersion?: number): Promise<void> {
     let { data, error } = await this.supabase.client
       .from('account_balance')
       .select('balance')
@@ -322,6 +350,9 @@ export class TransactionsService {
       console.error('Failed to load balance', error);
       return;
     }
+    // Same stale-snapshot guard as loadStats: a local write that moved
+    // the totals must win over a SELECT issued before it.
+    if (guardVersion !== undefined && guardVersion !== this.writeVersion) return;
     this._balance.set(Number(data?.balance ?? 0));
   }
 
@@ -365,6 +396,7 @@ export class TransactionsService {
         p_source_ref_id: input.source_ref_id ?? null,
         p_payment_mode: mode,
         p_bank_account_id: targetBankAccountId,
+        p_request_id: input.idempotency_key ?? null,
       },
     );
 
@@ -381,6 +413,8 @@ export class TransactionsService {
     this._transactions.update((list) => [created, ...list]);
     this._stats.update((list) => [created, ...list]);
     this.applyToTotals(created, +1);
+    this.writeVersion += 1;
+    this.applyCardDeltaFor(created, +1);
     return created;
   }
 
@@ -399,6 +433,7 @@ export class TransactionsService {
     this._transactions.update((list) => list.filter((t) => t.id !== id));
     this._stats.update((list) => list.filter((t) => t.id !== id));
     this.applyToTotals(removed, -1);
+    this.writeVersion += 1;
 
     try {
       // Read-only lookup captured BEFORE the delete: the debt_payments rows
@@ -428,6 +463,10 @@ export class TransactionsService {
 
       if (delErr) throw delErr;
 
+      // The RPC reverted the card balance server-side; mirror it locally
+      // so the cards section is correct without waiting for a reload.
+      this.applyCardDeltaFor(removed, -1);
+
       // Post-delete reconciliation (best effort): the DB trigger already
       // restored outstanding by adding the payment back; this re-derives it
       // from ground truth (principal minus remaining payments) to correct any
@@ -456,6 +495,7 @@ export class TransactionsService {
       this._transactions.update((list) => [removed, ...list]);
       this._stats.update((list) => [removed, ...list]);
       this.applyToTotals(removed, +1);
+      this.writeVersion += 1;
       throw error;
     }
   }
@@ -578,6 +618,26 @@ export class TransactionsService {
   private applyToTotals(tx: Transaction, sign: 1 | -1): void {
     const amt = Number(tx.amount) * sign;
     this._balance.update((b) => (tx.direction === 'in' ? b + amt : b - amt));
+  }
+
+  /**
+   * Mirrors the card-balance movement the atomic create/delete RPC just
+   * made server-side (migration 0021: bank-mode rows move the linked
+   * account by exactly the amount, signed by direction). `sign` is +1
+   * after create and −1 after delete (the exact inverse). Cash rows and
+   * unknown cards are no-ops; the next load() adopts server truth.
+   */
+  private applyCardDeltaFor(tx: Transaction, sign: 1 | -1): void {
+    if (tx.payment_mode !== 'bank' || !tx.bank_account_id) return;
+    const delta = Number(tx.amount) * sign * (tx.direction === 'in' ? 1 : -1);
+    if (!Number.isFinite(delta) || delta === 0) return;
+    try {
+      const bankAccountsService = this.injector.get(BankAccountsService);
+      bankAccountsService.applyBalanceDelta(tx.bank_account_id, delta);
+    } catch {
+      // Cards section not wired (e.g. isolated test) — the next load()
+      // still adopts the server-side balance.
+    }
   }
 }
 

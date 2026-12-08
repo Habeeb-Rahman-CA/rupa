@@ -27,6 +27,9 @@ describe('DashboardPage periodStats', () => {
     TestBed.configureTestingModule({
       imports: [DashboardPage],
       providers: [
+        // The component class itself must be provided for TestBed.inject —
+        // imports only makes it usable from templates.
+        DashboardPage,
         { provide: TransactionsService, useValue: mockTxService },
         { provide: CategoriesService, useValue: mockCategoriesService },
         { provide: DebtsService, useValue: { theyOweYouTotal: signal(0), youOweTotal: signal(0) } },
@@ -44,6 +47,19 @@ describe('DashboardPage periodStats', () => {
   };
 
   describe('savings direction handling', () => {
+    // Freeze time so the fixed transaction dates below stay meaningful —
+    // without this the suite silently drifts out of range every month
+    // rollover (the author's unused new Date('2026-11-16') below shows
+    // the intent).
+    beforeEach(() => {
+      jasmine.clock().install();
+      jasmine.clock().mockDate(new Date('2026-11-16'));
+    });
+
+    afterEach(() => {
+      jasmine.clock().uninstall();
+    });
+
     it('treats savings outflows as positive savings and inflows as reductions', () => {
       const page = createPage(
         [
@@ -101,7 +117,9 @@ describe('DashboardPage periodStats', () => {
     });
 
     it('current month fallback scans last 30 days when current month is empty', () => {
-      const now = new Date('2026-11-16');
+      // December has no transactions, so the November expense is only
+      // reachable through the last-30-days fallback window.
+      jasmine.clock().mockDate(new Date('2026-12-04'));
       const page = createPage(
         [
           {
@@ -117,8 +135,69 @@ describe('DashboardPage periodStats', () => {
         'month',
       );
 
-      // November 2026 has a transaction, so no fallback needed
+      expect(page.periodStats().rangeUsed).toBe('last30');
       expect(page.periodStats().spent).toBe(50);
+    });
+  });
+
+  describe('opening balance exclusion', () => {
+    /** Today's date as the `occurred_on` ISO string, so tests never go stale. */
+    const todayIso = () => {
+      const now = new Date();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      return `${now.getFullYear()}-${mm}-${dd}`;
+    };
+
+    it('keeps the opening balance out of received like the monthly aggregate', () => {
+      const page = createPage(
+        [
+          {
+            amount: 10000,
+            direction: 'in',
+            category_id: null,
+            occurred_on: todayIso(),
+            source: 'opening',
+            notes: 'Opening balance',
+          },
+          {
+            amount: 2000,
+            direction: 'in',
+            category_id: 'cat-1',
+            occurred_on: todayIso(),
+            source: 'manual',
+            notes: null,
+          },
+        ],
+        [{ id: 'cat-1', kind: 'income', name: 'Salary', owner_id: 'u1' }],
+        'month',
+      );
+
+      // Only the salary is income; the opening balance is a starting
+      // position, not money earned this period.
+      expect(page.periodStats().received).toBe(2000);
+    });
+
+    it('keeps the opening balance out of the last-30-days fallback too', () => {
+      const page = createPage(
+        [
+          {
+            amount: 10000,
+            direction: 'in',
+            category_id: null,
+            occurred_on: todayIso(),
+            source: 'opening',
+            notes: null,
+          },
+        ],
+        [],
+        'month',
+      );
+
+      // An opening-only month counts as empty, so the fallback window runs —
+      // and it must not surface the opening balance as income either.
+      expect(page.periodStats().rangeUsed).toBe('last30');
+      expect(page.periodStats().received).toBe(0);
     });
   });
 });

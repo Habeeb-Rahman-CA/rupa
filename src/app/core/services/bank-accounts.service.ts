@@ -297,6 +297,21 @@ export class BankAccountsService {
     this.writeVersion += 1;
   }
 
+  /**
+   * Applies the balance movement an atomic transaction RPC just made
+   * server-side (create/delete move the card balance inside the same DB
+   * transaction, per migration 0021). The delta is deterministic — the
+   * card balance moves by exactly the amount, signed by direction — so
+   * the local list can mirror it instantly without a round-trip; the
+   * next `load()` still adopts absolute server truth.
+   */
+  applyBalanceDelta(id: string, delta: number): void {
+    const card = this._bankAccounts().find((c) => c.id === id);
+    if (!card) return;
+    const next = Math.round((Number(card.balance ?? 0) + delta) * 100) / 100;
+    this.applyServerBalance(id, next);
+  }
+
   async delete(id: string): Promise<void> {
     const ownerId = this.auth.user()?.id;
     if (!ownerId) throw new Error('Not signed in.');

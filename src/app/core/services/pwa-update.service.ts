@@ -2,7 +2,7 @@ import { Injectable, DestroyRef, inject, signal } from '@angular/core';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { filter } from 'rxjs';
-import { APP_VERSION } from '../app-version';
+import { APP_VERSION, APP_CHANNEL, RELEASE_NOTES } from '../app-version';
 
 @Injectable({ providedIn: 'root' })
 export class PwaUpdateService {
@@ -13,6 +13,8 @@ export class PwaUpdateService {
   readonly updateAvailable = signal(false);
   readonly isChecking = signal(false);
   readonly currentVersion = APP_VERSION;
+  readonly channel = APP_CHANNEL;
+  readonly releaseNotes = RELEASE_NOTES;
 
   constructor() {
     if (this.swUpdate.isEnabled) {
@@ -21,7 +23,6 @@ export class PwaUpdateService {
         .pipe(filter((evt): evt is VersionReadyEvent => evt.type === 'VERSION_READY'))
         .subscribe(() => {
           this.updateAvailable.set(true);
-          this.promptUserToUpdate();
         });
 
       this.destroyRef.onDestroy(() => sub.unsubscribe());
@@ -66,7 +67,6 @@ export class PwaUpdateService {
       const hasUpdate = await this.swUpdate.checkForUpdate();
       if (hasUpdate) {
         this.updateAvailable.set(true);
-        this.promptUserToUpdate();
       } else if (manual) {
         this.snackBar.open(`You're on the latest version (v${this.currentVersion}).`, 'OK', {
           duration: 3000,
@@ -103,15 +103,5 @@ export class PwaUpdateService {
     if (typeof window !== 'undefined') {
       window.location.reload();
     }
-  }
-
-  private promptUserToUpdate(): void {
-    const snack = this.snackBar.open(`A new version of rūpa is available!`, 'Reload Now', {
-      duration: 15000,
-    });
-
-    snack.onAction().subscribe(() => {
-      void this.reloadToUpdate();
-    });
   }
 }

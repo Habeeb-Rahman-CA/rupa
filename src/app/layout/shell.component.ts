@@ -39,7 +39,7 @@ import { SubscriptionsService } from '../core/services/subscriptions.service';
 import { InterestService } from '../core/services/interest.service';
 import { BudgetsService } from '../core/services/budgets.service';
 import { PushService } from '../core/services/push.service';
-import { APP_VERSION } from '../core/app-version';
+import { APP_VERSION, APP_CHANNEL, RELEASE_NOTES } from '../core/app-version';
 import { QuickAddSheetComponent } from '../features/transactions/quick-add-sheet.component';
 import { PullToRefreshDirective } from '../shared/directives/pull-to-refresh.directive';
 
@@ -124,6 +124,8 @@ export class ShellComponent implements AfterViewInit {
   ];
 
   readonly appVersion = APP_VERSION;
+  readonly channel = APP_CHANNEL;
+  readonly releaseNotes = RELEASE_NOTES;
   readonly balance = this.transactionsService.balance;
   readonly userEmail = computed(() => this.auth.user()?.email ?? '');
   readonly pwaUpdateAvailable = this.pwaUpdateService.updateAvailable;
@@ -163,6 +165,7 @@ export class ShellComponent implements AfterViewInit {
       )
       .subscribe(() => {
         setTimeout(() => this.updatePillPosition(), 0);
+        void this.refreshAll();
       });
   }
 

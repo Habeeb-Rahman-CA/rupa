@@ -730,7 +730,11 @@ export class DashboardPage {
     let saved = 0;
 
     for (const t of txs) {
-      if (t.source === 'transfer' || t.source === 'wallet_recharge') continue;
+      // Opening balance, transfers and wallet recharges are not period
+      // income or expense — mirrors TransactionsService.monthly, which
+      // excludes the same sources so the two figures can never diverge.
+      if (t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'opening')
+        continue;
       if (!t.occurred_on) continue;
       const [ty, tm, td] = t.occurred_on.split('-').map(Number);
       const txDate = new Date(ty, tm - 1, td);
@@ -756,7 +760,10 @@ export class DashboardPage {
     if (range === 'month' && spent === 0 && received === 0 && saved === 0 && txs.length > 0) {
       const past30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
       for (const t of txs) {
-        if (t.source === 'transfer' || t.source === 'wallet_recharge') continue;
+        // Same source guard as the main loop above: the fallback window
+        // must not pick up an opening balance as income either.
+        if (t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'opening')
+          continue;
         if (!t.occurred_on) continue;
         const [ty, tm, td] = t.occurred_on.split('-').map(Number);
         const txDate = new Date(ty, tm - 1, td);

@@ -171,4 +171,46 @@ describe('QuickAddSheetComponent new-category save flow', () => {
       jasmine.objectContaining({ category_id: 'cat_food' }),
     );
   });
+
+  it('reuses the same idempotency key when the unchanged form is saved again', async () => {
+    const comp = TestBed.inject(QuickAddSheetComponent);
+    comp.amount.set(250);
+    comp.selectedCategoryId.set('cat_food');
+
+    // First attempt reaches the database but its response is lost.
+    txService.create.and.rejectWith(new Error('network down'));
+    await comp.save();
+
+    // The user taps Save again with the form untouched.
+    txService.create.and.resolveTo({ id: 'tx_1' });
+    await comp.save();
+
+    const keys = txService.create.calls.all().map((call: any) => call.args[0].idempotency_key);
+    expect(keys.length).toBe(2);
+    expect(keys[0]).toBeTruthy();
+    // Same key: the database recognises the retry and returns the row that
+    // already committed instead of creating a duplicate.
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('mints a new idempotency key when the form changed between attempts', async () => {
+    const comp = TestBed.inject(QuickAddSheetComponent);
+    comp.amount.set(250);
+    comp.selectedCategoryId.set('cat_food');
+
+    txService.create.and.rejectWith(new Error('network down'));
+    await comp.save();
+
+    // The user edits the amount before retrying: this is a different
+    // logical save and must not be swallowed by a replay of the first.
+    comp.amount.set(300);
+    txService.create.and.resolveTo({ id: 'tx_1' });
+    await comp.save();
+
+    const keys = txService.create.calls.all().map((call: any) => call.args[0].idempotency_key);
+    expect(keys.length).toBe(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 });
