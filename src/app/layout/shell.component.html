@@ -55,54 +55,41 @@
           <span>{{ pwaUpdateAvailable() ? 'Update & Reload App' : 'Check for updates' }}</span>
         </button>
         <div class="menu-version" (click)="checkPwaUpdate()" title="Click to check for updates">
-          <div class="version-line">
-            <span>v{{ appVersion }}</span>
-            <span class="version-channel">{{ channel }}</span>
-            @if (pwaUpdateAvailable()) {
-              <strong class="update-badge">Update Ready!</strong>
-            } @else {
-              <span>&middot; built by <strong>bilet</strong></span>
-            }
-          </div>
-          @if (releaseNotes.length > 0) {
-            <div class="version-notes">
-              <span class="notes-label">What's new:</span>
-              <ul class="notes-list">
-                @for (note of releaseNotes; track note.title) {
-                  <li><strong>{{ note.title }}</strong>{{ note.body ? ' — ' + note.body : '' }}</li>
-                }
-              </ul>
-            </div>
+          v{{ appVersion }} &middot;
+          @if (pwaUpdateAvailable()) {
+            <strong class="update-badge">Update Ready!</strong>
+          } @else {
+            built by <strong>bilet</strong>
           }
         </div>
       </mat-menu>
     </header>
 
     <main class="mobile-main" appPullToRefresh [onRefresh]="refreshAll">
-    @if (pwaUpdateAvailable()) {
-      <div class="pwa-update-banner">
-        <div class="pwa-update-text">
-          <lucide-icon name="download" />
-          <div>
-            <strong>New version {{ appVersion }} is available!</strong>
-            <p class="pwa-changelog-label">What's new:</p>
-            <ul class="pwa-changelog-list">
-              @for (note of releaseNotes; track note.title) {
-                <li>
-                  <strong>{{ note.title }}</strong>
-                  @if (note.body) {
-                    <span> — {{ note.body }}</span>
-                  }
-                </li>
-              }
-            </ul>
+      @if (pwaUpdateAvailable()) {
+        <div class="pwa-update-banner">
+          <div class="pwa-update-text">
+            <lucide-icon name="download" />
+            <div>
+              <strong>New version {{ appVersion }} is available!</strong>
+              <p class="pwa-changelog-label">What's new:</p>
+              <ul class="pwa-changelog-list">
+                @for (note of releaseNotes; track note.title) {
+                  <li>
+                    <strong>{{ note.title }}</strong>
+                    @if (note.body) {
+                      <span> — {{ note.body }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            </div>
           </div>
+          <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
+            Reload Now
+          </button>
         </div>
-        <button mat-flat-button color="primary" class="pwa-reload-btn" (click)="reloadPwa()">
-          Reload Now
-        </button>
-      </div>
-    }
+      }
       <router-outlet />
     </main>
 
@@ -184,27 +171,14 @@
             <lucide-icon name="log-out" />
             <span>Sign out</span>
           </button>
-            <div class="menu-version" (click)="checkPwaUpdate()" title="Click to check for updates">
-              <div class="version-line">
-                <span>v{{ appVersion }}</span>
-                <span class="version-channel">{{ channel }}</span>
-                @if (pwaUpdateAvailable()) {
-                  <strong class="update-badge">Update Ready!</strong>
-                } @else {
-                  <span>&middot; built by <strong>bilet</strong></span>
-                }
-              </div>
-              @if (releaseNotes.length > 0) {
-                <div class="version-notes">
-                  <span class="notes-label">What's new:</span>
-                  <ul class="notes-list">
-                    @for (note of releaseNotes; track note.title) {
-                      <li><strong>{{ note.title }}</strong>{{ note.body ? ' — ' + note.body : '' }}</li>
-                    }
-                  </ul>
-                </div>
-              }
-            </div>
+          <div class="menu-version" (click)="checkPwaUpdate()" title="Click to check for updates">
+            v{{ appVersion }} &middot;
+            @if (pwaUpdateAvailable()) {
+              <strong class="update-badge">Update Ready!</strong>
+            } @else {
+              built by <strong>bilet</strong>
+            }
+          </div>
         </mat-menu>
       </div>
     </mat-sidenav>
