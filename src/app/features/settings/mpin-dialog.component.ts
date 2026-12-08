@@ -8,7 +8,6 @@ import {
 } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
@@ -22,13 +21,13 @@ export interface MpinDialogData {
   mode: MpinDialogMode;
 }
 
-type Stage = 'length' | 'verify' | 'enter' | 'confirm';
+type Stage = 'verify' | 'enter' | 'confirm';
 
 /**
  * Setup / change / disable / forgot-reset dialog for the App Lock MPIN.
  *
  * Stage flows:
- *   setup   : length → enter → confirm
+ *   setup   : enter → confirm        (MPIN is always 6 digits)
  *   change  : verify (current) → enter → confirm
  *   disable : verify (current) → close(true)
  *   reset   : enter → confirm            (no old PIN — launched from the
@@ -37,18 +36,16 @@ type Stage = 'length' | 'verify' | 'enter' | 'confirm';
  * The keypad is re-created per stage (fresh digit shuffle) and after every
  * failed attempt. PIN values live only in signals here and in the Web Crypto
  * call — never logged, never stored in plain text.
+ *
+ * Security: MPIN is always 6 digits and stored as a PBKDF2-SHA256 verifier
+ * (600k iterations, 16-byte salt) in localStorage. See mpin.service.ts for
+ * the client-side storage risk note.
  */
 @Component({
   selector: 'app-mpin-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    MatDialogModule,
-    MatButtonModule,
-    MatButtonToggleModule,
-    LucideAngularModule,
-    MpinKeypadComponent,
-  ],
+  imports: [MatDialogModule, MatButtonModule, LucideAngularModule, MpinKeypadComponent],
   template: `
     <div class="dialog-container">
       <header class="dialog-header">
@@ -71,24 +68,7 @@ type Stage = 'length' | 'verify' | 'enter' | 'confirm';
           </div>
         }
 
-        @if (stage() === 'length') {
-          <div class="field-group">
-            <label class="ft-label">MPIN length</label>
-            <mat-button-toggle-group
-              [value]="pinLength()"
-              (change)="pinLength.set($event.value)"
-              aria-label="MPIN length"
-              class="length-toggle"
-            >
-              <mat-button-toggle [value]="4">4 digits</mat-button-toggle>
-              <mat-button-toggle [value]="6">6 digits</mat-button-toggle>
-            </mat-button-toggle-group>
-            <p class="hint">
-              You'll be asked to enter it twice to confirm. It locks the app on launch and when you
-              return after the auto-lock timeout.
-            </p>
-          </div>
-        } @else {
+        @if (stage() === 'verify' || stage() === 'enter' || stage() === 'confirm') {
           <!-- One view per tick: re-created (new shuffle) whenever the stage
                or a failed attempt bumps the counter. -->
           @for (tick of [keypadTick()]; track tick) {
@@ -111,11 +91,6 @@ type Stage = 'length' | 'verify' | 'enter' | 'confirm';
         >
           Cancel
         </button>
-        @if (stage() === 'length') {
-          <button mat-flat-button color="primary" type="button" (click)="startEntry()">
-            Continue
-          </button>
-        }
       </mat-dialog-actions>
     </div>
   `,
@@ -238,18 +213,13 @@ export class MpinDialogComponent {
   private readonly snackBar = inject(MatSnackBar);
 
   readonly stage = signal<Stage>(
-    this.data.mode === 'setup'
-      ? 'length'
-      : this.data.mode === 'disable' || this.data.mode === 'change'
-        ? 'verify'
-        : 'enter',
+    this.data.mode === 'setup' || this.data.mode === 'reset' ? 'enter' : 'verify',
   );
-  readonly pinLength = signal<MpinLength>(this.mpin.pinLength());
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   /** Re-created (re-shuffled) whenever bumped — stage changes & failed tries. */
   readonly keypadTick = signal(0);
-  /** The MPIN length currently being entered (chosen at the length stage). */
+  /** The MPIN length currently being entered (always 6 digits). */
   readonly entryLength = signal<MpinLength>(this.mpin.pinLength());
 
   @ViewChild(MpinKeypadComponent) private keypad?: MpinKeypadComponent;
@@ -272,11 +242,7 @@ export class MpinDialogComponent {
     const mode = this.data.mode;
     const stage = this.stage();
     if (mode === 'setup') {
-      return stage === 'length'
-        ? 'Set up App Lock'
-        : stage === 'enter'
-          ? 'Enter a new MPIN'
-          : 'Confirm your MPIN';
+      return stage === 'enter' ? 'Enter a new MPIN' : 'Confirm your MPIN';
     }
     if (mode === 'change') {
       return stage === 'verify'
@@ -298,21 +264,16 @@ export class MpinDialogComponent {
         ? 'You’re signed in, so you can set a new MPIN without the old one.'
         : 'Enter the same MPIN again to confirm.';
     }
-    if (stage === 'enter') return `Choose a ${this.entryLength()}-digit MPIN.`;
-    if (stage === 'confirm') return 'Enter the same MPIN again to confirm.';
-    if (stage === 'verify') return 'This keeps your settings protected.';
+    if (mode === 'setup') {
+      return stage === 'enter' ? 'Choose a 6-digit MPIN.' : 'Enter the same MPIN again to confirm.';
+    }
+    if (mode === 'change') {
+      return stage === 'enter' ? 'Enter a new MPIN.' : 'Enter the same MPIN again to confirm.';
+    }
     return null;
   });
 
   // ------------------------------------------------------------- stages
-
-  /** Length chosen → remember it and open a fresh keypad for entry. */
-  startEntry(): void {
-    this.entryLength.set(this.pinLength());
-    this.error.set(null);
-    this.stage.set('enter');
-    this.bumpKeypad();
-  }
 
   async onCompleted(pin: string): Promise<void> {
     if (this.busy()) return;

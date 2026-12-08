@@ -510,7 +510,32 @@ export class LoginPage {
 
   private getRedirectUrl(): string {
     const returnUrl = this.route.snapshot.queryParams['returnUrl'];
-    return returnUrl && returnUrl !== '/login' ? returnUrl : '/dashboard';
+    if (!returnUrl || typeof returnUrl !== 'string') return '/dashboard';
+
+    // Only relative paths (no protocol, no host) — block external redirects.
+    if (!/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(returnUrl)) return '/dashboard';
+
+    const ALLOWED_ROUTES = new Set([
+      '/dashboard',
+      '/transactions',
+      '/debts',
+      '/money-held',
+      '/bank-accounts',
+      '/transfers',
+      '/wallets',
+      '/subscriptions',
+      '/budgets',
+      '/interest',
+      '/categories',
+      '/people',
+      '/settings',
+      '/reports',
+      '/ai-assistant',
+      '/lock',
+      '/terms',
+    ]);
+
+    return ALLOWED_ROUTES.has(returnUrl) ? returnUrl : '/dashboard';
   }
 
   openContact(): void {

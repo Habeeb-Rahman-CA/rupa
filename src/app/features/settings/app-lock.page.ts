@@ -19,7 +19,7 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MatButtonModule, MatButtonToggleModule, LucideAngularModule, PageHeaderComponent],
   template: `
-    <app-page-header title="App lock" subtitle="Protect rūpa with a 4 or 6-digit MPIN" />
+    <app-page-header title="App lock" subtitle="Protect rūpa with a 6-digit MPIN" />
 
     <section class="app-card lock-card" aria-label="App lock">
       <div class="section-heading">

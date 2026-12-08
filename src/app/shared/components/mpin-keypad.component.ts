@@ -13,7 +13,7 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { shuffleDigits } from '../utils/random-utils';
 
-export type MpinLength = 4 | 6;
+export type MpinLength = 6;
 
 type KeypadCell =
   | { slot: number; kind: 'digit'; digit: number }
@@ -180,7 +180,7 @@ type KeypadCell =
 export class MpinKeypadComponent {
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly length = input<MpinLength>(4);
+  readonly length = input<MpinLength>(6);
   readonly disabled = input(false);
   /** Fires once when the entry reaches `length` digits. */
   readonly completed = output<string>();

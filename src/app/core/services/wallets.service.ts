@@ -62,6 +62,12 @@ export class WalletsService {
   readonly isAvailable = this._isAvailable.asReadonly();
   readonly walletCount = computed(() => this._wallets().length);
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._wallets.set([]);
+    this._transactions.set([]);
+  }
+
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {

@@ -6,8 +6,10 @@ import { DEVICE_KEYS } from '../config/storage-keys';
 /** localStorage key — holds ONLY salted PBKDF2 material, never a plain PIN. */
 const STORAGE_KEY = DEVICE_KEYS.MPIN;
 
-/** PBKDF2 cost. 200k SHA-256 iterations is a solid choice for a 4/6-digit PIN. */
-const PBKDF2_ITERATIONS = 200_000;
+/** PBKDF2 cost. 600k SHA-256 iterations to make offline brute-force of a short
+ * PIN infeasible even if localStorage is exfiltrated. A 6-digit PIN at this
+ * cost is far beyond realistic guessing budgets. */
+const PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const HASH_BYTES = 32;
 
@@ -20,15 +22,29 @@ const MAX_LOCKOUT_MS = 300_000;
 const PUBLIC_PATHS = ['/login', '/lock', '/terms'];
 
 /**
+ * Minimum PIN length. 4-digit PINs (10,000 combos) are trivially brute-forced
+ * offline once the salted verifier is in an attacker's hands, so only 6-digit
+ * PINs are accepted.
+ */
+const MIN_PIN_LENGTH = 6;
+
+/**
  * What is persisted. Contains only:
- *   salt — random per PIN, hash — PBKDF2(salt, PIN). Recovering the PIN from
- *   this is computationally infeasible; nothing here is a PIN value.
+ *   salt — random per PIN, hash — PBKDF2(salt, PIN).
+ *
+ * ⚠️ SECURITY NOTE — client-side storage risk:
+ *   The MPIN verifier (salt + PBKDF2 hash) lives in localStorage, which any
+ *   XSS exploit or anyone with physical device access can read. A strong
+ *   iteration count (600k) and a 6-digit minimum raise the offline cracking
+ *   cost, but client-side storage of a short-PIN verifier is inherently weaker
+ *   than server-side rate-limited authentication. Treat MPIN as an app-lock
+ *   convenience, not a high-value secret vault.
  */
 interface MpinRecord {
   v: 1;
   salt: string; // base64
   hash: string; // base64
-  pinLength: 4 | 6;
+  pinLength: 6;
   autoLockSeconds: number;
   failedAttempts: number;
   lockUntil: number | null;
@@ -66,7 +82,7 @@ export class MpinService {
 
   readonly isConfigured = signal(false);
   readonly isLocked = signal(false);
-  readonly pinLength = signal<4 | 6>(4);
+  readonly pinLength = signal<6>(6);
   readonly autoLockSeconds = signal(60);
   readonly failedAttempts = signal(0);
   readonly lockUntil = signal<number | null>(null);
@@ -232,6 +248,12 @@ export class MpinService {
 
   /** Create (or replace) the MPIN: fresh random salt + PBKDF2 hash. */
   async setPin(pin: string): Promise<void> {
+    if (pin.length < MIN_PIN_LENGTH) {
+      throw new Error(`MPIN must be at least ${MIN_PIN_LENGTH} digits.`);
+    }
+    if (!/^\d+$/.test(pin)) {
+      throw new Error('MPIN must contain digits only.');
+    }
     const record = readRecord();
     const salt = randomBytes(SALT_BYTES);
     const hash = await derivePinHash(pin, salt);
@@ -239,7 +261,7 @@ export class MpinService {
       v: 1,
       salt: bytesToBase64(salt),
       hash: bytesToBase64(hash),
-      pinLength: pin.length === 6 ? 6 : 4,
+      pinLength: 6,
       autoLockSeconds: record?.autoLockSeconds ?? this.autoLockSeconds(),
       failedAttempts: 0,
       lockUntil: null,

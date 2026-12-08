@@ -32,6 +32,11 @@ export class TransfersService {
   readonly isAvailable = this._isAvailable.asReadonly();
   readonly transferCount = computed(() => this._transfers().length);
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._transfers.set([]);
+  }
+
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {

@@ -665,7 +665,8 @@ export class SubscriptionsService {
     }
   }
 
-  private clear(): void {
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
     this._subscriptions.set([]);
     this._payments.set([]);
     this._renewals.set([]);

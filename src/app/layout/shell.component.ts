@@ -7,6 +7,7 @@ import {
   HostListener,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -24,6 +25,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '../core/services/auth.service';
+import { MpinService } from '../core/services/mpin.service';
 import { PwaUpdateService } from '../core/services/pwa-update.service';
 import { ThemeService } from '../core/services/theme.service';
 import { TIMEOUTS } from '../core/time/timeouts';
@@ -88,10 +90,26 @@ export class ShellComponent implements AfterViewInit {
   private readonly interestService = inject(InterestService);
   private readonly budgetsService = inject(BudgetsService);
   private readonly pushService = inject(PushService);
+  private readonly mpin = inject(MpinService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('bottomNav') bottomNavRef?: ElementRef<HTMLElement>;
+
+  constructor() {
+    // Clear sensitive in-memory data when MPIN locks; reload on unlock.
+    // Runs in constructor (injection context) so effect() is valid.
+    let wasLocked = this.mpin.isLocked();
+    effect(() => {
+      const isLocked = this.mpin.isLocked();
+      if (isLocked && !wasLocked) {
+        this.clearSensitiveData();
+      } else if (!isLocked && wasLocked) {
+        void this.refreshAll();
+      }
+      wasLocked = isLocked;
+    });
+  }
 
   readonly pillStyle = signal({ left: '0px', width: '0px', opacity: 0 });
   readonly pillAnimated = signal(false);
@@ -247,4 +265,19 @@ export class ShellComponent implements AfterViewInit {
       this.pushService.init(),
     ]);
   };
+
+  /** Wipe all sensitive in-memory data when MPIN locks. */
+  private clearSensitiveData(): void {
+    this.transactionsService.clear();
+    this.bankAccountsService.clear();
+    this.debtsService.clear();
+    this.moneyHeldService.clear();
+    this.transfersService.clear();
+    this.walletsService.clear();
+    this.subscriptionsService.clear();
+    this.interestService.clear();
+    this.budgetsService.clear();
+    this.categoriesService.clear();
+    this.peopleService.clear();
+  }
 }

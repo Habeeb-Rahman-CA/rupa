@@ -58,6 +58,11 @@ export class BudgetsService {
   readonly budgets = this._budgets.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._budgets.set([]);
+  }
+
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {
@@ -189,7 +194,15 @@ export class BudgetsService {
         });
         // `create` already prepends it — nothing else to do on success.
         void created;
-      } catch (error) {
+      } catch (error: unknown) {
+        // A concurrent tab (or a stale local snapshot) already created the
+        // same recurring row for this period. The partial unique index
+        // (0036) raises 23505; swallow it so one tab wins and the other is
+        // silently a no-op instead of an error or a duplicate row.
+        const supabaseErr = error as { code?: string; message?: string };
+        if (supabaseErr.code === '23505') {
+          return;
+        }
         console.error('Failed to roll over budget', budget.id, error);
       }
     }

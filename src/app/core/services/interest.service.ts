@@ -52,6 +52,12 @@ export class InterestService {
   readonly isLoading = this._isLoading.asReadonly();
   readonly isAvailable = this._isAvailable.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._entries.set([]);
+    this._disposals.set([]);
+  }
+
   /** Total interest actually received (recorded entries only). */
   readonly totalReceived = computed(() =>
     roundCurrency(sumAmounts(this._entries().map((entry) => Number(entry.amount)))),

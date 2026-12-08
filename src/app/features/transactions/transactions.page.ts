@@ -409,7 +409,16 @@ export class TransactionsPage {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
 
-  @ViewChild('loadSentinel') private readonly sentinelEl!: ElementRef;
+  @ViewChild('loadSentinel') set loadSentinel(el: ElementRef | undefined) {
+    this.sentinelEl = el;
+    if (el) {
+      this.setupScrollObserver();
+    } else {
+      this.observer?.disconnect();
+      this.observer = null;
+    }
+  }
+  private sentinelEl?: ElementRef;
   private observer: IntersectionObserver | null = null;
 
   readonly selectedCategoryId = signal<string | null>(null);
@@ -436,17 +445,14 @@ export class TransactionsPage {
   readonly transactions = this.service.transactions;
   readonly isLoading = this.service.isLoading;
   readonly hasMore = this.service.hasMore;
+  readonly loadingMore = this.service.loadingMore;
 
-  async loadMore(): Promise<void> {
-    await this.service.loadMoreTransactions();
-  }
-
-  ngAfterViewInit(): void {
+  private setupScrollObserver(): void {
     if (typeof window === 'undefined' || !this.sentinelEl) return;
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting && this.hasMore() && !this.isLoading()) {
+          if (entry.isIntersecting && this.hasMore() && !this.isLoading() && !this.loadingMore()) {
             void this.loadMore();
           }
         }
@@ -454,6 +460,10 @@ export class TransactionsPage {
       { root: null, rootMargin: '100px', threshold: 0.1 },
     );
     this.observer.observe(this.sentinelEl.nativeElement);
+  }
+
+  async loadMore(): Promise<void> {
+    await this.service.loadMoreTransactions();
   }
 
   ngOnDestroy(): void {

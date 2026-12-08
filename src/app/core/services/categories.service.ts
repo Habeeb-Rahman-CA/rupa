@@ -33,6 +33,11 @@ export class CategoriesService {
   readonly categories = this._categories.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._categories.set([]);
+  }
+
   constructor() {
     // Load whenever the user changes (login/logout).
     effect(() => {
@@ -134,6 +139,39 @@ export class CategoriesService {
     const index = currentList.findIndex((c) => c.id === id);
     if (index === -1) return;
     const category = currentList[index];
+
+    // Refuse to delete a category that is still referenced by transactions
+    // or budgets, otherwise those rows get silently reclassified (category_id
+    // → NULL) and budget semantics change. Block first, let the caller decide.
+    const { data: usedByTx, error: txErr } = await this.supabase.client
+      .from('transactions')
+      .select('id')
+      .eq('category_id', id);
+    if (txErr) {
+      console.error('Failed to check transaction references for category', txErr);
+      throw txErr;
+    }
+    const txCount = usedByTx?.length ?? 0;
+    if (txCount > 0) {
+      throw new Error(
+        `Cannot delete “${category.name}”: it is used by ${txCount} transaction${txCount === 1 ? '' : 's'}. Move those transactions to another category first.`,
+      );
+    }
+
+    const { data: usedByBudget, error: budgetErr } = await this.supabase.client
+      .from('budgets')
+      .select('id')
+      .eq('category_id', id);
+    if (budgetErr) {
+      console.error('Failed to check budget references for category', budgetErr);
+      throw budgetErr;
+    }
+    const budgetCount = usedByBudget?.length ?? 0;
+    if (budgetCount > 0) {
+      throw new Error(
+        `Cannot delete “${category.name}”: ${budgetCount} budget${budgetCount === 1 ? '' : 's'} still use this category. Change those budgets to another category first.`,
+      );
+    }
 
     // 1. Optimistic removal for instant UI feedback
     this._categories.update((list) => list.filter((c) => c.id !== id));

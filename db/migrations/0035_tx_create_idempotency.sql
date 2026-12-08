@@ -112,6 +112,18 @@ begin
     where id = p_bank_account_id and owner_id = p_owner_id
     for update;
 
+    -- Prevent overdraft on bank debits: you cannot spend more than you have.
+    if p_direction = 'out' then
+      perform id
+      from public.bank_accounts
+      where id = p_bank_account_id and owner_id = p_owner_id
+        and balance >= delta;
+
+      if not found then
+        raise exception 'Insufficient balance in the selected bank account.' using errcode = 'P0001';
+      end if;
+    end if;
+
     if p_direction = 'in' then
       update public.bank_accounts
       set balance = balance + delta

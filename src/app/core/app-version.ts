@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.2';
+export const APP_VERSION = '1.1.3';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -36,7 +36,23 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     body: 'Retrying a save won’t create a duplicate transaction.',
   },
   {
-    title: 'Update banner',
-    body: 'See what’s new and tap Reload Now when a new version is ready.',
+    title: 'Safer category deletion',
+    body: 'Cannot delete a category still used by transactions or budgets.',
+  },
+  {
+    title: 'Stable transaction scrolling',
+    body: 'Load more on scroll no longer skips or repeats rows.',
+  },
+  {
+    title: 'Secure login redirect',
+    body: 'After login, you can only be sent to app pages — not external links.',
+  },
+  {
+    title: 'App lock clears data',
+    body: 'Financial data is wiped from memory when the app locks.',
+  },
+  {
+    title: 'Stronger MPIN',
+    body: 'MPIN is now 6 digits with stronger hashing.',
   },
 ];

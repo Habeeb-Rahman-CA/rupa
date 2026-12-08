@@ -36,6 +36,11 @@ export class BankAccountsService {
     return list.find((a) => a.is_primary) ?? list[0] ?? null;
   });
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._bankAccounts.set([]);
+  }
+
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {

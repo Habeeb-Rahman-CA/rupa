@@ -47,6 +47,11 @@ export class DebtsService {
   readonly debts = this._debts.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._debts.set([]);
+  }
+
   readonly openDebts = computed(() => this._debts().filter((d) => Number(d.outstanding) > 0));
 
   readonly theyOweYouTotal = computed(() =>

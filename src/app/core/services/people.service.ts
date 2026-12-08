@@ -14,6 +14,11 @@ export class PeopleService {
   readonly people = this._people.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._people.set([]);
+  }
+
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {

@@ -53,13 +53,25 @@ export class TransactionsService {
   private readonly _openingBalance = signal<number | null>(null);
   private readonly _isLoading = signal(false);
   private readonly _hasMore = signal(false);
-  private readonly _lastCursor = signal<string | null>(null);
+  private readonly _lastCursor = signal<{ occurred_on: string; created_at: string } | null>(null);
+  private readonly _loadingMore = signal(false);
 
   readonly transactions = this._transactions.asReadonly();
   readonly balance = this._balance.asReadonly();
   readonly openingBalance = this._openingBalance.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
   readonly hasMore = this._hasMore.asReadonly();
+  readonly loadingMore = this._loadingMore.asReadonly();
+
+  /** Clear all sensitive in-memory data when the app locks. Reload via `refresh()`/`load()`. */
+  clear(): void {
+    this._transactions.set([]);
+    this._stats.set([]);
+    this._balance.set(0);
+    this._openingBalance.set(null);
+    this._hasMore.set(false);
+    this._lastCursor.set(null);
+  }
 
   /**
    * Every transaction, narrow columns only — no pagination.
@@ -237,26 +249,74 @@ export class TransactionsService {
     return this.refreshPromise;
   }
 
-  async loadTransactions(limit = 50, cursor?: string, guardVersion?: number): Promise<void> {
+  async loadTransactions(
+    limit = 50,
+    cursor?: { occurred_on: string; created_at: string },
+    guardVersion?: number,
+  ): Promise<void> {
     const ownerId = this.auth.user()?.id;
     if (!ownerId) return;
 
-    let query = this.supabase.client
-      .from('transactions')
-      .select('*', { count: 'exact' })
-      .eq('owner_id', ownerId)
-      .order('occurred_on', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(limit + 1);
+    let rows: Transaction[] = [];
 
     if (cursor) {
-      query = query.lte('occurred_on', cursor);
-    }
+      // Seek pagination across the (occurred_on, created_at) tuple.
+      // PostgREST's `or` filter doesn't support nested `and()`, so we run two
+      // disjoint queries and merge them in sort order:
+      //   1. occurred_on < cursor.occurred_on   (earlier dates)
+      //   2. occurred_on = cursor.occurred_on AND created_at < cursor.created_at
+      //      (same date, earlier creation)
+      const [earlierResult, sameDateResult] = await Promise.all([
+        this.supabase.client
+          .from('transactions')
+          .select('*', { count: 'exact' })
+          .eq('owner_id', ownerId)
+          .filter('occurred_on', 'lt', cursor.occurred_on)
+          .order('occurred_on', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(limit + 1),
+        this.supabase.client
+          .from('transactions')
+          .select('*', { count: 'exact' })
+          .eq('owner_id', ownerId)
+          .eq('occurred_on', cursor.occurred_on)
+          .filter('created_at', 'lt', cursor.created_at)
+          .order('occurred_on', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(limit + 1),
+      ]);
 
-    const { data, error, count } = await query;
-    if (error) {
-      console.error('Failed to load transactions', error);
-      return;
+      if (earlierResult.error) {
+        console.error('Failed to load transactions', earlierResult.error);
+        return;
+      }
+      if (sameDateResult.error) {
+        console.error('Failed to load transactions', sameDateResult.error);
+        return;
+      }
+
+      rows = [...(earlierResult.data ?? []), ...(sameDateResult.data ?? [])].sort((a, b) => {
+        if (a.occurred_on !== b.occurred_on) return b.occurred_on.localeCompare(a.occurred_on);
+        if (a.created_at !== b.created_at) return b.created_at.localeCompare(a.created_at);
+        return b.id.localeCompare(a.id);
+      });
+    } else {
+      const { data, error } = await this.supabase.client
+        .from('transactions')
+        .select('*', { count: 'exact' })
+        .eq('owner_id', ownerId)
+        .order('occurred_on', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(limit + 1);
+
+      if (error) {
+        console.error('Failed to load transactions', error);
+        return;
+      }
+      rows = (data ?? []) as Transaction[];
     }
 
     // A local write landed while this SELECT was in flight, so the
@@ -265,29 +325,36 @@ export class TransactionsService {
     // (same guard bank-accounts and money-held use for load()).
     if (guardVersion !== undefined && guardVersion !== this.writeVersion) return;
 
-    const rows = (data ?? []) as Transaction[];
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
 
-    // Filter out duplicates at the cursor boundary (same occurred_on as cursor)
-    const loadedIds = new Set(this._transactions().map((t) => t.id));
-    const newPage = cursor ? page.filter((t) => !loadedIds.has(t.id)) : page;
-
     if (cursor) {
-      this._transactions.update((list) => [...list, ...newPage]);
+      this._transactions.update((list) => {
+        const existingIds = new Set(list.map((t) => t.id));
+        const newItems = page.filter((t) => !existingIds.has(t.id));
+        return [...list, ...newItems];
+      });
     } else {
-      this._transactions.set(newPage);
+      this._transactions.set(page);
     }
 
     this._hasMore.set(hasMore);
-    const last = newPage[newPage.length - 1];
-    this._lastCursor.set(last ? last.occurred_on : null);
+    const last = page[page.length - 1];
+    this._lastCursor.set(
+      last ? { occurred_on: last.occurred_on, created_at: last.created_at } : null,
+    );
   }
 
   async loadMoreTransactions(): Promise<void> {
+    if (this._loadingMore()) return;
     const cursor = this._lastCursor();
     if (!cursor || !this._hasMore()) return;
-    await this.loadTransactions(50, cursor);
+    this._loadingMore.set(true);
+    try {
+      await this.loadTransactions(50, cursor);
+    } finally {
+      this._loadingMore.set(false);
+    }
   }
 
   /**

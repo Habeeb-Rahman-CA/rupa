@@ -91,6 +91,12 @@ export class MoneyHeldService {
   readonly isLoading = this._isLoading.asReadonly();
   readonly isAvailable = this._isAvailable.asReadonly();
 
+  /** Clear all sensitive in-memory data when the app locks. Reload via `load()`. */
+  clear(): void {
+    this._heldPeople.set([]);
+    this._transactions.set([]);
+  }
+
   readonly balances = computed<MoneyHeldBalance[]>(() => {
     const people = this.peopleService.people();
     const records = this._transactions();
