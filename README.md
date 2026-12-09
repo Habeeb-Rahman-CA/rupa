@@ -40,21 +40,13 @@ Most people start tracking money in a spreadsheet, but spreadsheets become tedio
 - **Connected Ledger**: Borrowing or lending records automatically adjust your active balance, keeping your records honest.
 - **Quick Settlements**: Record partial repayments or mark debts as fully settled in a single tap.
 
-### 4. Split Events (Trips and Outings)
-
-- **Group Events**: Create shared events for road trips, dinners, flat expenses, or vacations.
-- **Add Participants**: Add people easily, with support for reusing your contacts.
-- **Flexible Expense Logging**: Record payments made by you for the group with selectable participants per expense.
-- **Automatic Math**: The app calculates equal splits automatically, displaying what each participant owes.
-- **One-Click Settle**: Settle up with a friend when they pay you back; the reimbursement is automatically credited back to your balance.
-
-### 5. Bank Accounts and Categories
+### 4. Bank Accounts and Categories
 
 - **Account Management**: Keep track of your balances across multiple bank accounts and cards.
 - **Custom Categories**: Organize your spending with distinct categories, visual tags, and colors that match your habits.
 - **People Directory**: Manage friends, roommates, and contacts in a central place for debts and split activities.
 
-### 6. Works Offline and Installs as an App
+### 5. Works Offline and Installs as an App
 
 - **Progressive Web App (PWA)**: Install rūpa directly from your browser. It opens in its own window, launches instantly, and feels like a native mobile app.
 - **Offline Reliability**: Cached assets allow the application to open and respond quickly even when your network connection drops.
@@ -104,7 +96,6 @@ Tap the quick add button at the bottom of the screen, enter an amount, select a 
 ### 4. Manage Debts and Group Costs
 
 - Head to **Owed** to record loans given or taken.
-- Head to **Splits** when you want to track multi-person outings or flatmate shared costs.
 
 ---
 

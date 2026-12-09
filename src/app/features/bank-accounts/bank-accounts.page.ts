@@ -633,8 +633,9 @@ export class BankAccountsPage {
       try {
         await this.bankAccountsService.delete(card.id);
         this.snack.open('Card removed', undefined, { duration: 2500 });
-      } catch {
-        this.snack.open('Could not remove card', 'Dismiss', { duration: 3000 });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Could not remove card';
+        this.snack.open(msg, 'Dismiss', { duration: 4000 });
       }
     }
   }

@@ -358,7 +358,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
 
       <p class="status-hint">
         Start over by deleting selected data like transactions, debts, cards, wallets and more. You
-        choose what goes, confirm with your account password, and your sign-in stays the same.
+        choose what goes, confirm with your account password, and your session is refreshed.
         Deletion can’t be undone.
       </p>
 

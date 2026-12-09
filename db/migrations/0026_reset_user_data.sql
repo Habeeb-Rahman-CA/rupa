@@ -51,10 +51,10 @@ begin
   -- Whitelist: no arbitrary table names ever reach a DELETE.
   if exists (
     select 1 from unnest(p_tables) t
-    where t not in (
+      where t not in (
       'transactions', 'debts', 'cards', 'wallets', 'transfers', 'money_held',
       'subscriptions', 'interest', 'budgets', 'categories', 'people',
-      'app_settings'
+      'app_settings', 'notification_history'
     )
   ) then
     raise exception 'Unknown data group.' using errcode = 'P0001';
@@ -176,10 +176,16 @@ begin
   -- 3. Delete in dependency order.
   -- ---------------------------------------------------------------------
 
-  if 'app_settings' = any(v_sel) then
+  if 'notification_history' = any(v_sel) then
     delete from public.push_notification_log where owner_id = v_uid;
     get diagnostics v_n = row_count;
     v_counts := v_counts || jsonb_build_object('push_notification_log', v_n);
+  end if;
+
+  if 'app_settings' = any(v_sel) then
+    delete from public.app_settings where owner_id = v_uid;
+    get diagnostics v_n = row_count;
+    v_counts := v_counts || jsonb_build_object('app_settings', v_n);
   end if;
 
   if 'subscriptions' = any(v_sel) then

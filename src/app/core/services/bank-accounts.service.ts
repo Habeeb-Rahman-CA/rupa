@@ -222,7 +222,7 @@ export class BankAccountsService {
     if (newCard.is_primary) {
       try {
         const txService = this.injector.get(TransactionsService);
-        await txService.mapUnassignedTransactionsToPrimary(newCard.id);
+        await txService.mapUnassignedTransactionsToPrimary(newCard.id, newCard.created_at);
       } catch (err) {
         console.error('Failed to map bank transactions to new primary card', err);
       }
@@ -280,7 +280,7 @@ export class BankAccountsService {
     if (changes.is_primary) {
       try {
         const txService = this.injector.get(TransactionsService);
-        await txService.mapUnassignedTransactionsToPrimary(id);
+        await txService.mapUnassignedTransactionsToPrimary(id, current.created_at);
       } catch (err) {
         console.error('Failed to map bank transactions to primary card', err);
       }
@@ -323,6 +323,21 @@ export class BankAccountsService {
 
     const current = this._bankAccounts().find((c) => c.id === id);
     if (!current) return;
+
+    // Block deletion if any transactions still reference this account —
+    // otherwise they become orphaned or point at a non-existent account.
+    const { data: linked, error: linkError } = await this.supabase.client
+      .from('transactions')
+      .select('id')
+      .eq('owner_id', ownerId)
+      .eq('bank_account_id', id)
+      .limit(1);
+    if (linkError) throw linkError;
+    if (linked?.length > 0) {
+      throw new Error(
+        'Cannot delete this account — it still has linked transactions. Re-assign or delete them first.',
+      );
+    }
 
     let updatedList = this._bankAccounts().filter((c) => c.id !== id);
 
@@ -383,7 +398,10 @@ export class BankAccountsService {
 
     try {
       const txService = this.injector.get(TransactionsService);
-      await txService.mapUnassignedTransactionsToPrimary(id);
+      const account = this._bankAccounts().find((a) => a.id === id);
+      if (account) {
+        await txService.mapUnassignedTransactionsToPrimary(id, account.created_at);
+      }
     } catch (err) {
       console.error('Failed to map bank transactions to primary account', err);
     }

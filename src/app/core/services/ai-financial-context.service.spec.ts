@@ -48,6 +48,7 @@ function tx(
     source: 'manual',
     payment_mode: 'cash',
     bank_account_id: null,
+    created_at: todayIso(),
     ...partial,
   };
 }
@@ -126,6 +127,7 @@ function wallet(id: string, balance: number, ownerId: string = OWNER): Wallet {
     initial_balance: balance,
     balance,
     minimum_balance: 0,
+    version: 1,
     created_at: '2026-01-01T00:00:00.000Z',
   };
 }

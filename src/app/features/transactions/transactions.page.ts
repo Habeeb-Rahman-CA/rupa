@@ -197,10 +197,13 @@ export interface DayGroup {
 
           <ul class="tx-list">
             @for (t of g.items; track t.id) {
-              <app-swipeable-row (delete)="confirmRemove(t)">
+              <app-swipeable-row (delete)="confirmRemove(t)" [disabled]="isLinked(t)">
                 <div class="tx-row">
-                  <div class="tx-icon" [style.background]="t.color">
+                  <div class="tx-icon" [style.background]="t.color" style="position: relative;">
                     <lucide-icon [name]="t.icon" />
+                    @if (isLinked(t)) {
+                      <lucide-icon name="lock" class="lock-icon" />
+                    }
                   </div>
                   <div class="tx-mid">
                     <div class="tx-title">{{ t.label }}</div>
@@ -398,6 +401,15 @@ export interface DayGroup {
         display: flex;
         align-items: center;
         justify-content: center;
+      }
+      .lock-icon {
+        position: absolute;
+        bottom: 4px;
+        right: 4px;
+        width: 14px;
+        height: 14px;
+        color: var(--app-ink-inverse);
+        filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
       }
     `,
   ],
@@ -614,8 +626,13 @@ export class TransactionsPage {
     this.filtersOpen.update((open) => !open);
   }
 
+  /** Linked entries (transfer, wallet_recharge, wallet_spend) cannot be swiped to delete. */
+  isLinked(t: EnrichedTransaction): boolean {
+    return t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'wallet_spend';
+  }
+
   async confirmRemove(t: EnrichedTransaction): Promise<void> {
-    if (t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'wallet_spend') {
+    if (this.isLinked(t)) {
       this.snack.open('This linked entry must be managed from its dedicated screen.', undefined, {
         duration: 3000,
       });

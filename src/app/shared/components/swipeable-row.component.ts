@@ -3,6 +3,8 @@ import {
   Component,
   DestroyRef,
   EventEmitter,
+  HostBinding,
+  Input,
   Output,
   computed,
   inject,
@@ -110,11 +112,23 @@ import { LucideAngularModule } from 'lucide-angular';
       .swipe-front.animating {
         transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
       }
+      :host(.disabled) .swipe-back {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      :host(.disabled) .swipe-front {
+        opacity: 0.6;
+      }
     `,
   ],
 })
 export class SwipeableRowComponent {
   @Output() delete = new EventEmitter<void>();
+  @Input() disabled = false;
+  @HostBinding('class.disabled') get disabledClass() {
+    return this.disabled;
+  }
 
   private readonly destroyRef = inject(DestroyRef);
 
@@ -171,6 +185,7 @@ export class SwipeableRowComponent {
   }
 
   onPointerDown(e: PointerEvent): void {
+    if (this.disabled) return;
     const target = e.target as HTMLElement;
     if (target.closest('button, input, select, a, mat-menu')) return;
 
@@ -224,6 +239,7 @@ export class SwipeableRowComponent {
   }
 
   onDeleteClick(e: MouseEvent): void {
+    if (this.disabled) return;
     e.stopPropagation();
     this.emitDeleteOnce();
   }

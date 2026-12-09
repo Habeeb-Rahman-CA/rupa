@@ -1025,6 +1025,23 @@ export class QuickAddSheetComponent {
       }
     });
 
+    // Warn before discarding an unsaved voice transcript.
+    effect(() => {
+      const hasUnsavedTranscript =
+        this.voicePhase() === 'transcription' && this.voiceRawText().trim().length > 0;
+      const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+        if (!hasUnsavedTranscript) return;
+        event.preventDefault();
+        event.returnValue = '';
+      };
+      if (hasUnsavedTranscript) {
+        window.addEventListener('beforeunload', onBeforeUnload);
+      } else {
+        window.removeEventListener('beforeunload', onBeforeUnload);
+      }
+      return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    });
+
     // Animate a pseudo-progress bar while scanning so the user knows work is
     // happening. It climbs to ~90% and holds until the real scan completes,
     // then jumps to 100% before being hidden.
@@ -1495,6 +1512,14 @@ export class QuickAddSheetComponent {
   }
 
   close(): void {
+    const hasUnsavedTranscript =
+      this.voicePhase() === 'transcription' && this.voiceRawText().trim().length > 0;
+    if (hasUnsavedTranscript) {
+      const confirmed = window.confirm(
+        'You have an unsaved voice transcript. Discard it and close this sheet?',
+      );
+      if (!confirmed) return;
+    }
     this.ref.dismiss();
   }
 }

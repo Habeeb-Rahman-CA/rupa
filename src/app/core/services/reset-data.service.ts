@@ -18,7 +18,8 @@ export type ResetGroupId =
   | 'budgets'
   | 'categories'
   | 'people'
-  | 'app_settings';
+  | 'app_settings'
+  | 'notification_history';
 
 export interface ResetGroupDef {
   id: ResetGroupId;
@@ -44,6 +45,7 @@ const FORCE_MAP: Readonly<Record<ResetGroupId, readonly ResetGroupId[]>> = {
   budgets: [],
   categories: [],
   app_settings: [],
+  notification_history: [],
 };
 
 /**
@@ -88,7 +90,12 @@ export class ResetDataService {
     {
       id: 'app_settings',
       label: 'App settings',
-      hint: 'AI provider config and notification history.',
+      hint: 'AI provider config. Push notification history is kept separate.',
+    },
+    {
+      id: 'notification_history',
+      label: 'Notification history',
+      hint: 'Push notification delivery log — deleted when selected.',
     },
   ];
 

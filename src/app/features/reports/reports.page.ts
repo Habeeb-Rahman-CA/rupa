@@ -136,6 +136,11 @@ interface BankReportRow extends BankAccount {
             {{ savingsRate() }}% of income saved
           </span>
         </div>
+      } @else if (savingsRateStatus() === 'no-income') {
+        <div class="savings-row">
+          <span class="micro-label">Monthly Savings Rate</span>
+          <span class="savings-value">No income recorded this month</span>
+        </div>
       }
     </section>
 
@@ -1198,6 +1203,10 @@ export class ReportsPage {
         const [y, m] = latestIso.split('-').map(Number);
         const latestMonth = new Date(y, m - 1, 1);
         const nowMonth = startOfMonth(new Date());
+
+        // Never shift to a future month (clock skew or backdated entry).
+        if (latestMonth > nowMonth) return;
+
         if (
           latestMonth < nowMonth &&
           this.monthly().spent === 0 &&
@@ -1291,6 +1300,15 @@ export class ReportsPage {
     if (received <= 0) return null;
     const rate = (saved / received) * 100;
     return Math.round(rate);
+  });
+
+  /** Why the savings rate isn't shown: 'no-income' when saved > 0 but nothing
+   *  was received this period (e.g. opening-balance savings), otherwise null. */
+  readonly savingsRateStatus = computed<'no-income' | null>(() => {
+    const { saved, received } = this.monthly();
+    if (received > 0) return null;
+    if (saved > 0) return 'no-income';
+    return null;
   });
 
   readonly trend = computed<ChartPoint[]>(() => {

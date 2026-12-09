@@ -17,7 +17,10 @@ import {
   usagePercent,
 } from '../../shared/utils/budget-utils';
 
-/** Payload accepted by `create`/`update` (everything except identity/meta). */
+/** Allowed budget threshold milestones (percentages of the limit). */
+const VALID_THRESHOLDS: readonly number[] = [50, 75, 90, 100];
+
+/** Budget CRUD payload (everything except identity/meta). */
 export interface BudgetInput {
   name: string;
   category_id: string | null;
@@ -109,6 +112,8 @@ export class BudgetsService {
   }
 
   async create(input: BudgetInput): Promise<Budget> {
+    this.validateThresholds(input.thresholds);
+    this.validateCategory(input.category_id);
     const owner_id = this.requireUserId();
     const { data, error } = await this.supabase.client
       .from('budgets')
@@ -123,6 +128,7 @@ export class BudgetsService {
   }
 
   async update(id: string, patch: Partial<BudgetInput>): Promise<void> {
+    if (patch.thresholds !== undefined) this.validateThresholds(patch.thresholds);
     const { error } = await this.supabase.client
       .from('budgets')
       .update({ ...patch, updated_at: new Date().toISOString() })
@@ -271,5 +277,34 @@ export class BudgetsService {
     const id = this.auth.user()?.id;
     if (!id) throw new Error('Not signed in.');
     return id;
+  }
+
+  /** Thresholds must be a subset of [50, 75, 90, 100] — no duplicates, all
+   *  between 0 and 100. Mirrors the DB check constraint on budgets. */
+  private validateThresholds(thresholds: number[]): void {
+    const validSet = new Set(VALID_THRESHOLDS);
+    for (const pct of thresholds) {
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100 || !validSet.has(pct)) {
+        throw new Error(
+          `Invalid threshold ${pct} — must be one of ${VALID_THRESHOLDS.join(', ')}.`,
+        );
+      }
+    }
+    const seen = new Set<number>();
+    for (const pct of thresholds) {
+      if (seen.has(pct)) {
+        throw new Error(`Duplicate threshold ${pct} — each milestone can only appear once.`);
+      }
+      seen.add(pct);
+    }
+  }
+
+  /** category_id, when set, must reference an existing category. */
+  private validateCategory(categoryId: string | null): void {
+    if (categoryId === null) return;
+    const exists = this.categoriesService.categories().some((c) => c.id === categoryId);
+    if (!exists) {
+      throw new Error(`Category ${categoryId} does not exist.`);
+    }
   }
 }

@@ -148,6 +148,7 @@ export type StatsTransaction = Pick<
   | 'source'
   | 'payment_mode'
   | 'bank_account_id'
+  | 'created_at'
 >;
 
 export interface AccountTransfer {
@@ -171,6 +172,7 @@ export interface Wallet {
   initial_balance: number;
   balance: number;
   minimum_balance: number;
+  version: number;
   created_at: string;
 }
 

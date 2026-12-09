@@ -123,7 +123,7 @@ export class PushService {
     // on" even though the device was already subscribed.
     effect(() => {
       if (this.auth.user()) void this.init();
-      else this.reset();
+      else void this.onSignOut();
     });
   }
 
@@ -172,6 +172,34 @@ export class PushService {
     this.weeklyExpenseEnabled.set(true);
     this.monthlyExpenseEnabled.set(true);
     this.message.set(null);
+  }
+
+  /**
+   * Sign-out cleanup: delete this device's push_subscriptions row for the
+   * current user and unsubscribe the browser, so the device stops receiving
+   * the old user's notifications after sign-out.
+   */
+  private async onSignOut(): Promise<void> {
+    this.reset();
+    try {
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+      const userId = this.auth.user()?.id;
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription?.endpoint && userId) {
+        await this.supabase.client
+          .from('push_subscriptions')
+          .delete()
+          .eq('owner_id', userId)
+          .eq('endpoint', subscription.endpoint);
+      }
+      if (subscription) {
+        await subscription.unsubscribe();
+      }
+      this.hasSubscription.set(false);
+    } catch (error: unknown) {
+      console.error('Failed to clean up push subscription on sign-out', error);
+    }
   }
 
   /**

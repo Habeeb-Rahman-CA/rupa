@@ -1044,6 +1044,12 @@ Deno.serve(async (req) => {
     return json(405, { error: 'method not allowed' });
   }
 
+  // Defense-in-depth: require a JSON content type for any request with a body.
+  const contentType = req.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    return json(400, { error: 'content type must be application/json' });
+  }
+
   try {
     const admin = adminClient();
     const cronSecret = req.headers.get('x-cron-secret');
@@ -1060,7 +1066,11 @@ Deno.serve(async (req) => {
       }
       const body = await req.json().catch(() => ({}));
       if (body?.action === 'release') {
-        return await runRelease(admin, String(body?.version ?? ''));
+        const version = String(body?.version ?? '');
+        if (!VERSION_RE.test(version)) {
+          return json(400, { error: 'invalid version' });
+        }
+        return await runRelease(admin, version);
       }
       return await runScheduled(admin);
     }
@@ -1080,7 +1090,18 @@ Deno.serve(async (req) => {
     if (body?.action !== 'test') {
       return json(400, { error: 'unknown action' });
     }
-    return await runTest(admin, userData.user.id);
+
+    // Rate limit: one test notification per user per day, enforced via the
+    // same de-duplication log as scheduled sends. Prevents abuse through
+    // repeated test calls while still allowing a daily smoke test.
+    const userId = userData.user.id;
+    const testRef = `test:${userId}:${dayIso(0)}`;
+    const testClaimed = await claim(admin, userId, 'release', testRef);
+    if (!testClaimed) {
+      return json(429, { error: 'test notification already sent today' });
+    }
+
+    return await runTest(admin, userId);
   } catch (err) {
     console.error('push: unhandled error', err);
     return json(500, { error: 'internal error' });

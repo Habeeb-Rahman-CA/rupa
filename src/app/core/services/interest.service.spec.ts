@@ -131,15 +131,10 @@ describe('InterestService', () => {
   it('marks an entry disposed once the disposal fully covers it', async () => {
     seed([entry({ amount: 100 })], [disposal({ amount: 60 })]);
 
-    const query: any = {};
-    query.insert = jasmine.createSpy('insert').and.returnValue(query);
-    query.select = jasmine.createSpy('select').and.resolveTo({
+    mockSupabase.client.rpc = jasmine.createSpy('rpc').and.resolveTo({
       data: [disposal({ id: 'disp-2', amount: 40 })],
       error: null,
     });
-    query.update = jasmine.createSpy('update').and.returnValue(query);
-    query.eq = jasmine.createSpy('eq').and.returnValue(query);
-    mockSupabase.client.from.and.returnValue(query);
 
     await service.recordDisposal({
       amount: 40,
@@ -147,7 +142,14 @@ describe('InterestService', () => {
       notes: 'Orphanage education fund',
     });
 
-    expect(query.insert).toHaveBeenCalled();
+    expect(mockSupabase.client.rpc).toHaveBeenCalledWith(
+      'record_interest_disposal_batch',
+      jasmine.objectContaining({
+        p_allocations: jasmine.arrayContaining([
+          jasmine.objectContaining({ entry_id: 'entry-1', amount: 40 }),
+        ]),
+      }),
+    );
     expect(service.entries()[0].stage).toBe('disposed');
     expect(service.remainingForEntry(service.entries()[0])).toBe(0);
     expect(service.totalDisposed()).toBe(100);
@@ -163,23 +165,18 @@ describe('InterestService', () => {
       [disposal({ id: 'd0', entry_id: 'old', amount: 30 })],
     );
 
-    const query: any = {};
-    query.insert = jasmine.createSpy('insert').and.returnValue(query);
-    query.select = jasmine.createSpy('select').and.resolveTo({
+    mockSupabase.client.rpc = jasmine.createSpy('rpc').and.resolveTo({
       data: [
         disposal({ id: 'd1', entry_id: 'old', amount: 20 }),
         disposal({ id: 'd2', entry_id: 'new', amount: 60 }),
       ],
       error: null,
     });
-    query.update = jasmine.createSpy('update').and.returnValue(query);
-    query.eq = jasmine.createSpy('eq').and.returnValue(query);
-    mockSupabase.client.from.and.returnValue(query);
 
     await service.recordDisposal({ amount: 80, occurred_on: '2026-11-15' });
 
-    const rows = query.insert.calls.mostRecent().args[0];
-    expect(rows).toEqual([
+    const params = mockSupabase.client.rpc.calls.mostRecent().args[1];
+    expect(params.p_allocations).toEqual([
       jasmine.objectContaining({ entry_id: 'old', amount: 20 }),
       jasmine.objectContaining({ entry_id: 'new', amount: 60 }),
     ]);

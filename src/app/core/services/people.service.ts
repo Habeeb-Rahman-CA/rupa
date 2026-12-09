@@ -89,6 +89,29 @@ export class PeopleService {
     const person = this._people().find((p) => p.id === id);
     if (!person) return;
 
+    const ownerId = this.requireUserId();
+
+    // Block deletion if any debts or money-held records reference this person.
+    const [debtsResult, moneyHeldResult] = await Promise.all([
+      this.supabase.client
+        .from('debts')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .eq('person_id', id)
+        .limit(1),
+      this.supabase.client
+        .from('money_held_people')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .eq('person_id', id)
+        .limit(1),
+    ]);
+    if (debtsResult.error) throw debtsResult.error;
+    if (moneyHeldResult.error) throw moneyHeldResult.error;
+    if ((debtsResult.data ?? []).length > 0 || (moneyHeldResult.data ?? []).length > 0) {
+      throw new Error('Cannot delete this person — they have linked debts or money-held records.');
+    }
+
     // 1. Optimistic removal for instant UI feedback
     this._people.update((list) => list.filter((p) => p.id !== id));
 

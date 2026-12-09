@@ -230,7 +230,7 @@ describe('TransactionsService', () => {
       direction: 'out',
       category_id: null,
       notes: 'loan payment',
-      source: 'debt',
+      source: 'cash',
       source_ref_id: 'd1',
       payment_mode: 'cash',
       bank_account_id: null,

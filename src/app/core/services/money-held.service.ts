@@ -378,8 +378,14 @@ export class MoneyHeldService {
     });
 
     if (error) {
-      this._transactions.update((list) => [record, ...list]);
-      this.writeVersion += 1;
+      // Reconcile from server truth rather than blindly restoring the old
+      // record — the balance may have changed even though the row delete
+      // failed (or vice versa), so the optimistic removal must not be
+      // reverted without checking what the database actually holds.
+      await this.load().catch(() => {
+        this._transactions.update((list) => [record, ...list]);
+        this.writeVersion += 1;
+      });
       if (isMissingRpc(error)) {
         console.error('money-held delete RPC is missing — apply db/migrations/0033 first', error);
       } else {

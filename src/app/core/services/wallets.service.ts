@@ -98,7 +98,7 @@ export class WalletsService {
           this.supabase.client
             .from('wallets')
             .select(
-              'id, owner_id, name, theme, initial_balance, balance, minimum_balance, created_at',
+              'id, owner_id, name, theme, initial_balance, balance, minimum_balance, version, created_at',
             )
             .order('created_at', { ascending: false }),
           this.supabase.client
@@ -208,27 +208,30 @@ export class WalletsService {
     this.validateInput(input);
     const idempotencyKey = input.idempotency_key ?? generateUuid();
 
-    const { data, error } = await this.supabase.client.rpc('create_wallet_transaction', {
-      p_request_id: idempotencyKey,
-      p_wallet_id: input.wallet_id,
-      p_kind: input.kind,
-      p_amount: roundCurrency(input.amount),
-      p_occurred_on: input.occurred_on ?? todayIso(),
-      p_category_id: input.kind === 'spend' ? await this.walletSpendingCategoryId() : null,
-      p_funding_mode: input.kind === 'recharge' ? (input.funding_mode ?? null) : null,
-      p_bank_account_id:
-        input.kind === 'recharge' && input.funding_mode === 'bank'
-          ? (input.bank_account_id ?? null)
-          : null,
-      p_notes: input.notes?.trim() || null,
-    });
-    if (error) throw error;
+    return this.withVersionRetry(input.wallet_id, async (expectedVersion) => {
+      const { data, error } = await this.supabase.client.rpc('create_wallet_transaction', {
+        p_request_id: idempotencyKey,
+        p_wallet_id: input.wallet_id,
+        p_kind: input.kind,
+        p_amount: roundCurrency(input.amount),
+        p_occurred_on: input.occurred_on ?? todayIso(),
+        p_category_id: input.kind === 'spend' ? await this.walletSpendingCategoryId() : null,
+        p_funding_mode: input.kind === 'recharge' ? (input.funding_mode ?? null) : null,
+        p_bank_account_id:
+          input.kind === 'recharge' && input.funding_mode === 'bank'
+            ? (input.bank_account_id ?? null)
+            : null,
+        p_notes: input.notes?.trim() || null,
+        p_expected_version: expectedVersion,
+      });
+      if (error) throw error;
 
-    const created = this.firstTransaction(data);
-    if (!created) throw new Error('The wallet transaction was not returned after saving.');
-    this._transactions.update((list) => [created, ...list]);
-    await this.refreshDependents();
-    return created;
+      const created = this.firstTransaction(data);
+      if (!created) throw new Error('The wallet transaction was not returned after saving.');
+      this._transactions.update((list) => [created, ...list]);
+      await this.refreshDependents();
+      return created;
+    });
   }
 
   async updateTransaction(id: string, input: WalletTransactionInput): Promise<WalletTransaction> {
@@ -237,41 +240,115 @@ export class WalletsService {
     if (!current) throw new Error('Wallet transaction not found.');
     this.validateInput(input, current);
 
-    const { data, error } = await this.supabase.client.rpc('update_wallet_transaction', {
-      p_wallet_transaction_id: id,
-      p_kind: input.kind,
-      p_amount: roundCurrency(input.amount),
-      p_occurred_on: input.occurred_on ?? todayIso(),
-      p_category_id: input.kind === 'spend' ? await this.walletSpendingCategoryId() : null,
-      p_funding_mode: input.kind === 'recharge' ? (input.funding_mode ?? null) : null,
-      p_bank_account_id:
-        input.kind === 'recharge' && input.funding_mode === 'bank'
-          ? (input.bank_account_id ?? null)
-          : null,
-      p_notes: input.notes?.trim() || null,
-    });
-    if (error) throw error;
+    return this.withVersionRetry(input.wallet_id, async (expectedVersion) => {
+      const { data, error } = await this.supabase.client.rpc('update_wallet_transaction', {
+        p_wallet_transaction_id: id,
+        p_kind: input.kind,
+        p_amount: roundCurrency(input.amount),
+        p_occurred_on: input.occurred_on ?? todayIso(),
+        p_category_id: input.kind === 'spend' ? await this.walletSpendingCategoryId() : null,
+        p_funding_mode: input.kind === 'recharge' ? (input.funding_mode ?? null) : null,
+        p_bank_account_id:
+          input.kind === 'recharge' && input.funding_mode === 'bank'
+            ? (input.bank_account_id ?? null)
+            : null,
+        p_notes: input.notes?.trim() || null,
+        p_expected_version: expectedVersion,
+      });
+      if (error) throw error;
 
-    const updated = this.firstTransaction(data);
-    if (!updated) throw new Error('The wallet transaction was not returned after updating.');
-    this._transactions.update((list) => list.map((item) => (item.id === id ? updated : item)));
-    await this.refreshDependents();
-    return updated;
+      const updated = this.firstTransaction(data);
+      if (!updated) throw new Error('The wallet transaction was not returned after updating.');
+      this._transactions.update((list) => list.map((item) => (item.id === id ? updated : item)));
+      await this.refreshDependents();
+      return updated;
+    });
   }
 
   async deleteTransaction(transaction: WalletTransaction): Promise<void> {
     this.ensureAvailable();
-    const { error } = await this.supabase.client.rpc('delete_wallet_transaction', {
-      p_wallet_transaction_id: transaction.id,
+
+    await this.withVersionRetry(transaction.wallet_id, async (expectedVersion) => {
+      const { error } = await this.supabase.client.rpc('delete_wallet_transaction', {
+        p_wallet_transaction_id: transaction.id,
+        p_expected_version: expectedVersion,
+      });
+      if (error) throw error;
     });
-    if (error) throw error;
 
     this._transactions.update((list) => list.filter((item) => item.id !== transaction.id));
     await this.refreshDependents();
   }
 
+  /** Delete a wallet. Blocks if the wallet has a non-zero balance or any
+   *  associated wallet transactions, to avoid orphaned ledger rows. */
+  async deleteWallet(walletId: string): Promise<void> {
+    this.ensureAvailable();
+    const wallet = this._wallets().find((w) => w.id === walletId);
+    if (!wallet) throw new Error('Wallet not found.');
+
+    if (Number(wallet.balance ?? 0) !== 0) {
+      throw new Error('Cannot delete a wallet with a non-zero balance.');
+    }
+
+    const txs = this.transactionsFor(walletId);
+    if (txs.length > 0) {
+      throw new Error('Cannot delete a wallet with existing transactions.');
+    }
+
+    const ownerId = this.requireOwnerId();
+    const { error } = await this.supabase.client
+      .from('wallets')
+      .delete()
+      .eq('id', walletId)
+      .eq('owner_id', ownerId);
+    if (error) throw error;
+
+    this._wallets.update((list) => list.filter((w) => w.id !== walletId));
+  }
+
   transactionsFor(walletId: string): WalletTransaction[] {
     return this._transactions().filter((transaction) => transaction.wallet_id === walletId);
+  }
+
+  /** Returns the last-known version of a wallet from local state. */
+  private walletVersion(walletId: string): number | null {
+    const wallet = this._wallets().find((w) => w.id === walletId);
+    return wallet ? wallet.version : null;
+  }
+
+  /**
+   * Runs an RPC mutation with optimistic-locking retry. On a version conflict
+   * (error code P0002) the wallet is reloaded from the server and the mutation
+   * is retried with the fresh version, up to MAX_VERSION_RETRIES times.
+   */
+  private async withVersionRetry<T>(
+    walletId: string,
+    mutation: (expectedVersion: number | null) => Promise<T>,
+  ): Promise<T> {
+    const maxRetries = 3;
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const expectedVersion = this.walletVersion(walletId);
+        return await mutation(expectedVersion);
+      } catch (err) {
+        lastError = err;
+        const message = err instanceof Error ? err.message : String(err);
+        const isVersionConflict =
+          message.includes('P0002') || message.includes('Wallet was modified by another operation');
+
+        if (!isVersionConflict || attempt === maxRetries - 1) {
+          throw err;
+        }
+
+        // Reload wallets to pick up the latest version, then retry.
+        await this.load().catch(() => undefined);
+      }
+    }
+
+    throw lastError;
   }
 
   /**
@@ -395,6 +472,7 @@ export class WalletsService {
       initial_balance: Number(row['initial_balance'] ?? 0),
       balance: Number(row['balance'] ?? 0),
       minimum_balance: Number(row['minimum_balance'] ?? 0),
+      version: Number(row['version'] ?? 1),
       created_at: String(row['created_at']),
     };
   }

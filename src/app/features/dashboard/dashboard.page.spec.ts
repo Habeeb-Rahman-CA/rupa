@@ -135,7 +135,7 @@ describe('DashboardPage periodStats', () => {
         'month',
       );
 
-      expect(page.periodStats().rangeUsed).toBe('last30');
+      expect(page.rangeUsed()).toBe('last30');
       expect(page.periodStats().spent).toBe(50);
     });
   });
@@ -196,7 +196,7 @@ describe('DashboardPage periodStats', () => {
 
       // An opening-only month counts as empty, so the fallback window runs —
       // and it must not surface the opening balance as income either.
-      expect(page.periodStats().rangeUsed).toBe('last30');
+      expect(page.rangeUsed()).toBe('last30');
       expect(page.periodStats().received).toBe(0);
     });
   });

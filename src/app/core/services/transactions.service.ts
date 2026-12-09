@@ -159,24 +159,28 @@ export class TransactionsService {
         const bankAccountsService = this.injector.get(BankAccountsService);
         const primary = bankAccountsService.primaryAccount();
         if (primary && this._transactions().length > 0) {
-          void this.mapUnassignedTransactionsToPrimary(primary.id);
+          void this.mapUnassignedTransactionsToPrimary(primary.id, primary.created_at);
         }
       } catch {}
     });
   }
 
-  async mapUnassignedTransactionsToPrimary(bankAccountId: string): Promise<void> {
+  async mapUnassignedTransactionsToPrimary(
+    bankAccountId: string,
+    primaryCreatedAt: string,
+  ): Promise<void> {
     // Both datasets are checked: the stats load and the display load resolve
     // independently, so either may be populated first.
     const unassignedIds = new Set<string>();
     const isUnassigned = (t: Transaction | StatsTransaction): boolean =>
-      t.payment_mode === 'bank' && !t.bank_account_id;
+      t.payment_mode === 'bank' && !t.bank_account_id && t.created_at >= primaryCreatedAt;
     for (const t of this._transactions()) if (isUnassigned(t)) unassignedIds.add(t.id);
     for (const t of this._stats()) if (isUnassigned(t)) unassignedIds.add(t.id);
     if (unassignedIds.size === 0) return;
 
-    // Only bank-mode transactions are eligible for migration. Older cash
-    // transactions have no bank_account_id by design and must not be silently
+    // Only bank-mode transactions created after the primary account existed are
+    // eligible for migration. Older cash transactions (created before any primary
+    // account existed) have no bank_account_id by design and must not be silently
     // reassigned to a newly-created primary account.
     const claimPrimary = <T extends Transaction | StatsTransaction>(t: T): T =>
       isUnassigned(t) ? { ...t, bank_account_id: bankAccountId } : t;
@@ -237,7 +241,7 @@ export class TransactionsService {
           const bankAccountsService = this.injector.get(BankAccountsService);
           const primary = bankAccountsService.primaryAccount();
           if (primary) {
-            void this.mapUnassignedTransactionsToPrimary(primary.id);
+            void this.mapUnassignedTransactionsToPrimary(primary.id, primary.created_at);
           }
         } catch {}
       } finally {
@@ -377,7 +381,7 @@ export class TransactionsService {
       const { data, error } = await this.supabase.client
         .from('transactions')
         .select(
-          'id, occurred_on, amount, direction, category_id, notes, source, payment_mode, bank_account_id',
+          'id, occurred_on, amount, direction, category_id, notes, source, payment_mode, bank_account_id, created_at',
         )
         .eq('owner_id', ownerId)
         .order('occurred_on', { ascending: false })
@@ -491,7 +495,9 @@ export class TransactionsService {
     if (
       removed.source === 'transfer' ||
       removed.source === 'wallet_recharge' ||
-      removed.source === 'wallet_spend'
+      removed.source === 'wallet_spend' ||
+      removed.source === 'subscription' ||
+      removed.source === 'debt'
     ) {
       throw new Error('Linked entries must be managed from their dedicated screen.');
     }

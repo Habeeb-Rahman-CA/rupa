@@ -26,6 +26,8 @@ export interface RecordInterestDisposalInput {
   amount: number;
   occurred_on?: string;
   notes?: string | null;
+  recipient?: string | null;
+  purpose?: string | null;
 }
 
 /**
@@ -226,21 +228,21 @@ export class InterestService {
 
     const occurredOn = input.occurred_on ?? todayIso();
     const notes = input.notes?.trim() || null;
-    const ownerId = this.requireUserId();
+
+    this.requireUserId();
 
     const allocations = this.allocateOldestFirst(amount);
-    const rows = allocations.map((allocation) => ({
-      owner_id: ownerId,
-      entry_id: allocation.entryId,
-      occurred_on: occurredOn,
-      amount: allocation.amount,
-      notes,
-    }));
 
-    const { data, error } = await this.supabase.client
-      .from('interest_disposals')
-      .insert(rows)
-      .select();
+    const { data, error } = await this.supabase.client.rpc('record_interest_disposal_batch', {
+      p_allocations: allocations.map((a) => ({
+        entry_id: a.entryId,
+        amount: a.amount,
+      })),
+      p_occurred_on: occurredOn,
+      p_notes: notes,
+      p_recipient: input.recipient ?? null,
+      p_purpose: input.purpose ?? null,
+    });
     if (error) {
       console.error('Failed to record interest disposal', error);
       throw error;
@@ -248,8 +250,22 @@ export class InterestService {
 
     const created = (data ?? []) as InterestDisposal[];
     this._disposals.update((list) => [...created, ...list]);
-    for (const allocation of allocations) {
-      await this.syncEntryStage(allocation.entryId);
+
+    // Recompute stages for all affected entries from server truth.
+    const affectedEntryIds = [...new Set(allocations.map((a) => a.entryId))];
+    for (const entryId of affectedEntryIds) {
+      const entry = this._entries().find((item) => item.id === entryId);
+      if (!entry) continue;
+      const disposed = this.disposedForEntry(entryId);
+      const stage: InterestStage =
+        disposed >= Number(entry.amount) - 0.000001 ? 'disposed' : 'received';
+      if (stage !== entry.stage) {
+        this._entries.update((list) =>
+          list.map((item) =>
+            item.id === entryId ? { ...item, stage, updated_at: new Date().toISOString() } : item,
+          ),
+        );
+      }
     }
     return created;
   }
@@ -307,36 +323,6 @@ export class InterestService {
       throw new Error(
         'A matching interest entry already exists for this date, account, and amount.',
       );
-    }
-  }
-
-  /**
-   * Recompute an entry's stage from its disposal records:
-   * fully covered → disposed, otherwise → received.
-   */
-  private async syncEntryStage(entryId: string): Promise<void> {
-    const entry = this._entries().find((item) => item.id === entryId);
-    if (!entry) return;
-
-    const disposed = this.disposedForEntry(entryId);
-    const stage: InterestStage =
-      disposed >= Number(entry.amount) - 0.000001 ? 'disposed' : 'received';
-    if (stage === entry.stage) return;
-
-    const previous = entry;
-    const patch = { stage, updated_at: new Date().toISOString() };
-    this._entries.update((list) =>
-      list.map((item) => (item.id === entryId ? { ...item, ...patch } : item)),
-    );
-
-    const { error } = await this.supabase.client
-      .from('interest_entries')
-      .update({ stage, updated_at: patch.updated_at })
-      .eq('id', entryId)
-      .eq('owner_id', this.requireUserId());
-    if (error) {
-      this._entries.update((list) => list.map((item) => (item.id === entryId ? previous : item)));
-      console.error('Failed to sync interest entry stage', error);
     }
   }
 

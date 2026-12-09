@@ -43,10 +43,10 @@ describe('ResetDataService', () => {
 
   // ------------------------------------------------------- group catalogue
 
-  it('exposes 12 unique groups', () => {
-    expect(service.groups.length).toBe(12);
+  it('exposes 13 unique groups', () => {
+    expect(service.groups.length).toBe(13);
     const ids = service.groups.map((g) => g.id);
-    expect(new Set(ids).size).toBe(12);
+    expect(new Set(ids).size).toBe(13);
   });
 
   // ---------------------------------------------------- dependency closure

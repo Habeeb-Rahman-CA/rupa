@@ -106,6 +106,9 @@ type Range = 'week' | 'month' | 'year';
           <mat-button-toggle value="month">Month</mat-button-toggle>
           <mat-button-toggle value="year">Year</mat-button-toggle>
         </mat-button-toggle-group>
+        @if (rangeUsed() === 'last30') {
+          <p class="range-fallback">Showing last 30 days — no transactions this month</p>
+        }
       </div>
 
       @if (chart().length >= 2) {
@@ -710,15 +713,52 @@ export class DashboardPage {
 
   readonly range = signal<Range>('month');
 
+  readonly rangeUsed = computed<Range | 'last30'>(() => {
+    const txs = this.txService.statsTransactions();
+    const range = this.range();
+    const now = new Date();
+
+    let spent = 0;
+    let received = 0;
+    let saved = 0;
+
+    for (const t of txs) {
+      if (t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'opening')
+        continue;
+      if (!t.occurred_on) continue;
+      const [ty, tm, td] = t.occurred_on.split('-').map(Number);
+      const txDate = new Date(ty, tm - 1, td);
+
+      if (range === 'week') {
+        if (txDate < new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7)) continue;
+      } else if (range === 'month') {
+        if (txDate < new Date(now.getFullYear(), now.getMonth(), 1)) continue;
+      } else {
+        if (txDate < new Date(now.getFullYear(), 0, 1)) continue;
+      }
+
+      const amt = Number(t.amount);
+      if (t.direction === 'out') spent += amt;
+      else if (t.direction === 'in') received += amt;
+    }
+
+    if (range === 'month' && spent === 0 && received === 0 && saved === 0 && txs.length > 0) {
+      return 'last30';
+    }
+    return range;
+  });
+
   readonly periodStats = computed(() => {
     const txs = this.txService.statsTransactions();
     const catMap = this.categoryMap();
-    const range = this.range();
+    const range = this.rangeUsed();
     const now = new Date();
 
     let startDate: Date;
     if (range === 'week') {
       startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+    } else if (range === 'last30') {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
     } else if (range === 'month') {
       startDate = new Date(now.getFullYear(), now.getMonth(), 1);
     } else {
@@ -755,37 +795,7 @@ export class DashboardPage {
       }
     }
 
-    // Fallback: if 'month' is selected and current month has 0 transactions, show last 30 days
-    let rangeUsed: Range | 'last30' = range;
-    if (range === 'month' && spent === 0 && received === 0 && saved === 0 && txs.length > 0) {
-      const past30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
-      for (const t of txs) {
-        // Same source guard as the main loop above: the fallback window
-        // must not pick up an opening balance as income either.
-        if (t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'opening')
-          continue;
-        if (!t.occurred_on) continue;
-        const [ty, tm, td] = t.occurred_on.split('-').map(Number);
-        const txDate = new Date(ty, tm - 1, td);
-        if (txDate < past30) continue;
-
-        const amt = Number(t.amount);
-        const cat = t.category_id ? catMap.get(t.category_id) : null;
-        const isSavings = isSavingsCategory(cat);
-
-        if (isSavings) {
-          if (t.direction === 'out') saved += amt;
-          else if (t.direction === 'in') saved -= amt;
-        } else if (t.direction === 'out') {
-          spent += amt;
-        } else if (t.direction === 'in') {
-          received += amt;
-        }
-      }
-      rangeUsed = 'last30';
-    }
-
-    return { spent, received, saved, rangeUsed };
+    return { spent, received, saved };
   });
 
   openSetBalance(): void {
@@ -814,9 +824,11 @@ export class DashboardPage {
   // Chart data based on range.
   readonly chart = computed<ChartPoint[]>(() => {
     const txs = this.txService.statsTransactions();
-    switch (this.range()) {
+    switch (this.rangeUsed()) {
       case 'week':
         return this.bucketDaily(txs, 7);
+      case 'last30':
+        return this.bucketDaily(txs, 30);
       case 'month':
         return this.bucketDaily(txs, 30);
       case 'year':

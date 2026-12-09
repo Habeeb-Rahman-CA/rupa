@@ -13,6 +13,7 @@ import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { TransactionsService } from './transactions.service';
 import { CategoriesService } from './categories.service';
+import { BankAccountsService } from './bank-accounts.service';
 import { isEqualCurrency, roundCurrency } from '../../shared/utils/currency-utils';
 import { todayIso, toIsoDate } from '../../shared/utils/budget-utils';
 
@@ -169,6 +170,7 @@ export class SubscriptionsService {
   private readonly auth = inject(AuthService);
   private readonly transactionsService = inject(TransactionsService);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly bankAccountsService = inject(BankAccountsService);
 
   private readonly _subscriptions = signal<Subscription[]>([]);
   private readonly _payments = signal<SubscriptionPayment[]>([]);
@@ -499,6 +501,19 @@ export class SubscriptionsService {
     const subscription = this._subscriptions().find((item) => item.id === input.subscription_id);
     if (!subscription) throw new Error('Subscription not found.');
     const ownerId = this.requireUserId();
+
+    // Bank-mode payments must verify the payment account has sufficient funds
+    // before any transaction or renewal is created.
+    if (input.bank_account_id) {
+      const account = this.bankAccountsService
+        .bankAccounts()
+        .find((item) => item.id === input.bank_account_id);
+      if (!account) throw new Error('Payment bank account not found.');
+      if (Number(account.balance ?? 0) + 0.000001 < Number(input.amount)) {
+        throw new Error('Insufficient balance in the selected bank account.');
+      }
+    }
+
     let transactionId = input.transaction_id ?? null;
     let createdTransaction: Transaction | null = null;
 
@@ -641,6 +656,13 @@ export class SubscriptionsService {
     this._payments.update((list) => list.filter((item) => item.subscription_id !== id));
     this._renewals.update((list) => list.filter((item) => item.subscription_id !== id));
     this._priceChanges.update((list) => list.filter((item) => item.subscription_id !== id));
+
+    // Refresh all signals from the DB so any FK cascade deletions (payments,
+    // renewals, price changes) are reflected client-side and we can verify
+    // nothing orphaned is left behind.
+    await this.load().catch((err) => {
+      console.error('Failed to reload subscriptions after delete', err);
+    });
   }
 
   statusFor(subscription: Subscription): SubscriptionStatus {

@@ -73,11 +73,15 @@ export interface ChartPoint {
           @for (p of points(); track $index) {
             <rect
               class="hit"
+              role="button"
+              tabindex="0"
               [attr.x]="hitRect($index).x"
               y="0"
               [attr.width]="hitRect($index).w"
               [attr.height]="h - padBottom"
+              [attr.aria-label]="pointAriaLabel($index)"
               (click)="pointClick.emit($index)"
+              (keydown.enter)="pointClick.emit($index)"
             />
           }
         </svg>
@@ -179,6 +183,11 @@ export class LineChartComponent {
 
   ariaLabel(): string {
     return `Line chart with ${this.points().length} points`;
+  }
+
+  pointAriaLabel(i: number): string {
+    const p = this.points()[i];
+    return p ? `${p.label}: ${this.formatter()(p.value)}` : '';
   }
 
   private innerW(): number {

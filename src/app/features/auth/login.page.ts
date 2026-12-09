@@ -542,6 +542,9 @@ export class LoginPage {
     openContactDialog(this.dialog);
   }
 
+  /** One reset request per email per minute, enforced client-side. */
+  private readonly RESET_RATE_LIMIT_MS = 60_000;
+
   async forgotPassword(): Promise<void> {
     const em = this.email().trim();
     if (!isEmail(em)) {
@@ -551,16 +554,37 @@ export class LoginPage {
       });
       return;
     }
+
+    const now = Date.now();
+    const lastKey = `rupa:reset:${em.toLowerCase()}`;
+    let lastAttempt = 0;
+    if (typeof localStorage !== 'undefined') {
+      lastAttempt = Number(localStorage.getItem(lastKey) ?? '0');
+    }
+    const remainingMs = this.RESET_RATE_LIMIT_MS - (now - lastAttempt);
+    if (remainingMs > 0) {
+      this.snack.open(
+        `Please wait ${Math.ceil(remainingMs / 1000)}s before requesting another reset link.`,
+        undefined,
+        { duration: 4000 },
+      );
+      return;
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(lastKey, String(now));
+      } catch {}
+    }
+
     this.sendingReset.set(true);
     const { error } = await this.auth.sendPasswordReset(em);
     this.sendingReset.set(false);
     if (error) {
-      this.snack.open(error.message, 'Dismiss', { duration: 4000 });
-    } else {
-      this.snack.open('A reset link is on its way — check your inbox.', undefined, {
-        duration: 3500,
-      });
+      console.error('auth: password reset failed', error);
     }
+    this.snack.open('If an account exists, a reset link has been sent.', undefined, {
+      duration: 4000,
+    });
   }
 }
 

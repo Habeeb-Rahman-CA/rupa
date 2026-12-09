@@ -1,5 +1,6 @@
 import { Injectable, computed, inject, signal, DestroyRef } from '@angular/core';
 import { Session, User } from '@supabase/supabase-js';
+import { environment } from '../../../environments/environment';
 import { SupabaseService } from './supabase.service';
 import { TIMEOUTS } from '../time/timeouts';
 import { DEVICE_KEYS, STORAGE_PREFIX, USER_KEYS } from '../config/storage-keys';
@@ -21,34 +22,7 @@ export class AuthService {
   readonly whenReady: Promise<void>;
 
   constructor() {
-    this.whenReady = this.supabase.client.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (error) {
-          console.warn('Failed to restore Supabase session:', error.message);
-          const msg = error.message?.toLowerCase() ?? '';
-          const status = error.status;
-          const isInvalidRefreshToken =
-            (status === 400 || status === 401) &&
-            (msg.includes('invalid') ||
-              msg.includes('grant') ||
-              msg.includes('revoked') ||
-              msg.includes('not found') ||
-              msg.includes('expired'));
-
-          if (isInvalidRefreshToken) {
-            void this.signOut();
-          }
-        } else {
-          this._session.set(data.session);
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to restore Supabase session:', err);
-      })
-      .finally(() => {
-        this._ready.set(true);
-      });
+    this.whenReady = this.restoreSessionWithRetry();
 
     // Keep the signal in sync as tokens refresh / user signs in or out.
     const { data: sub } = this.supabase.client.auth.onAuthStateChange((event, session) => {
@@ -76,6 +50,71 @@ export class AuthService {
         window.removeEventListener('focus', onVisible);
       });
     }
+  }
+
+  /** Restore the initial session from persistent storage with retry on
+   *  transient network errors. Only signs out after exhausting retries for
+   *  persistent invalid-refresh-token errors. */
+  private async restoreSessionWithRetry(): Promise<void> {
+    try {
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const { data, error } = await this.supabase.client.auth.getSession();
+          if (error) {
+            if (this.isInvalidRefreshTokenError(error)) {
+              if (attempt < maxAttempts) {
+                await new Promise((resolve) =>
+                  setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS),
+                );
+                continue;
+              }
+              console.warn(
+                'Session restore failed with invalid token after retries, logging out:',
+                error.message,
+              );
+              await this.signOut();
+              return;
+            }
+            // Transient / network / server error — keep existing session intact.
+            console.warn('Transient session restore error, keeping session intact:', error.message);
+            return;
+          }
+          if (data?.session) {
+            this._session.set(data.session);
+          }
+          return;
+        } catch (err: unknown) {
+          if (attempt < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+            continue;
+          }
+          console.warn('Transient session restore network error, keeping session intact:', err);
+          return;
+        }
+      }
+    } finally {
+      this._ready.set(true);
+    }
+  }
+
+  /**
+   * True when a Supabase error is an explicit invalid / revoked / expired
+   * refresh-token rejection (400/401 with matching message tokens), not a
+   * transient network or server failure.
+   */
+  private isInvalidRefreshTokenError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const status = (error as { status?: number }).status;
+    const message = String((error as { message?: string }).message ?? '').toLowerCase();
+    return (
+      (status === 400 || status === 401) &&
+      (message.includes('invalid') ||
+        message.includes('grant') ||
+        message.includes('revoked') ||
+        message.includes('not found') ||
+        message.includes('expired'))
+    );
   }
 
   /**
@@ -124,19 +163,7 @@ export class AuthService {
       try {
         const { data, error } = await this.supabase.client.auth.refreshSession();
         if (error) {
-          const msg = error.message?.toLowerCase() ?? '';
-          const status = error.status;
-
-          // Check if error is an explicit invalid/revoked refresh token error
-          const isInvalidRefreshToken =
-            (status === 400 || status === 401) &&
-            (msg.includes('invalid') ||
-              msg.includes('grant') ||
-              msg.includes('revoked') ||
-              msg.includes('not found') ||
-              msg.includes('expired'));
-
-          if (isInvalidRefreshToken) {
+          if (this.isInvalidRefreshTokenError(error)) {
             if (attempt < maxAttempts) {
               await new Promise((resolve) => setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS));
               continue;
@@ -177,7 +204,7 @@ export class AuthService {
       password,
       options: {
         data: name ? { name } : undefined,
-        emailRedirectTo: `${window.location.origin}/login`,
+        emailRedirectTo: `${environment.appUrl}/login`,
       },
     });
   }
@@ -223,7 +250,7 @@ export class AuthService {
 
   sendPasswordReset(email: string) {
     return this.supabase.client.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/login`,
+      redirectTo: `${environment.appUrl}/login`,
     });
   }
 

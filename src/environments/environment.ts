@@ -1,5 +1,6 @@
 export const environment = {
   production: true,
+  appUrl: 'https://rupabybilet.vercel.app',
   /** Speech-to-text (voice input) is released as beta — usable but not complete.
    *  Set to false to hide the voice button entirely. */
   sttBeta: true,
