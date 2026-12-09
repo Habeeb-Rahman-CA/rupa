@@ -36,6 +36,11 @@ jobs:
   # that a new version is ready. The Edge Function de-duplicates per user per
   # version through push_notification_log, so re-runs and pushes that do not
   # bump package.json's version never send a second notification.
+  #
+  # The step prints the function's response and fails when the broadcast was
+  # not actually handled — a green job must mean users were told, because a
+  # stale function deployment or a missing migration otherwise returns 200
+  # while silently sending nothing.
   release-notify:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: lint-and-test
@@ -50,10 +55,27 @@ jobs:
           SUPABASE_PROJECT_ID: kulwhzrhmpcdgwgamjzx
           SUPABASE_CRON_SECRET: ${{ secrets.SUPABASE_CRON_SECRET }}
         run: |
+          if [ -z "${SUPABASE_CRON_SECRET}" ]; then
+            echo "::error::SUPABASE_CRON_SECRET is missing — set it from push_config.cron_secret (SETUP.md, section 6)."
+            exit 1
+          fi
           version="$(node -p "require('./package.json').version")"
           echo "Announcing rūpa v${version} to all subscribed devices"
-          curl -fsS -X POST \
+          response="$(curl -fsS -X POST \
             "https://${SUPABASE_PROJECT_ID}.supabase.co/functions/v1/push-notifications" \
             -H "Content-Type: application/json" \
             -H "x-cron-secret: ${SUPABASE_CRON_SECRET}" \
-            --data "{\"action\":\"release\",\"version\":\"${version}\"}"
+            --data "{\"action\":\"release\",\"version\":\"${version}\"}")"
+          echo "push-notifications responded: ${response}"
+          node -e '
+            const r = JSON.parse(process.argv[1]);
+            if (r.mode !== "release") {
+              console.log(`::error::The deployed push-notifications function has no release mode (mode=${r.mode ?? "unknown"}). Deploy it: supabase functions deploy push-notifications --no-verify-jwt`);
+              process.exit(1);
+            }
+            if (Number(r.sent) > 0) {
+              console.log(`Release v${r.version}: claimed ${r.claimed}/${r.users} users, sent ${r.sent} notifications.`);
+            } else {
+              console.log(`::warning::Release v${r.version}: users=${r.users} claimed=${r.claimed} sent=0 — nobody was notified. Check push_subscriptions, migration 0030_release_push.sql and the VAPID secrets.`);
+            }
+          ' "$response"

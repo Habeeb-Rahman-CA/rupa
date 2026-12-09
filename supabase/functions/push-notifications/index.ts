@@ -313,6 +313,9 @@ async function claim(
   ownerId: string,
   category: Category,
   ref: string,
+  /** Collects DB errors (constraint violations, connectivity) so callers that
+   *  must not fail silently — the release broadcast — can turn them into a 5xx. */
+  errors?: unknown[],
 ): Promise<boolean> {
   const { data, error } = await admin
     .from('push_notification_log')
@@ -324,6 +327,7 @@ async function claim(
     .maybeSingle();
   if (error) {
     console.error('push: claim failed', error);
+    errors?.push(error);
     return false; // fail closed — never double-send
   }
   return data !== null;
@@ -985,8 +989,9 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
 
   let claimed = 0;
   let sent = 0;
+  const claimErrors: unknown[] = [];
   for (const [ownerId, devices] of deviceMap) {
-    if (!(await claim(admin, ownerId, 'release', `v${version}`))) continue;
+    if (!(await claim(admin, ownerId, 'release', `v${version}`, claimErrors))) continue;
     claimed++;
     sent += await sendToOwner(admin, devices, ownerId, {
       notification: {
@@ -1003,6 +1008,22 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
           },
         },
       },
+    });
+  }
+
+  // A claim that errored (rather than being a duplicate) means the row never
+  // reached push_notification_log — most often migration
+  // 0030_release_push.sql is missing, so 'release' violates the category
+  // check. Fail loudly: CI has to go red instead of reporting a broadcast
+  // that reached nobody.
+  if (claimErrors.length > 0) {
+    return json(500, {
+      mode: 'release',
+      version,
+      users: deviceMap.size,
+      claimed,
+      sent,
+      error: 'claim failed — check migration 0030_release_push.sql',
     });
   }
 

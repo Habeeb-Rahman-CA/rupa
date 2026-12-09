@@ -129,13 +129,21 @@ registers devices — it never sends anything and never sees the private key.
    function, which tells **every subscribed user** that a new version is ready.
    Add the cron secret as a repository secret (**Settings → Secrets and
    variables → Actions**):
+
    ```sh
    gh secret set SUPABASE_CRON_SECRET
    # value = the same cron_secret from push_config (step 4)
    ```
+
    De-duplication is per user per version (`push_notification_log`, category
    `release`), so re-runs and pushes that don't bump the version never notify
    twice. Requires migration `0030_release_push.sql`.
+
+   CI prints the function's response (`users` / `claimed` / `sent`) and **fails**
+   when the broadcast was not actually handled: a 200 with `mode: "scheduled"`
+   means the deployed function predates release mode (redeploy it), and a `sent`
+   of 0 is surfaced as a warning (no `push_subscriptions` rows, VAPID secrets
+   missing, or the migration above not applied).
 
 Notes:
 

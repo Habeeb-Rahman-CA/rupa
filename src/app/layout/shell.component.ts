@@ -41,7 +41,7 @@ import { SubscriptionsService } from '../core/services/subscriptions.service';
 import { InterestService } from '../core/services/interest.service';
 import { BudgetsService } from '../core/services/budgets.service';
 import { PushService } from '../core/services/push.service';
-import { APP_VERSION, RELEASE_NOTES } from '../core/app-version';
+import { APP_VERSION, RELEASE_NOTES, ReleaseNote } from '../core/app-version';
 import { QuickAddSheetComponent } from '../features/transactions/quick-add-sheet.component';
 import { PullToRefreshDirective } from '../shared/directives/pull-to-refresh.directive';
 
@@ -142,7 +142,17 @@ export class ShellComponent implements AfterViewInit {
   ];
 
   readonly appVersion = APP_VERSION;
-  readonly releaseNotes = RELEASE_NOTES;
+  /**
+   * What the "Reload Now" banner advertises: the *incoming* build's version
+   * and notes (fetched from /version.json by PwaUpdateService). The bundle's
+   * own constants describe the build already running, i.e. the previous
+   * release — they are only the offline fallback.
+   */
+  readonly incomingVersion = computed(() => this.pwaUpdateService.latestVersion() ?? APP_VERSION);
+  readonly whatsNew = computed<ReleaseNote[]>(() => {
+    const hosted = this.pwaUpdateService.latestNotes();
+    return hosted && hosted.length > 0 ? hosted : RELEASE_NOTES;
+  });
   readonly balance = this.transactionsService.balance;
   readonly userEmail = computed(() => this.auth.user()?.email ?? '');
   readonly pwaUpdateAvailable = this.pwaUpdateService.updateAvailable;

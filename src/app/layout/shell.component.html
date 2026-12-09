@@ -70,11 +70,11 @@
         <div class="pwa-update-banner">
           <div class="pwa-update-header">
             <lucide-icon name="download" />
-            <strong>New version {{ appVersion }} is available!</strong>
+            <strong>New version {{ incomingVersion() }} is available!</strong>
           </div>
           <p class="pwa-changelog-label">What's new:</p>
           <ul class="pwa-changelog-list">
-            @for (note of releaseNotes; track note.title) {
+            @for (note of whatsNew(); track note.title) {
               <li>
                 <strong>{{ note.title }}</strong>
                 @if (note.body) {
@@ -189,11 +189,11 @@
           <div class="pwa-update-banner">
             <div class="pwa-update-header">
               <lucide-icon name="download" />
-              <strong>New version {{ appVersion }} is available!</strong>
+              <strong>New version {{ incomingVersion() }} is available!</strong>
             </div>
             <p class="pwa-changelog-label">What's new:</p>
             <ul class="pwa-changelog-list">
-              @for (note of releaseNotes; track note.title) {
+              @for (note of whatsNew(); track note.title) {
                 <li>
                   <strong>{{ note.title }}</strong>
                   @if (note.body) {
