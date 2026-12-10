@@ -46,6 +46,12 @@ export const colorFor = getCategoryColor;
 export const tileColor = getCategoryColor;
 
 /**
+ * Maximum category name length enforced across all creation paths (Quick Add,
+ * voice parser, bill scanner, etc.). Kept in sync with the DB check constraint.
+ */
+export const MAX_CATEGORY_NAME_LENGTH = 40;
+
+/**
  * Name of the system category that wallet spending is recorded under.
  * The wallet spend sheet shows it as pre-selected, so the service resolves
  * (and creates on first use) its real id before saving.

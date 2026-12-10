@@ -9,6 +9,7 @@
 import {
   AlertCircle,
   Apple,
+  Archive,
   ArrowDown,
   ArrowDownAZ,
   ArrowLeft,
@@ -109,6 +110,7 @@ import {
 export const APP_ICONS = {
   AlertCircle,
   Apple,
+  Archive,
   ArrowDown,
   ArrowDownAZ,
   ArrowLeft,

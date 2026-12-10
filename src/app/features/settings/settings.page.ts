@@ -29,6 +29,10 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
     label: 'Blocked',
     hint: 'Notifications are blocked for this site. Allow them in your browser settings, then try again.',
   },
+  misconfigured: {
+    label: 'Not configured',
+    hint: 'Push notifications are not configured on this server. Contact support to enable them.',
+  },
   off: {
     label: 'Off',
     hint: 'Turn notifications on to get renewal reminders and low-balance alerts even when the app is closed.',
@@ -176,7 +180,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.renewalsEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('renewals')"
             (change)="setCategory('renewals', $event.checked)"
             aria-label="Renewal reminders"
           />
@@ -189,7 +193,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.lowBalanceEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('low_balance')"
             (change)="setCategory('low_balance', $event.checked)"
             aria-label="Low balance alerts"
           />
@@ -202,7 +206,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.budgetEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('budget')"
             (change)="setCategory('budget', $event.checked)"
             aria-label="Budget alerts"
           />
@@ -215,7 +219,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.dailyExpenseEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('daily_expense')"
             (change)="setCategory('daily_expense', $event.checked)"
             aria-label="Daily expense summary"
           />
@@ -228,7 +232,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.dailyConfirmEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('daily_confirm')"
             (change)="setCategory('daily_confirm', $event.checked)"
             aria-label="Daily transaction confirm"
           />
@@ -241,7 +245,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.weeklyExpenseEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('weekly_expense')"
             (change)="setCategory('weekly_expense', $event.checked)"
             aria-label="Weekly expense summary"
           />
@@ -254,7 +258,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <mat-slide-toggle
             color="primary"
             [checked]="push.monthlyExpenseEnabled()"
-            [disabled]="push.busy()"
+            [disabled]="push.busy() || push.isCategoryBusy('monthly_expense')"
             (change)="setCategory('monthly_expense', $event.checked)"
             aria-label="Monthly expense summary"
           />
@@ -304,7 +308,9 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           >
             <mat-button-toggle [value]="0">Immediately</mat-button-toggle>
             <mat-button-toggle [value]="60">1 minute</mat-button-toggle>
+            <mat-button-toggle [value]="120">2 minutes</mat-button-toggle>
             <mat-button-toggle [value]="300">5 minutes</mat-button-toggle>
+            <mat-button-toggle [value]="600">10 minutes</mat-button-toggle>
           </mat-button-toggle-group>
         </div>
 
@@ -704,10 +710,16 @@ export class SettingsPage {
     switch (this.mpin.autoLockSeconds()) {
       case 0:
         return 'immediately';
+      case 60:
+        return '1 minute';
+      case 120:
+        return '2 minutes';
       case 300:
         return '5 minutes';
+      case 600:
+        return '10 minutes';
       default:
-        return '1 minute';
+        return `${this.mpin.autoLockSeconds()} seconds`;
     }
   }
 }

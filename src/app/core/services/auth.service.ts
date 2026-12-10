@@ -2,8 +2,11 @@ import { Injectable, computed, inject, signal, DestroyRef } from '@angular/core'
 import { Session, User } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from './supabase.service';
-import { TIMEOUTS } from '../time/timeouts';
-import { DEVICE_KEYS, STORAGE_PREFIX, USER_KEYS } from '../config/storage-keys';
+import { STORAGE_PREFIX, USER_KEYS } from '../config/storage-keys';
+
+/** Max consecutive clock-skew failures before giving up and asking the
+ *  user to correct their device clock. */
+const MAX_CLOCK_SKEW_RETRIES = 3;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -12,6 +15,19 @@ export class AuthService {
 
   private readonly _session = signal<Session | null>(null);
   private readonly _ready = signal(false);
+  private readonly _onSignOutCallbacks = signal<(() => void)[]>([]);
+
+  /** Consecutive clock-skew refresh failures. Reset on any successful
+   *  refresh or non-skew error; once it reaches MAX_CLOCK_SKEW_RETRIES the
+   *  client stops retrying and tells the user to fix their device clock. */
+  private readonly _clockSkewConsecutive = signal(0);
+  readonly clockSkewConsecutive = this._clockSkewConsecutive.asReadonly();
+
+  /** True when clock skew has been detected persistently enough that the
+   *  client has stopped retrying. The UI can show an actionable warning. */
+  readonly clockSkewPersistent = computed(
+    () => this._clockSkewConsecutive() >= MAX_CLOCK_SKEW_RETRIES,
+  );
 
   readonly session = this._session.asReadonly();
   readonly user = computed<User | null>(() => this._session()?.user ?? null);
@@ -52,46 +68,25 @@ export class AuthService {
     }
   }
 
-  /** Restore the initial session from persistent storage with retry on
-   *  transient network errors. Only signs out after exhausting retries for
-   *  persistent invalid-refresh-token errors. */
+  /** Restore the initial session from persistent storage. Invalid refresh
+   *  tokens fail fast and sign out immediately — there is no point retrying
+   *  credentials that will never become valid. Only transient network/server
+   *  errors keep the session intact. */
   private async restoreSessionWithRetry(): Promise<void> {
     try {
-      const maxAttempts = 3;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-          const { data, error } = await this.supabase.client.auth.getSession();
-          if (error) {
-            if (this.isInvalidRefreshTokenError(error)) {
-              if (attempt < maxAttempts) {
-                await new Promise((resolve) =>
-                  setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS),
-                );
-                continue;
-              }
-              console.warn(
-                'Session restore failed with invalid token after retries, logging out:',
-                error.message,
-              );
-              await this.signOut();
-              return;
-            }
-            // Transient / network / server error — keep existing session intact.
-            console.warn('Transient session restore error, keeping session intact:', error.message);
-            return;
-          }
-          if (data?.session) {
-            this._session.set(data.session);
-          }
-          return;
-        } catch (err: unknown) {
-          if (attempt < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, attempt * 500));
-            continue;
-          }
-          console.warn('Transient session restore network error, keeping session intact:', err);
+      const { data, error } = await this.supabase.client.auth.getSession();
+      if (error) {
+        if (this.isInvalidRefreshTokenError(error)) {
+          console.warn('Session restore failed with invalid token, logging out:', error.message);
+          await this.signOut();
           return;
         }
+        // Transient / network / server error — keep existing session intact.
+        console.warn('Transient session restore error, keeping session intact:', error.message);
+        return;
+      }
+      if (data?.session) {
+        this._session.set(data.session);
       }
     } finally {
       this._ready.set(true);
@@ -134,16 +129,27 @@ export class AuthService {
    * If `error` is a clock-skew 401, refresh the session to obtain a new access
    * token with a correct `iat`, then return true so the caller can retry.
    * Returns false for non-clock-skew errors (caller should handle normally).
+   *
+   * Consecutive skew failures are counted; after MAX_CLOCK_SKEW_RETRIES the
+   * client stops retrying and clockSkewPersistent() becomes true so the UI
+   * can warn the user to fix their device clock.
    */
   async refreshOnClockSkew(error: unknown): Promise<boolean> {
     if (!this.isClockSkewError(error)) return false;
     const currentSession = this._session();
     if (!currentSession) return false;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+
+    // Already given up on this skew — stop retrying.
+    if (this.clockSkewPersistent()) return false;
+
     try {
       await this.refreshIfPossible();
+      // Successful refresh clears the skew streak.
+      this._clockSkewConsecutive.set(0);
       return true;
     } catch {
+      this._clockSkewConsecutive.update((n) => n + 1);
       return false;
     }
   }
@@ -154,43 +160,33 @@ export class AuthService {
    * sign out cleanly so the user can log in again. Transient mobile network
    * disconnects leave the existing session 100% intact.
    */
-  async refreshIfPossible(maxAttempts = 2): Promise<void> {
+  async refreshIfPossible(): Promise<void> {
     const currentSession = this._session();
     if (!currentSession) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        const { data, error } = await this.supabase.client.auth.refreshSession();
-        if (error) {
-          if (this.isInvalidRefreshTokenError(error)) {
-            if (attempt < maxAttempts) {
-              await new Promise((resolve) => setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS));
-              continue;
-            }
-            console.warn(
-              'Session refresh failed with invalid refresh token after retries, logging out:',
-              error.message,
-            );
-            await this.signOut();
-            return;
-          } else {
-            // Any network, DNS, timeout, or server error leaves existing session intact
-            console.warn('Transient session refresh issue, keeping session intact:', error.message);
-            return;
-          }
-        } else if (data?.session) {
-          this._session.set(data.session);
+    try {
+      const { data, error } = await this.supabase.client.auth.refreshSession();
+      if (error) {
+        if (this.isInvalidRefreshTokenError(error)) {
+          // Invalid refresh token fails fast — retrying invalid credentials
+          // never makes them valid. Sign out immediately so the user can log
+          // in again.
+          console.warn(
+            'Session refresh failed with invalid refresh token, logging out:',
+            error.message,
+          );
+          await this.signOut();
           return;
         }
-      } catch (err: unknown) {
-        if (attempt < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, attempt * 500));
-          continue;
-        }
-        console.warn('Transient session refresh network error, keeping session intact:', err);
+        // Any network, DNS, timeout, or server error leaves existing session intact
+        console.warn('Transient session refresh issue, keeping session intact:', error.message);
         return;
+      } else if (data?.session) {
+        this._session.set(data.session);
       }
+    } catch (err: unknown) {
+      console.warn('Transient session refresh network error, keeping session intact:', err);
     }
   }
 
@@ -213,11 +209,26 @@ export class AuthService {
     const userId = this._session()?.user?.id;
     this._session.set(null);
     this.clearUserLocalStorage(userId);
+    // Clear all data service signals immediately so no stale financial
+    // data remains in memory after sign-out.
+    for (const cb of this._onSignOutCallbacks()) {
+      try {
+        cb();
+      } catch {
+        // Ignore individual service clear failures
+      }
+    }
     try {
       await this.supabase.client.auth.signOut();
     } catch {
       // Ignore network errors on signout
     }
+  }
+
+  /** Register a callback to run when the user signs out. Used by data
+   *  services to clear their in-memory signals immediately. */
+  registerOnSignOut(callback: () => void): void {
+    this._onSignOutCallbacks.update((cbs) => [...cbs, callback]);
   }
 
   private clearUserLocalStorage(userId: string | null | undefined): void {
@@ -237,15 +248,6 @@ export class AuthService {
         // Ignore individual removal failures
       }
     }
-    // Also remove the legacy unscoped keys to avoid cross-user leakage
-    try {
-      localStorage.removeItem(DEVICE_KEYS.LEGACY_BANK_ACCOUNTS);
-      localStorage.removeItem(DEVICE_KEYS.LEGACY_OPENROUTER_API_KEY);
-      localStorage.removeItem(DEVICE_KEYS.LEGACY_OPENROUTER_API_KEY);
-      localStorage.removeItem(DEVICE_KEYS.LEGACY_DISMISS_BALANCE_BANNER);
-    } catch {
-      // Ignore
-    }
   }
 
   sendPasswordReset(email: string) {
@@ -262,10 +264,22 @@ export class AuthService {
     displayName: string;
     avatarColor: string;
   }): Promise<{ error: unknown }> {
+    const displayName = params.displayName.trim();
+    if (!displayName) {
+      return { error: new Error('Display name is required.') };
+    }
+    if (displayName.length > 60) {
+      return { error: new Error('Display name is too long (max 60 characters).') };
+    }
+    const avatarColor = params.avatarColor.trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(avatarColor)) {
+      return { error: new Error('Invalid avatar colour.') };
+    }
+
     const { error } = await this.supabase.client.auth.updateUser({
       data: {
-        name: params.displayName,
-        avatar_color: params.avatarColor,
+        name: displayName,
+        avatar_color: avatarColor,
       },
     });
     return { error };

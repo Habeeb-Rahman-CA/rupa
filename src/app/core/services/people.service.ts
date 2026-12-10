@@ -20,6 +20,7 @@ export class PeopleService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -65,6 +66,12 @@ export class PeopleService {
     if (!trimmed) throw new Error('Name is required.');
 
     const ownerId = this.requireUserId();
+
+    // Block duplicates: a person with the same name already exists for this owner.
+    const existing = this._people().find((p) => p.name.toLowerCase() === trimmed.toLowerCase());
+    if (existing) {
+      throw new Error(`A person named "${trimmed}" already exists.`);
+    }
 
     const { data, error } = await this.supabase.client
       .from('people')

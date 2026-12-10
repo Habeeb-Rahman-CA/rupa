@@ -987,10 +987,16 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
     deviceMap.set(row.owner_id, list);
   }
 
+  const ownerIds = [...deviceMap.keys()];
+  const [prefs] = await Promise.all([loadPrefs(admin, ownerIds)]);
+
   let claimed = 0;
   let sent = 0;
   const claimErrors: unknown[] = [];
   for (const [ownerId, devices] of deviceMap) {
+    // Respect per-category preferences: users who disabled 'release'
+    // announcements won't receive release broadcasts.
+    if (!categoryEnabled(prefs, ownerId, 'release')) continue;
     if (!(await claim(admin, ownerId, 'release', `v${version}`, claimErrors))) continue;
     claimed++;
     sent += await sendToOwner(admin, devices, ownerId, {
@@ -1050,18 +1056,27 @@ Deno.serve(async (req) => {
     return json(400, { error: 'content type must be application/json' });
   }
 
+  // Fail fast if VAPID keys are not configured — push cannot work without them.
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+    return json(503, {
+      error: 'push_not_configured',
+      message: 'Push notifications are not configured on this server (missing VAPID keys).',
+    });
+  }
+
   try {
     const admin = adminClient();
     const cronSecret = req.headers.get('x-cron-secret');
 
     // ----- mode 1: scheduler / release broadcast (cron secret) --------------
     if (cronSecret) {
-      const { data: row } = await admin
+      const { data: rows } = await admin
         .from('push_config')
-        .select('value')
-        .eq('name', 'cron_secret')
-        .maybeSingle();
-      if (!row || row.value !== cronSecret) {
+        .select('name, value')
+        .in('name', ['cron_secret', 'cron_secret_previous']);
+      const secrets = new Set((rows ?? []).map((r) => r.value).filter(Boolean));
+      // Accept either the current or previous cron secret during rotation.
+      if (!secrets.has(cronSecret)) {
         return json(401, { error: 'invalid cron secret' });
       }
       const body = await req.json().catch(() => ({}));

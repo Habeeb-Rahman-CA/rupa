@@ -5,6 +5,8 @@ import {
   effect,
   inject,
   signal,
+  ViewChild,
+  ElementRef,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -42,7 +44,10 @@ import {
   TxDirection,
   isSavingsCategory,
 } from '../../core/models/domain.models';
-import { isWalletSpendingCategory } from '../../shared/utils/category-utils';
+import {
+  isWalletSpendingCategory,
+  MAX_CATEGORY_NAME_LENGTH,
+} from '../../shared/utils/category-utils';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
 import { SheetDragCloseDirective } from '../../shared/directives/sheet-drag-close.directive';
@@ -152,8 +157,8 @@ function generateUuid(): string {
           <button
             type="button"
             class="scan-btn"
-            (click)="cameraInput.click()"
-            [disabled]="scanningBill()"
+            (click)="onCameraClick()"
+            [disabled]="scanningBill() || cameraError() !== null"
             [title]="'Take Photo with Camera'"
           >
             <lucide-icon name="camera" class="scan-btn-icon" />
@@ -169,6 +174,9 @@ function generateUuid(): string {
             <lucide-icon name="upload" class="scan-btn-icon" />
             <span>Upload</span>
           </button>
+          @if (cameraError()) {
+            <span class="camera-error">{{ cameraError() }}</span>
+          }
         </div>
       </div>
 
@@ -294,6 +302,8 @@ function generateUuid(): string {
         (valueChange)="amount.set(toNum($event))"
         (enter)="save()"
         [autofocus]="true"
+        [invalid]="!!amountError()"
+        [error]="amountError()"
       >
         <span prefix>₹</span>
       </app-text-field>
@@ -515,6 +525,17 @@ function generateUuid(): string {
       .scan-btn-icon {
         width: 14px;
         height: 14px;
+      }
+      .camera-error {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+        font-size: 12px;
+        font-weight: 600;
       }
       .scan-progress {
         margin-top: 2px;
@@ -1001,6 +1022,10 @@ export class QuickAddSheetComponent {
   /** Waveform bar count for the listening state (staggered by inline delay). */
   readonly waveBars = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   readonly sttBeta = environment.sttBeta;
+  readonly cameraError = signal<string | null>(null);
+  private cameraPending = false;
+
+  @ViewChild('cameraInput') private readonly cameraInput?: ElementRef<HTMLInputElement>;
 
   readonly paymentMode = signal<PaymentMode>('bank');
   readonly selectedBankAccountId = signal<string | null>(null);
@@ -1117,6 +1142,14 @@ export class QuickAddSheetComponent {
     return true;
   });
 
+  readonly amountError = computed(() => {
+    const amt = this.amount();
+    if (amt === null || amt === undefined) return '';
+    if (!Number.isFinite(amt)) return 'Enter a valid amount.';
+    if (amt <= 0) return 'Amount must be greater than zero.';
+    return '';
+  });
+
   toNum(v: string | number | null): number | null {
     return typeof v === 'number' ? v : v ? Number(v) : null;
   }
@@ -1174,7 +1207,22 @@ export class QuickAddSheetComponent {
     try {
       let categoryId: string | null = null;
       if (this.selectedCategoryId() === NEW_CATEGORY) {
-        const created = await this.categoriesService.create(this.newCategoryName(), this.txKind());
+        const newName = this.newCategoryName().trim();
+        if (!newName) {
+          this.snack.open('Category name is required.', undefined, { duration: 3000 });
+          this.submitting.set(false);
+          return;
+        }
+        if (newName.length > MAX_CATEGORY_NAME_LENGTH) {
+          this.snack.open(
+            `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`,
+            undefined,
+            { duration: 3000 },
+          );
+          this.submitting.set(false);
+          return;
+        }
+        const created = await this.categoriesService.create(newName, this.txKind());
         // Never submit the transaction without the category the user just
         // entered — a null category_id would fall back to "Expense"/"Income".
         if (!created?.id) {
@@ -1243,9 +1291,39 @@ export class QuickAddSheetComponent {
     void this.router.navigate(['/bank-accounts']);
   }
 
+  /** Opens the camera file input and surfaces an error if permission is
+   *  denied (no file selected within a short window). Falls back to gallery. */
+  onCameraClick(): void {
+    this.cameraError.set(null);
+    if (!this.cameraInput) {
+      this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
+      return;
+    }
+    this.cameraPending = true;
+    this.cameraInput.nativeElement.click();
+    // If no file arrives within ~2 seconds, treat it as a permission denial.
+    setTimeout(() => {
+      if (this.cameraPending) {
+        this.cameraPending = false;
+        this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
+      }
+    }, 2000);
+  }
+
   async onFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
+    if (!input.files || input.files.length === 0) {
+      // No file selected — if we were waiting on the camera, surface a
+      // permission-denied error and suggest the gallery fallback.
+      if (this.cameraPending) {
+        this.cameraPending = false;
+        this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
+        input.value = '';
+      }
+      return;
+    }
+    this.cameraPending = false;
+    this.cameraError.set(null);
 
     const file = input.files[0];
 

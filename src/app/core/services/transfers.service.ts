@@ -38,6 +38,7 @@ export class TransfersService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();

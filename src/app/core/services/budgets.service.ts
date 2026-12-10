@@ -20,6 +20,23 @@ import {
 /** Allowed budget threshold milestones (percentages of the limit). */
 const VALID_THRESHOLDS: readonly number[] = [50, 75, 90, 100];
 
+/** Thrown by `update()` when `category_id` is being changed on an existing
+ *  budget and the caller has not opted in with `confirmCategoryChange: true`.
+ *  The UI layer should catch this, show a confirmation dialog, then retry. */
+export class CategoryChangeConfirmationRequired extends Error {
+  readonly budgetId: string;
+  readonly oldCategoryId: string | null;
+  readonly newCategoryId: string | null;
+
+  constructor(budgetId: string, oldCategoryId: string | null, newCategoryId: string | null) {
+    super('Changing budget category requires confirmation.');
+    this.name = 'CategoryChangeConfirmationRequired';
+    this.budgetId = budgetId;
+    this.oldCategoryId = oldCategoryId;
+    this.newCategoryId = newCategoryId;
+  }
+}
+
 /** Budget CRUD payload (everything except identity/meta). */
 export interface BudgetInput {
   name: string;
@@ -67,6 +84,7 @@ export class BudgetsService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -127,8 +145,22 @@ export class BudgetsService {
     return created;
   }
 
-  async update(id: string, patch: Partial<BudgetInput>): Promise<void> {
+  async update(
+    id: string,
+    patch: Partial<BudgetInput>,
+    opts: { confirmCategoryChange?: boolean } = {},
+  ): Promise<void> {
     if (patch.thresholds !== undefined) this.validateThresholds(patch.thresholds);
+
+    // Changing the category re-scopes the budget's spending history. Require
+    // explicit confirmation from the UI layer before allowing it.
+    if (patch.category_id !== undefined && !opts.confirmCategoryChange) {
+      const current = this._budgets().find((b) => b.id === id);
+      if (current && current.category_id !== patch.category_id) {
+        throw new CategoryChangeConfirmationRequired(id, current.category_id, patch.category_id);
+      }
+    }
+
     const { error } = await this.supabase.client
       .from('budgets')
       .update({ ...patch, updated_at: new Date().toISOString() })

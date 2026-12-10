@@ -105,7 +105,7 @@ type Mode = 'login' | 'signup';
           </div>
 
           @if (errorMessage()) {
-            <div class="error" role="alert">{{ errorMessage() }}</div>
+            <div class="error" role="alert" aria-live="polite">{{ errorMessage() }}</div>
           }
           @if (infoMessage()) {
             <div class="info" role="status">{{ infoMessage() }}</div>

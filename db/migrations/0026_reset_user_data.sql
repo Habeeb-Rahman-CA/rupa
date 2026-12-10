@@ -78,6 +78,13 @@ begin
   --                                      drive wallets.balance below its
   --                                      >= 0 check — so wallets go together
   --                                      with the cards)
+  --                                      interest_entries.bank_account_id is
+  --                                      NOT NULL ON DELETE RESTRICT — every
+  --                                      interest entry is tied to a bank
+  --                                      account, so when ALL cards are
+  --                                      deleted every interest entry must go
+  --                                      too (it cannot reference a deleted
+  --                                      account).
   -- ---------------------------------------------------------------------
   loop
     v_prev := v_sel;

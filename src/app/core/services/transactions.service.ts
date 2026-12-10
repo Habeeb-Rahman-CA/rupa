@@ -143,6 +143,7 @@ export class TransactionsService {
   });
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.refresh();
@@ -452,6 +453,11 @@ export class TransactionsService {
       }
     }
 
+    // A cash transaction must not carry a bank account. Clearing it here
+    // prevents an inconsistent cash + bank_account_id payload from reaching
+    // the RPC (which a DB trigger may reject).
+    if (mode === 'cash') targetBankAccountId = null;
+
     const occurredOn = input.occurred_on ?? todayIso();
 
     const { data, error } = await this.supabase.client.rpc(
@@ -500,6 +506,43 @@ export class TransactionsService {
       removed.source === 'debt'
     ) {
       throw new Error('Linked entries must be managed from their dedicated screen.');
+    }
+
+    // Block deletion if any wallet transaction references this transaction as
+    // its debit or credit leg — the FK uses ON DELETE RESTRICT so the DB will
+    // reject it anyway. Surface a friendly message pointing to the wallet
+    // screen instead of a raw SQL violation.
+    const ownerId = this.auth.user()?.id;
+    if (ownerId) {
+      const { data: walletLinks, error: linkErr } = await this.supabase.client
+        .from('wallet_transactions')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .or(`debit_transaction_id.eq.${id},credit_transaction_id.eq.${id}`)
+        .limit(1);
+      if (linkErr) throw linkErr;
+      if (walletLinks?.length > 0) {
+        throw new Error(
+          'Cannot delete this transaction — it is linked to a wallet transaction. Manage it from the wallet screen first.',
+        );
+      }
+
+      // Block deletion if any subscription payment references this transaction
+      // — transaction_id is ON DELETE SET NULL, so the DB will allow it but the
+      // payment record loses its link. Surface a friendly message before hitting
+      // the database.
+      const { data: subLinks, error: subErr } = await this.supabase.client
+        .from('subscription_payments')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .eq('transaction_id', id)
+        .limit(1);
+      if (subErr) throw subErr;
+      if (subLinks?.length > 0) {
+        throw new Error(
+          'Cannot delete this transaction — it is linked to a subscription payment. Remove that payment first.',
+        );
+      }
     }
 
     // 1. Optimistic removal from state for immediate UI feedback

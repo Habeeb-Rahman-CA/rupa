@@ -5,6 +5,7 @@ import {
   isSavingsCategory,
   markAsSavingsCategory,
 } from '../models/domain.models';
+import { MAX_CATEGORY_NAME_LENGTH } from '../../shared/utils/category-utils';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 
@@ -39,6 +40,7 @@ export class CategoriesService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     // Load whenever the user changes (login/logout).
     effect(() => {
       if (this.auth.isAuthenticated()) {
@@ -90,6 +92,9 @@ export class CategoriesService {
   async create(name: string, kind: CategoryKind): Promise<Category | null> {
     const trimmed = name.trim();
     if (!trimmed) return null;
+    if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) {
+      throw new Error(`Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`);
+    }
 
     const ownerId = this.requireUserId();
 

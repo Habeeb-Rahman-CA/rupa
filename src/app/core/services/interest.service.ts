@@ -76,6 +76,7 @@ export class InterestService {
   );
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -204,6 +205,11 @@ export class InterestService {
       console.error('Failed to delete interest entry', error);
       throw error;
     }
+
+    // Verify the DB cascade completed: reload entries and disposals from the
+    // server so local signals match the persisted state (linked disposals
+    // removed via ON DELETE CASCADE).
+    await this.load();
   }
 
   // -------------------------------------------------------------- disposals

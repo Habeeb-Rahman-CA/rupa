@@ -200,6 +200,7 @@ export class SubscriptionsService {
   );
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -486,6 +487,25 @@ export class SubscriptionsService {
         },
         ...list,
       ]);
+
+      // Proactively update pending (not yet completed) renewals to the new
+      // amount so future renewals reflect the change immediately instead of
+      // continuing with the old amount until the next payment cycle.
+      const { error: renewalUpdateError } = await this.supabase.client
+        .from('subscription_renewals')
+        .update({ amount: roundCurrency(Number(changes.amount)) })
+        .eq('subscription_id', id)
+        .neq('status', 'completed');
+      if (renewalUpdateError) {
+        console.error('Failed to update pending renewals after amount change', renewalUpdateError);
+      }
+      this._renewals.update((list) =>
+        list.map((r) =>
+          r.subscription_id === id && r.status !== 'completed'
+            ? { ...r, amount: roundCurrency(Number(changes.amount)) }
+            : r,
+        ),
+      );
     }
 
     this._subscriptions.update((list) => list.map((item) => (item.id === id ? updated : item)));
@@ -624,15 +644,51 @@ export class SubscriptionsService {
       await this.transactionsService.refresh();
       return payment;
     } catch (error) {
-      if (renewal)
-        await this.supabase.client.from('subscription_renewals').delete().eq('id', renewal.id);
+      // Compensating transaction with verification: undo everything we created,
+      // retrying and confirming each deletion so no orphaned rows remain. Never
+      // delete a user-supplied transaction (input.transaction_id) — only ones we
+      // created ourselves (createdTransaction).
+      if (renewal) {
+        await this.deleteRenewalWithVerify(renewal.id);
+      }
       if (createdTransaction) {
         try {
           await this.transactionsService.delete(createdTransaction.id);
-        } catch {}
+        } catch (delErr) {
+          console.error(
+            'Failed to roll back subscription transaction',
+            createdTransaction.id,
+            delErr,
+          );
+        }
       }
       throw error;
     }
+  }
+
+  /**
+   * Delete a subscription renewal row, retrying and verifying it is actually
+   * gone so a transient failure cannot leave an orphaned renewal behind.
+   */
+  private async deleteRenewalWithVerify(id: string): Promise<void> {
+    let lastErr: unknown = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { error } = await this.supabase.client
+        .from('subscription_renewals')
+        .delete()
+        .eq('id', id);
+      if (!error) {
+        const { data: remaining } = await this.supabase.client
+          .from('subscription_renewals')
+          .select('id')
+          .eq('id', id)
+          .maybeSingle();
+        if (!remaining) return;
+      }
+      lastErr = error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+    }
+    console.error('Failed to roll back subscription renewal', id, lastErr);
   }
 
   async delete(id: string): Promise<void> {

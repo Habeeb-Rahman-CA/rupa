@@ -193,6 +193,10 @@ interface BankReportRow extends BankAccount {
               }}</span>
               <span class="legend-pct">({{ bankVsCashMonthly().cashPct }}%)</span>
             </button>
+            <p class="bank-hint">
+              Bank spend counts direct bank-funded transactions only. Wallet spending funded by a
+              bank account is shown under Cash.
+            </p>
           </div>
         </div>
       </div>
@@ -429,8 +433,13 @@ interface BankReportRow extends BankAccount {
           @if (wallets().length > 0) {
             <button type="button" class="ob-card" (click)="openWalletsDetail()">
               <span class="micro-label">Wallet balance</span>
-              <span class="ob-value">{{ walletTotal() | signedMoney }}</span>
+              <span class="ob-value" [class.money-negative]="lowWalletCount() > 0">{{
+                walletTotal() | signedMoney
+              }}</span>
               <span class="ob-hint">{{ walletHint() }}</span>
+              @if (lowWalletCount() > 0) {
+                <span class="low-badge">{{ lowWalletCount() }} low</span>
+              }
             </button>
           }
         </section>
@@ -703,6 +712,16 @@ interface BankReportRow extends BankAccount {
       .legend-pct {
         font-size: 11px;
         color: var(--app-ink-subtle);
+      }
+      .bank-hint {
+        flex: 0 0 100%;
+        margin: 8px 0 0;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--app-bg-hover);
+        font-size: 12px;
+        color: var(--app-ink-muted);
+        line-height: 1.4;
       }
 
       .bank-list-card {
@@ -1052,6 +1071,18 @@ interface BankReportRow extends BankAccount {
         font-size: 11px;
         color: var(--app-ink-muted);
       }
+      .low-badge {
+        margin-top: 6px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+        font-size: 10.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
 
       /* ---------- Money held ------------------------------------------- */
       .held-card {
@@ -1371,7 +1402,7 @@ export class ReportsPage {
       if (!t.occurred_on || !t.occurred_on.startsWith(prefix)) continue;
       const cat = t.category_id ? catMap.get(t.category_id) : undefined;
       if (!isSavingsCategory(cat)) continue;
-      const key = t.category_id ?? '__savings__';
+      const key = t.category_id ?? '__uncategorized_savings__';
       const amt = t.direction === 'out' ? Number(t.amount) : -Number(t.amount);
       totals.set(key, (totals.get(key) ?? 0) + amt);
       sum += amt;
@@ -1382,7 +1413,8 @@ export class ReportsPage {
       .filter(([, amount]) => amount > 0)
       .map(([id, amount]) => {
         const cat = catMap.get(id);
-        const name = cat?.name ?? 'Savings';
+        const name =
+          id === '__uncategorized_savings__' ? 'Uncategorized Savings' : (cat?.name ?? 'Savings');
         return {
           id,
           name,
@@ -1441,12 +1473,20 @@ export class ReportsPage {
     const byDay = new Map<string, number>();
     for (const t of this.txService.statsTransactions()) {
       if (t.source === 'transfer' || t.source === 'wallet_recharge') continue;
-      if (t.direction !== 'out' || !t.occurred_on || !t.occurred_on.startsWith(prefix)) continue;
+      if (!t.occurred_on || !t.occurred_on.startsWith(prefix)) continue;
       const cat = t.category_id ? catMap.get(t.category_id) : undefined;
       if (cat?.kind === 'savings') continue;
-      byDay.set(t.occurred_on, (byDay.get(t.occurred_on) ?? 0) + Number(t.amount));
+      // Net refunds: an 'in' transaction against an expense category is a
+      // refund of a purchase and reduces that day's spend (mirrors
+      // computeBudgetSpent). Gross 'out' counts add to the day's total.
+      if (t.direction === 'out') {
+        byDay.set(t.occurred_on, (byDay.get(t.occurred_on) ?? 0) + Number(t.amount));
+      } else if (t.direction === 'in' && cat?.kind === 'expense') {
+        byDay.set(t.occurred_on, (byDay.get(t.occurred_on) ?? 0) - Number(t.amount));
+      }
     }
     return [...byDay.entries()]
+      .filter(([, amount]) => amount > 0)
       .map(([date, amount]) => ({ date, amount }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5);
@@ -1500,11 +1540,17 @@ export class ReportsPage {
     this.walletsService.wallets().reduce((total, wallet) => total + Number(wallet.balance), 0),
   );
 
+  /** Count of wallets whose balance is at or below their minimum balance. */
+  readonly lowWalletCount = computed(
+    () =>
+      this.walletsService
+        .wallets()
+        .filter((w) => w.minimum_balance > 0 && Number(w.balance) <= w.minimum_balance).length,
+  );
+
   readonly walletHint = computed(() => {
     const wallets = this.walletsService.wallets();
-    const low = wallets.filter(
-      (w) => w.minimum_balance > 0 && w.balance <= w.minimum_balance,
-    ).length;
+    const low = this.lowWalletCount();
     const base = `${wallets.length} wallet${wallets.length === 1 ? '' : 's'}`;
     return low > 0 ? `${base} · ${low} low balance` : base;
   });
@@ -1644,7 +1690,7 @@ export class ReportsPage {
     const catMap = this.categoryMap();
     const rows = this.monthTx()
       .filter((t) => isSavingsCategory(t.category_id ? catMap.get(t.category_id) : undefined))
-      .filter((t) => (t.category_id ?? '__savings__') === row.id)
+      .filter((t) => (t.category_id ?? '__uncategorized_savings__') === row.id)
       .map((t) => this.txRow(t, catMap));
 
     this.openDetail({

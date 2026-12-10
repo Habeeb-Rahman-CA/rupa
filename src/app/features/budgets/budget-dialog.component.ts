@@ -1,6 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -8,7 +13,11 @@ import { SNACKBAR_DURATION } from '../../core/ui/snackbar-durations';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { Budget } from '../../core/models/domain.models';
-import { BudgetsService, BudgetInput } from '../../core/services/budgets.service';
+import {
+  BudgetsService,
+  BudgetInput,
+  CategoryChangeConfirmationRequired,
+} from '../../core/services/budgets.service';
 import { CategoriesService } from '../../core/services/categories.service';
 import { DateFieldComponent } from '../../shared/components/date-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
@@ -17,6 +26,7 @@ import { BUDGET_THRESHOLDS, periodRange, toIsoDate } from '../../shared/utils/bu
 import { parseIsoDateLocal } from '../../shared/utils/date-utils';
 import { roundCurrency } from '../../shared/utils/currency-utils';
 import { errorText } from '../../shared/utils/error-utils';
+import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { iconFor } from '../../shared/utils/category-utils';
 
 export interface BudgetDialogData {
@@ -327,6 +337,7 @@ type Scope = 'overall' | 'category';
 })
 export class BudgetDialogComponent {
   private readonly ref = inject<MatDialogRef<BudgetDialogComponent>>(MatDialogRef);
+  private readonly dialog = inject(MatDialog);
   private readonly data = inject<BudgetDialogData>(MAT_DIALOG_DATA, { optional: true }) ?? {};
   private readonly budgetsService = inject(BudgetsService);
   private readonly categoriesService = inject(CategoriesService);
@@ -435,7 +446,32 @@ export class BudgetDialogComponent {
       };
 
       if (this.isEdit) {
-        await this.budgetsService.update(this.data.budget!.id, input);
+        try {
+          await this.budgetsService.update(this.data.budget!.id, input);
+        } catch (error: unknown) {
+          if (error instanceof CategoryChangeConfirmationRequired) {
+            const oldCat = this.categoriesService
+              .categories()
+              .find((c) => c.id === error.oldCategoryId);
+            const newCat = this.categoriesService
+              .categories()
+              .find((c) => c.id === error.newCategoryId);
+            const confirmed = await openConfirm(this.dialog, {
+              title: 'Change budget category?',
+              message: `This budget currently tracks ${oldCat ? oldCat.name : 'all spending'} and will now track ${newCat ? newCat.name : 'all spending'}. Its spending history will be recalculated for the new category.`,
+              confirmLabel: 'Change category',
+            });
+            if (!confirmed) {
+              this.submitting.set(false);
+              return;
+            }
+            await this.budgetsService.update(this.data.budget!.id, input, {
+              confirmCategoryChange: true,
+            });
+          } else {
+            throw error;
+          }
+        }
         this.snack.open('Budget updated.', undefined, { duration: SNACKBAR_DURATION.SHORT });
       } else {
         await this.budgetsService.create(input);

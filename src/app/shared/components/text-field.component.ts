@@ -62,6 +62,9 @@ let nextFieldId = 0;
     @if (hint()) {
       <div class="ft-hint">{{ hint() }}</div>
     }
+    @if (error()) {
+      <div class="ft-error">{{ error() }}</div>
+    }
   `,
   styles: [
     `
@@ -147,6 +150,12 @@ let nextFieldId = 0;
         font-size: 12px;
         color: var(--app-ink-muted);
       }
+      .ft-error {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--app-negative);
+        font-weight: 500;
+      }
     `,
   ],
 })
@@ -167,6 +176,7 @@ export class TextFieldComponent {
   readonly name = input<string>('');
   readonly autofocus = input<boolean>(false);
   readonly invalid = input<boolean>(false);
+  readonly error = input<string>('');
   readonly hint = input<string | undefined | null>('');
 
   readonly value = input<string | number | null>(null);

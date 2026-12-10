@@ -81,6 +81,50 @@ describe('transaction filters', () => {
     expect(result).toEqual([]);
   });
 
+  it('includes transactions on the same from/to date boundary', () => {
+    const sameDayTx = makeTransaction({ id: 'same-day', occurred_on: '2026-10-25', amount: 50 });
+    const dayBefore = makeTransaction({ id: 'day-before', occurred_on: '2026-10-24', amount: 50 });
+    const dayAfter = makeTransaction({ id: 'day-after', occurred_on: '2026-10-26', amount: 50 });
+
+    const result = filterTransactions([sameDayTx, dayBefore, dayAfter], {
+      categoryId: null,
+      fromDate: '2026-10-25',
+      toDate: '2026-10-25',
+    });
+
+    expect(result.map((transaction) => transaction.id)).toEqual(['same-day']);
+  });
+
+  it('includes transactions exactly on the fromDate boundary', () => {
+    const onFrom = makeTransaction({ id: 'on-from', occurred_on: '2026-10-20', amount: 50 });
+    const beforeFrom = makeTransaction({
+      id: 'before-from',
+      occurred_on: '2026-10-19',
+      amount: 50,
+    });
+
+    const result = filterTransactions([onFrom, beforeFrom], {
+      categoryId: null,
+      fromDate: '2026-10-20',
+      toDate: null,
+    });
+
+    expect(result.map((transaction) => transaction.id)).toEqual(['on-from']);
+  });
+
+  it('includes transactions exactly on the toDate boundary', () => {
+    const onTo = makeTransaction({ id: 'on-to', occurred_on: '2026-10-30', amount: 50 });
+    const afterTo = makeTransaction({ id: 'after-to', occurred_on: '2026-10-31', amount: 50 });
+
+    const result = filterTransactions([onTo, afterTo], {
+      categoryId: null,
+      fromDate: null,
+      toDate: '2026-10-30',
+    });
+
+    expect(result.map((transaction) => transaction.id)).toEqual(['on-to']);
+  });
+
   it('filters wallet spending through its built-in wallet category', () => {
     const result = filterTransactions(
       [

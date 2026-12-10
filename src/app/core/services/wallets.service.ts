@@ -69,6 +69,7 @@ export class WalletsService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -369,9 +370,15 @@ export class WalletsService {
       const created = await this.categoriesService.create(WALLET_SPENDING_CATEGORY_NAME, 'expense');
       return created?.id ?? findId();
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('already exists')) {
+        // The unique constraint on (owner_id, name, kind) prevented a
+        // duplicate — another tab created the category concurrently.
+        // Re-read to get its id instead of failing the transaction.
+        await this.categoriesService.load().catch(() => undefined);
+        return findId();
+      }
       console.error('Could not ensure the Wallet spending category', err);
-      // The category may already exist (e.g. created from another tab) —
-      // re-read the list and use it before giving up.
       await this.categoriesService.load().catch(() => undefined);
       return findId();
     }

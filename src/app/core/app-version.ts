@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.4';
+export const APP_VERSION = '1.1.5';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,11 +24,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Bug fixes',
-    body: 'Password reset no longer leaks email existence. Session restore no longer signs you out on network errors. Bank/wallet/person deletion blocked when linked data exists. Subscription-linked transactions can’t be deleted directly. Budget thresholds validated before save.',
+    title: 'Safer transactions',
+    body: 'Bank expenses can’t overdraw your account. Linked accounts, categories, wallets, and people can’t be deleted if they have related data.',
   },
   {
-    title: 'Optimized',
-    body: 'Session restore retries on transient errors. Money-held delete reconciles balance from server on failure. Interest disposal is now atomic (all-or-nothing). Push notifications cleaned up on sign-out.',
+    title: 'Clearer errors',
+    body: 'Camera permission, push setup, insufficient funds, duplicate people, and invalid profile values now show friendly messages instead of failing silently.',
+  },
+  {
+    title: 'Better reports',
+    body: 'Bank spend vs cash is split out, wallets below minimum balance are flagged, and uncategorized savings show separately.',
   },
 ];

@@ -42,6 +42,7 @@ export class BankAccountsService {
   }
 
   constructor() {
+    this.auth.registerOnSignOut(() => this.clear());
     effect(() => {
       if (this.auth.isAuthenticated()) {
         void this.load();
@@ -336,6 +337,39 @@ export class BankAccountsService {
     if (linked?.length > 0) {
       throw new Error(
         'Cannot delete this account — it still has linked transactions. Re-assign or delete them first.',
+      );
+    }
+
+    // Block deletion if this account is the source or destination of any
+    // transfer — the FK uses ON DELETE RESTRICT, so the DB will reject it
+    // anyway. Surface a friendly message before hitting the database.
+    const { data: linkedTransfers, error: transferError } = await this.supabase.client
+      .from('transfers')
+      .select('id')
+      .eq('owner_id', ownerId)
+      .or(`source_account_id.eq.${id},destination_account_id.eq.${id}`)
+      .limit(1);
+    if (transferError) throw transferError;
+    if (linkedTransfers?.length > 0) {
+      throw new Error(
+        'Cannot delete this account — it is used by linked transfers. Remove those transfers first.',
+      );
+    }
+
+    // Block deletion if any money-held records reference this account —
+    // bank_account_id is ON DELETE SET NULL, so the DB will allow it but
+    // the record loses its payment-mode context. Surface a friendly
+    // message before hitting the database.
+    const { data: linkedMoneyHeld, error: moneyHeldError } = await this.supabase.client
+      .from('money_held_transactions')
+      .select('id')
+      .eq('owner_id', ownerId)
+      .eq('bank_account_id', id)
+      .limit(1);
+    if (moneyHeldError) throw moneyHeldError;
+    if (linkedMoneyHeld?.length > 0) {
+      throw new Error(
+        'Cannot delete this account — it is used by money-held records. Remove those records first.',
       );
     }
 

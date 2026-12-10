@@ -72,6 +72,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           <div class="entries-head">
             <span class="micro-label">Entries</span>
             <span class="entries-total">
+              {{ selectedEntries().size }} of {{ entries().length }} selected •
               {{ totalOut() | signedMoney: 'out' }} spent •
               {{ totalIn() | signedMoney: 'in' }} income
             </span>
@@ -84,6 +85,12 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           @for (entry of entries(); track entryIdx(entry, $index); let i = $index) {
             <div class="entry-card">
               <div class="entry-head">
+                <input
+                  type="checkbox"
+                  [checked]="selectedEntries().has(i)"
+                  (change)="toggleEntry(i)"
+                  [attr.aria-label]="'Include entry ' + (i + 1)"
+                />
                 <span class="micro-label">Entry {{ i + 1 }}</span>
                 <button
                   type="button"
@@ -147,7 +154,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           mat-flat-button
           color="primary"
           type="button"
-          [disabled]="busy() || entries().length === 0 || !valid()"
+          [disabled]="busy() || selectedEntries().size === 0 || !valid()"
           (click)="confirm()"
         >
           @if (busy()) {
@@ -155,7 +162,11 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           } @else {
             <lucide-icon name="check" />
           }
-          <span>Add {{ entries().length }} entr{{ entries().length === 1 ? 'y' : 'ies' }}</span>
+          <span
+            >Add {{ selectedEntries().size }} entr{{
+              selectedEntries().size === 1 ? 'y' : 'ies'
+            }}</span
+          >
         </button>
       </mat-dialog-actions>
     </div>
@@ -252,6 +263,13 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
         justify-content: space-between;
         gap: 8px;
         min-height: 28px;
+      }
+      .entry-head input[type='checkbox'] {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+        accent-color: var(--app-accent);
+        margin: 0;
       }
       .remove-btn {
         display: grid;
@@ -379,6 +397,9 @@ export class VoicePreviewComponent {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
 
+  /** Indices of entries the user has chosen to save. Starts with all selected. */
+  readonly selectedEntries = signal(new Set<number>(this.data.entries.map((_, i) => i)));
+
   readonly DIRECTION_OPTIONS = DIRECTION_OPTIONS;
 
   readonly directionOptions = () => DIRECTION_OPTIONS;
@@ -496,6 +517,22 @@ export class VoicePreviewComponent {
     const entries = this.entries();
     entries.splice(index, 1);
     this.entries.set([...entries]);
+    // Rebuild selection set with indices shifted down after removal.
+    const next = new Set<number>();
+    for (const idx of this.selectedEntries()) {
+      if (idx < index) next.add(idx);
+      else if (idx > index) next.add(idx - 1);
+    }
+    this.selectedEntries.set(next);
+  }
+
+  toggleEntry(index: number): void {
+    this.selectedEntries.update((sel) => {
+      const next = new Set(sel);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
   }
 
   readonly totalOut = computed(() =>
@@ -505,7 +542,10 @@ export class VoicePreviewComponent {
     this.entries().reduce((sum, e) => (e.direction === 'in' ? sum + e.amount : sum), 0),
   );
 
-  readonly valid = computed(() => this.entries().every((e) => e.amount > 0));
+  readonly valid = computed(() => {
+    const sel = this.selectedEntries();
+    return sel.size > 0 && [...sel].every((i) => this.entries()[i]?.amount > 0);
+  });
 
   close(): void {
     this.ref.close(null);
@@ -516,9 +556,12 @@ export class VoicePreviewComponent {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const entries = this.entries().filter((e) => e.amount > 0);
+      const selected = this.selectedEntries();
+      const entries = this.entries()
+        .filter((_, i) => selected.has(i))
+        .filter((e) => e.amount > 0);
       if (entries.length === 0) {
-        this.error.set('Add at least one valid entry with an amount greater than zero.');
+        this.error.set('Select at least one valid entry with an amount greater than zero.');
         return;
       }
       this.ref.close(entries);

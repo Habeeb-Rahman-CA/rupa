@@ -24,10 +24,11 @@ export type PushCategoryState = 'on' | 'off' | 'unknown';
  *  - `unsupported` — the browser has no Notification/Push/service-worker APIs
  *  - `dev`         — service worker disabled (dev build); push runs in prod
  *  - `denied`      — the user blocked notifications (site settings must be used)
+ *  - `misconfigured` — the server has no VAPID keys configured; push cannot work
  *  - `off`         — no subscription yet (permission may or may not be granted)
  *  - `active`      — permission granted and this device is subscribed
  */
-export type PushStatus = 'unsupported' | 'dev' | 'denied' | 'off' | 'active';
+export type PushStatus = 'unsupported' | 'dev' | 'denied' | 'misconfigured' | 'off' | 'active';
 
 /**
  * Owns everything push-related on the client:
@@ -73,13 +74,31 @@ export class PushService {
   readonly weeklyExpenseEnabled = signal(true);
   readonly monthlyExpenseEnabled = signal(true);
 
+  /** Per-category busy flags — prevents rapid concurrent toggles from
+   *  desyncing the client signal with the server. */
+  private readonly categoryBusy = signal<Record<PushCategory, boolean>>({
+    renewals: false,
+    low_balance: false,
+    budget: false,
+    daily_expense: false,
+    daily_confirm: false,
+    weekly_expense: false,
+    monthly_expense: false,
+  });
+
   readonly status = computed<PushStatus>(() => {
     if (!this.isSupported) return 'unsupported';
+    if (!environment.vapidPublicKey) return 'misconfigured';
     if (!this.swPush.isEnabled) return 'dev';
     if (this.permission() === 'denied') return 'denied';
     if (this.permission() === 'granted' && this.hasSubscription()) return 'active';
     return 'off';
   });
+
+  /** Returns true while a server upsert for `category` is in flight. */
+  isCategoryBusy(category: PushCategory): boolean {
+    return this.categoryBusy()[category] ?? false;
+  }
 
   readonly renewalsState = computed<PushCategoryState>(() =>
     this.renewalsEnabled() ? 'on' : 'off',
@@ -325,11 +344,15 @@ export class PushService {
   // ------------------------------------------------------------ preferences
 
   async setCategory(category: PushCategory, enabled: boolean): Promise<void> {
+    // Guard against rapid concurrent toggles for the same category.
+    if (this.categoryBusy()[category]) return;
+
     const signal_ = this.categorySignals[category];
     const previous = signal_();
     signal_.set(enabled);
     const userId = this.auth.user()?.id;
     if (!userId) return;
+    this.categoryBusy.update((busy) => ({ ...busy, [category]: true }));
     try {
       const { error } = await this.supabase.client.from('push_preferences').upsert(
         {
@@ -343,7 +366,9 @@ export class PushService {
       if (error) throw error;
     } catch (error: unknown) {
       signal_.set(previous);
-      this.message.set(errorText(error, 'Couldn’t save the notification setting.'));
+      this.message.set(errorText(error, "Couldn't save the notification setting."));
+    } finally {
+      this.categoryBusy.update((busy) => ({ ...busy, [category]: false }));
     }
   }
 

@@ -114,6 +114,23 @@ begin
     where id = p_bank_account_id and owner_id = p_owner_id
     for update;
 
+    -- Sufficient funds check: a bank-mode expense cannot drive the account
+    -- balance negative.
+    if p_direction = 'out' then
+      declare
+        current_balance numeric(14,2);
+      begin
+        select balance into current_balance
+        from public.bank_accounts
+        where id = p_bank_account_id and owner_id = p_owner_id;
+
+        if current_balance < delta then
+          raise exception 'Insufficient funds: account balance (%) is less than the transaction amount (%).',
+            current_balance, delta using errcode = 'P0001';
+        end if;
+      end;
+    end if;
+
     if p_direction = 'in' then
       update public.bank_accounts
       set balance = balance + delta

@@ -280,7 +280,10 @@ type Range = 'week' | 'month' | 'year';
       .hero-amount {
         margin-top: 4px;
         /* font-size is bound inline (balanceFontSize) so long values shrink
-           instead of hitting the ellipsis. */
+           instead of hitting the ellipsis. overflow-wrap is a safety net for
+           extremely long values (e.g. 20+ digits) so they break instead of
+           overflowing the card or becoming unreadable. The title tooltip still
+           exposes the exact value on hover. */
         font-weight: 700;
         letter-spacing: -0.02em;
         color: var(--app-ink);
@@ -288,6 +291,7 @@ type Range = 'week' | 'month' | 'year';
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        overflow-wrap: break-word;
       }
       .hero-amount.money-negative {
         color: var(--app-negative);
@@ -668,27 +672,34 @@ export class DashboardPage {
         const cat = t.category_id ? catMap.get(t.category_id) : undefined;
         const isSavings = isSavingsCategory(cat);
         const isTransfer = t.source === 'transfer';
-        const label = isTransfer
-          ? t.direction === 'in'
-            ? 'Transfer in'
-            : 'Transfer out'
-          : t.source === 'wallet_spend'
-            ? 'Wallet spending'
-            : (cat?.name ?? (t.direction === 'in' ? 'Income' : 'Expense'));
+        const categoryDeleted = t.category_id && !cat;
+        const label = categoryDeleted
+          ? 'Uncategorized'
+          : isTransfer
+            ? t.direction === 'in'
+              ? 'Transfer in'
+              : 'Transfer out'
+            : t.source === 'wallet_spend'
+              ? 'Wallet spending'
+              : (cat?.name ?? (t.direction === 'in' ? 'Income' : 'Expense'));
         return {
           ...t,
           label,
           isSavings,
-          icon: isTransfer
-            ? 'arrow-left-right'
-            : t.source === 'wallet_spend'
-              ? 'wallet'
-              : getCategoryIcon(label),
-          color: isTransfer
-            ? 'var(--app-accent)'
-            : t.source === 'wallet_spend'
-              ? 'var(--app-ink-muted)'
-              : getCategoryColor(label),
+          icon: categoryDeleted
+            ? 'archive'
+            : isTransfer
+              ? 'arrow-left-right'
+              : t.source === 'wallet_spend'
+                ? 'wallet'
+                : getCategoryIcon(label),
+          color: categoryDeleted
+            ? 'var(--app-ink-muted)'
+            : isTransfer
+              ? 'var(--app-accent)'
+              : t.source === 'wallet_spend'
+                ? 'var(--app-ink-muted)'
+                : getCategoryColor(label),
         };
       });
   });
@@ -884,7 +895,10 @@ export class DashboardPage {
     return [...totals.entries()]
       .map(([id, amount]) => ({
         id,
-        name: id === '__wallet_spending__' ? 'Wallet spending' : (catMap.get(id)?.name ?? 'Other'),
+        name:
+          id === '__wallet_spending__'
+            ? 'Wallet spending'
+            : (catMap.get(id)?.name ?? 'Uncategorized'),
         amount,
       }))
       .sort((a, b) => b.amount - a.amount)
@@ -899,6 +913,7 @@ export class DashboardPage {
   txLabel(t: Transaction): string {
     const cat = this.categoriesService.categories().find((c) => c.id === t.category_id);
     if (cat) return cat.name;
+    if (t.category_id) return 'Uncategorized';
     if (t.source === 'transfer') return t.direction === 'in' ? 'Transfer in' : 'Transfer out';
     if (t.source === 'wallet_spend') return 'Wallet spending';
     return t.direction === 'in' ? 'Income' : 'Expense';

@@ -69,7 +69,7 @@ type Stage = 'select' | 'password' | 'confirm';
                   <span class="group-name">
                     {{ group.label }}
                     @if (isForced(group.id)) {
-                      <span class="linked-chip">linked</span>
+                      <span class="linked-chip">linked — required</span>
                     }
                   </span>
                   <span class="group-desc">{{ group.hint }}</span>
@@ -103,6 +103,18 @@ type Stage = 'select' | 'password' | 'confirm';
             Linked groups are required by the selection and are removed together with it — they’re
             checked for you. Your account and sign-in are not affected.
           </p>
+
+          @if (forcedGroups().length > 0) {
+            <div class="forced-warning">
+              <lucide-icon name="alert-triangle" />
+              <span class="forced-message">
+                {{ forcedGroups().length }} more group{{
+                  forcedGroups().length === 1 ? '' : 's'
+                }}
+                will be deleted too: {{ forcedLabels() }}
+              </span>
+            </div>
+          }
         }
 
         @if (stage() === 'password') {
@@ -339,12 +351,32 @@ type Stage = 'select' | 'password' | 'confirm';
       .linked-chip {
         padding: 2px 7px;
         border-radius: 999px;
-        background: var(--app-input-bg);
-        color: var(--app-ink-muted);
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
         font-size: 9.5px;
         font-weight: 700;
         letter-spacing: 0.05em;
         text-transform: uppercase;
+      }
+
+      .forced-warning {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--app-negative-soft);
+        color: var(--app-negative);
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.35;
+        margin-top: 8px;
+      }
+      .forced-warning lucide-icon {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+        margin-top: 1px;
       }
 
       /* ---- password / confirm stages ---- */
@@ -438,6 +470,18 @@ export class ResetDataDialogComponent {
     parts.push(`${db} data group${db === 1 ? '' : 's'}`);
     if (this.device()) parts.push('device data');
     return parts.join(' + ');
+  });
+
+  readonly forcedGroups = computed<ResetGroupId[]>(() => {
+    const base = this.base();
+    return this.allGroupIds.filter((id) => this.reset.isForced(base, id));
+  });
+
+  readonly forcedLabels = computed<string>(() => {
+    const labels = this.forcedGroups()
+      .map((id) => this.reset.groups.find((g) => g.id === id)?.label)
+      .filter(Boolean);
+    return labels.join(', ');
   });
 
   readonly canContinue = computed(() => this.base().size > 0 || this.device());

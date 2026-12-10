@@ -35,6 +35,15 @@ export interface ResetGroupDef {
 const FORCE_MAP: Readonly<Record<ResetGroupId, readonly ResetGroupId[]>> = {
   transactions: ['debts', 'transfers'],
   people: ['debts', 'money_held'],
+  // cards (bank_accounts) → transfers, interest, wallets:
+  //   transfers.source_account_id / destination_account_id reference
+  //   bank_accounts ON DELETE RESTRICT.
+  //   interest_entries.bank_account_id is NOT NULL ON DELETE RESTRICT —
+  //   every interest entry is tied to a bank account, so when ALL cards are
+  //   deleted every interest entry must go too (it cannot reference a
+  //   deleted account). Interest cannot be kept independently of cards.
+  //   wallets funded by a card can't be kept either — partial
+  //   wallet-ledger deletion could drive wallets.balance below its >= 0 check.
   cards: ['transfers', 'interest', 'wallets'],
   debts: [],
   wallets: [],
