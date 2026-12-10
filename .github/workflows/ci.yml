@@ -30,61 +30,62 @@ jobs:
         run: npm run format:check
 
       - name: Security check — views must use security_invoker
-        run: python3 - <<'EOF'
-import re, sys
-from pathlib import Path
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          from pathlib import Path
 
-# Every CREATE VIEW / CREATE OR REPLACE VIEW in db/migrations/*.sql
-# must declare WITH (security_invoker = true), otherwise RLS is bypassed
-# and the view runs as its owner, exposing all users' rows.
-# Migration files are processed in numeric order; a view recreated later
-# WITH security_invoker = true fixes an earlier definition without it,
-# so only the FINAL definition of each view matters.
+          # Every CREATE VIEW / CREATE OR REPLACE VIEW in db/migrations/*.sql
+          # must declare WITH (security_invoker = true), otherwise RLS is bypassed
+          # and the view runs as its owner, exposing all users' rows.
+          # Migration files are processed in numeric order; a view recreated later
+          # WITH security_invoker = true fixes an earlier definition without it,
+          # so only the FINAL definition of each view matters.
 
-migrations = sorted(Path("db/migrations").glob("*.sql"))
-view_status = {}   # view_name -> "ok" | "bad"
-view_file = {}     # view_name -> "file:line"
+          migrations = sorted(Path("db/migrations").glob("*.sql"))
+          view_status = {}   # view_name -> "ok" | "bad"
+          view_file = {}     # view_name -> "file:line"
 
-view_re = re.compile(
-    r'create\s+(or\s+replace\s+)?view\s+([a-zA-Z_][a-zA-Z0-9_.]*)',
-    re.IGNORECASE,
-)
-security_invoker_re = re.compile(r'security_invoker\s*=\s*true', re.IGNORECASE)
+          view_re = re.compile(
+              r'create\s+(or\s+replace\s+)?view\s+([a-zA-Z_][a-zA-Z0-9_.]*)',
+              re.IGNORECASE,
+          )
+          security_invoker_re = re.compile(r'security_invoker\s*=\s*true', re.IGNORECASE)
 
-for f in migrations:
-    text = f.read_text()
-    lines = text.split("\n")
-    for i, line in enumerate(lines):
-        m = view_re.search(line)
-        if not m:
-            continue
-        view_name = m.group(2)
-        # Collect text from CREATE VIEW line up to (and including) the AS keyword
-        block_lines = [line]
-        for j in range(i, len(lines)):
-            if j > i:
-                block_lines.append(lines[j])
-            if re.search(r'\bas\b', lines[j], re.IGNORECASE):
-                break
-        block = " ".join(block_lines)
-        if security_invoker_re.search(block):
-            view_status[view_name] = "ok"
-        else:
-            view_status[view_name] = "bad"
-        view_file[view_name] = f"{f}:{i + 1}"
+          for f in migrations:
+              text = f.read_text()
+              lines = text.split("\n")
+              for i, line in enumerate(lines):
+                  m = view_re.search(line)
+                  if not m:
+                      continue
+                  view_name = m.group(2)
+                  # Collect text from CREATE VIEW line up to (and including) the AS keyword
+                  block_lines = [line]
+                  for j in range(i, len(lines)):
+                      if j > i:
+                          block_lines.append(lines[j])
+                      if re.search(r'\bas\b', lines[j], re.IGNORECASE):
+                          break
+                  block = " ".join(block_lines)
+                  if security_invoker_re.search(block):
+                      view_status[view_name] = "ok"
+                  else:
+                      view_status[view_name] = "bad"
+                  view_file[view_name] = f"{f}:{i + 1}"
 
-failures = 0
-for view_name, status in view_status.items():
-    if status == "bad":
-        print(f"ERROR: view `{view_name}` (last defined at {view_file[view_name]}) "
-              f"lacks security_invoker = true")
-        failures = 1
+          failures = 0
+          for view_name, status in view_status.items():
+              if status == "bad":
+                  print(f"ERROR: view `{view_name}` (last defined at {view_file[view_name]}) "
+                        f"lacks security_invoker = true")
+                  failures = 1
 
-if failures:
-    print("::error::One or more views lack security_invoker = true in their final definition.")
-    sys.exit(1)
-print("All views have security_invoker = true.")
-EOF
+          if failures:
+              print("::error::One or more views lack security_invoker = true in their final definition.")
+              sys.exit(1)
+          print("All views have security_invoker = true.")
+          EOF
 
       - name: Build
         run: npm run build
