@@ -11,6 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { Router } from '@angular/router';
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -165,7 +166,7 @@ export interface DayGroup {
       </section>
     }
 
-    @if (isLoading() && transactions().length === 0) {
+    @if (isLoading()) {
       <app-loading-state label="Loading transactions…" />
     } @else if (groups().length === 0) {
       <app-empty-state
@@ -197,7 +198,11 @@ export interface DayGroup {
 
           <ul class="tx-list">
             @for (t of g.items; track t.id) {
-              <app-swipeable-row (delete)="confirmRemove(t)" [disabled]="isLinked(t)">
+              <app-swipeable-row
+                (delete)="confirmRemove(t)"
+                (tap)="onTxTap(t)"
+                [disabled]="isLinked(t)"
+              >
                 <div class="tx-row">
                   <div class="tx-icon" [style.background]="t.color" style="position: relative;">
                     <lucide-icon [name]="t.icon" />
@@ -420,6 +425,7 @@ export class TransactionsPage {
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly router = inject(Router);
 
   @ViewChild('loadSentinel') set loadSentinel(el: ElementRef | undefined) {
     this.sentinelEl = el;
@@ -631,6 +637,11 @@ export class TransactionsPage {
     return t.source === 'transfer' || t.source === 'wallet_recharge' || t.source === 'wallet_spend';
   }
 
+  onTxTap(t: EnrichedTransaction): void {
+    // Tap on row content navigates to transaction details.
+    // Route target to be wired when a detail page exists.
+  }
+
   async confirmRemove(t: EnrichedTransaction): Promise<void> {
     if (this.isLinked(t)) {
       this.snack.open('This linked entry must be managed from its dedicated screen.', undefined, {
@@ -640,7 +651,7 @@ export class TransactionsPage {
     }
     const ok = await openConfirm(this.dialog, {
       title: 'Delete transaction?',
-      message: `Are you sure you want to delete ${t.label} entry of ₹${t.amount}?`,
+      message: `Are you sure you want to delete ${t.label} entry of ₹${Number(t.amount).toFixed(2)}?`,
       confirmLabel: 'Delete',
       destructive: true,
       icon: 'trash-2',

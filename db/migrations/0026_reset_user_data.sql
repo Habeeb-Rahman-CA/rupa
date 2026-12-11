@@ -24,7 +24,7 @@
 --     temporarily leave returned > received.
 -- =============================================================================
 
-create or replace function public.reset_user_data(p_tables text[])
+create or replace function public.reset_user_data(p_tables text[], p_confirm text)
 returns jsonb
 language plpgsql
 security definer
@@ -44,9 +44,21 @@ begin
     raise exception 'Not signed in.' using errcode = 'P0001';
   end if;
 
+  -- Require an explicit confirmation token so the RPC cannot be invoked
+  -- accidentally (e.g. from the SQL console) and delete data without intent.
+  if p_confirm <> 'yes_i_understand_data_will_be_deleted' then
+    raise exception 'Reset not confirmed. Pass p_confirm = ''yes_i_understand_data_will_be_deleted'' to proceed.'
+      using errcode = 'P0001';
+  end if;
+
   if p_tables is null or cardinality(p_tables) = 0 then
     raise exception 'No data groups selected.' using errcode = 'P0001';
   end if;
+
+  -- Guard against long-running deletes on large accounts: abort rather than
+  -- holding locks indefinitely. The client retries with smaller batches if
+  -- this fires.
+  perform set_config('statement_timeout', '30s', true);
 
   -- Whitelist: no arbitrary table names ever reach a DELETE.
   if exists (
@@ -54,7 +66,7 @@ begin
       where t not in (
       'transactions', 'debts', 'cards', 'wallets', 'transfers', 'money_held',
       'subscriptions', 'interest', 'budgets', 'categories', 'people',
-      'app_settings', 'notification_history'
+      'app_settings', 'notification_history', 'ai_conversations', 'ai_messages'
     )
   ) then
     raise exception 'Unknown data group.' using errcode = 'P0001';
@@ -180,40 +192,53 @@ begin
     and w.owner_id = v_uid;
 
   -- ---------------------------------------------------------------------
-  -- 3. Delete in dependency order.
+  -- 3. Delete in dependency order (batched to avoid long-running statements).
   -- ---------------------------------------------------------------------
 
+  -- notification_history: small table typically, single delete is fine.
   if 'notification_history' = any(v_sel) then
     delete from public.push_notification_log where owner_id = v_uid;
     get diagnostics v_n = row_count;
     v_counts := v_counts || jsonb_build_object('push_notification_log', v_n);
   end if;
 
-  if 'app_settings' = any(v_sel) then
-    delete from public.app_settings where owner_id = v_uid;
-    get diagnostics v_n = row_count;
-    v_counts := v_counts || jsonb_build_object('app_settings', v_n);
-  end if;
-
+  -- subscriptions: cascades to renewals / price_changes / payments.
   if 'subscriptions' = any(v_sel) then
-    -- price changes / renewals / payments cascade.
     delete from public.subscriptions where owner_id = v_uid;
     get diagnostics v_n = row_count;
     v_counts := v_counts || jsonb_build_object('subscriptions', v_n);
   end if;
 
+  -- wallet_transactions: batched in chunks of 5000.
   if cardinality(v_wt_ids) > 0 then
-    delete from public.wallet_transactions
-    where owner_id = v_uid and id = any(v_wt_ids);
-    get diagnostics v_n = row_count;
-    v_counts := v_counts || jsonb_build_object('wallet_transactions', v_n);
+    loop
+      delete from public.wallet_transactions
+      where owner_id = v_uid and id = any(
+        select id from public.wallet_transactions
+        where owner_id = v_uid and id = any(v_wt_ids)
+        order by id limit 5000
+      );
+      get diagnostics v_n = row_count;
+      exit when v_n = 0;
+    end loop;
+    v_counts := v_counts || jsonb_build_object('wallet_transactions', 
+      coalesce((v_counts->>'wallet_transactions')::int, 0) + v_n);
   end if;
 
+  -- transfers: batched in chunks of 5000.
   if cardinality(v_transfer_ids) > 0 then
-    delete from public.transfers
-    where owner_id = v_uid and id = any(v_transfer_ids);
-    get diagnostics v_n = row_count;
-    v_counts := v_counts || jsonb_build_object('transfers', v_n);
+    loop
+      delete from public.transfers
+      where owner_id = v_uid and id = any(
+        select id from public.transfers
+        where owner_id = v_uid and id = any(v_transfer_ids)
+        order by id limit 5000
+      );
+      get diagnostics v_n = row_count;
+      exit when v_n = 0;
+    end loop;
+    v_counts := v_counts || jsonb_build_object('transfers', 
+      coalesce((v_counts->>'transfers')::int, 0) + v_n);
   end if;
 
   if 'interest' = any(v_sel) then
@@ -243,11 +268,20 @@ begin
     v_counts := v_counts || jsonb_build_object('debts', v_n);
   end if;
 
+  -- transactions: batched in chunks of 5000 (typically the largest table).
   if cardinality(v_tx_ids) > 0 then
-    delete from public.transactions
-    where owner_id = v_uid and id = any(v_tx_ids);
-    get diagnostics v_n = row_count;
-    v_counts := v_counts || jsonb_build_object('transactions', v_n);
+    loop
+      delete from public.transactions
+      where owner_id = v_uid and id = any(
+        select id from public.transactions
+        where owner_id = v_uid and id = any(v_tx_ids)
+        order by id limit 5000
+      );
+      get diagnostics v_n = row_count;
+      exit when v_n = 0;
+    end loop;
+    v_counts := v_counts || jsonb_build_object('transactions', 
+      coalesce((v_counts->>'transactions')::int, 0) + v_n);
   end if;
 
   if 'wallets' = any(v_sel) then
@@ -286,6 +320,13 @@ begin
     v_counts := v_counts || jsonb_build_object('app_settings', v_n);
   end if;
 
+  if 'ai_conversations' = any(v_sel) then
+    -- ai_messages cascade via ON DELETE CASCADE from ai_conversations.
+    delete from public.ai_conversations where owner_id = v_uid;
+    get diagnostics v_n = row_count;
+    v_counts := v_counts || jsonb_build_object('ai_conversations', v_n);
+  end if;
+
   return jsonb_build_object(
     'tables',  to_jsonb(v_sel),
     'deleted', v_counts
@@ -297,5 +338,5 @@ $$;
 -- Permissions
 -- ---------------------------------------------------------------------------- -
 
-grant execute on function public.reset_user_data(text[]) to authenticated;
-revoke execute on function public.reset_user_data(text[]) from public, anon;
+grant execute on function public.reset_user_data(text[], text) to authenticated;
+revoke execute on function public.reset_user_data(text[], text) from public, anon;

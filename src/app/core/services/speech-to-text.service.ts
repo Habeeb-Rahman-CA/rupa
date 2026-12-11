@@ -106,7 +106,7 @@ export class SpeechToTextService {
 
     const apiKey = this.settings.sttApiKey();
     if (!apiKey) {
-      throw new Error('Voice transcription is not configured for this app.');
+      throw new Error('Voice transcription is not configured.');
     }
 
     const kind = resolveProviderKind(this.settings.sttProvider());

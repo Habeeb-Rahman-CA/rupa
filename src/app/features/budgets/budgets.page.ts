@@ -311,6 +311,12 @@ function monthRange(year: number, month: number): { start: string; end: string }
             <div class="history-row">
               <div class="history-copy">
                 <span class="history-name">{{ row.budget.name }}</span>
+                @if (successorFor(row.budget) && row.budget.recurring) {
+                  <span class="history-rolled">
+                    <lucide-icon name="refresh-cw" size="14" />
+                    Rolled forward → {{ successorFor(row.budget)!.start_date | date: 'MMM d, y' }}
+                  </span>
+                }
                 <span class="history-meta">
                   {{ row.budget.start_date | date: 'MMM d' }} –
                   {{ row.budget.end_date | date: 'MMM d, y' }}
@@ -655,6 +661,21 @@ function monthRange(year: number, month: number): { start: string; end: string }
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      .history-rolled {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 4px;
+        color: var(--app-accent);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .history-rolled lucide-icon {
+        width: 12px;
+        height: 12px;
+        flex: 0 0 auto;
+      }
       .history-end {
         display: flex;
         align-items: center;
@@ -763,5 +784,20 @@ export class BudgetsPage {
   private categoryFor(budget: Budget): Category | undefined {
     if (!budget.category_id) return undefined;
     return this.categoriesService.categories().find((c) => c.id === budget.category_id);
+  }
+
+  /** The budget that was rolled forward from `historical`, if any. */
+  successorFor(historical: Budget): Budget | undefined {
+    const dayAfterEnd = new Date(historical.end_date);
+    dayAfterEnd.setDate(dayAfterEnd.getDate() + 1);
+    const nextStart = dayAfterEnd.toISOString().slice(0, 10);
+
+    return this.rows().find(
+      (b) =>
+        !b.budget.is_historical &&
+        b.budget.name === historical.name &&
+        b.budget.category_id === historical.category_id &&
+        b.budget.start_date === nextStart,
+    )?.budget;
   }
 }

@@ -14,6 +14,7 @@ import { ProfileDialogComponent } from './profile-dialog.component';
 import { MpinService } from '../../core/services/mpin.service';
 import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
 import { ResetDataDialogComponent } from './reset-data-dialog.component';
+import { ResetDataService } from '../../core/services/reset-data.service';
 import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
 
 const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
@@ -377,6 +378,9 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         >
           <lucide-icon name="trash-2" /> Reset data
         </button>
+        <button mat-flat-button type="button" class="pill-btn" (click)="exportData()">
+          <lucide-icon name="download" /> Export data
+        </button>
       </div>
     </section>
   `,
@@ -648,6 +652,7 @@ export class SettingsPage {
     return t === 'light' ? 'Light' : t === 'dark' ? 'Dark' : 'System';
   });
   readonly auth = inject(AuthService);
+  private readonly resetData = inject(ResetDataService);
   readonly mpin = inject(MpinService);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
@@ -700,6 +705,24 @@ export class SettingsPage {
 
   openResetDialog(): void {
     this.dialog.open(ResetDataDialogComponent, { disableClose: true });
+  }
+
+  async exportData(): Promise<void> {
+    try {
+      const blob = await this.resetData.exportUserData();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rupa-data-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      // eslint-disable-next-line no-console
+      console.error('Export failed', err);
+      alert('Could not export data. Please try again.');
+    }
   }
 
   setAutoLock(seconds: number): void {

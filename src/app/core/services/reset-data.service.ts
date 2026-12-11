@@ -19,7 +19,9 @@ export type ResetGroupId =
   | 'categories'
   | 'people'
   | 'app_settings'
-  | 'notification_history';
+  | 'notification_history'
+  | 'ai_conversations'
+  | 'ai_messages';
 
 export interface ResetGroupDef {
   id: ResetGroupId;
@@ -33,9 +35,13 @@ export interface ResetGroupDef {
  * Mirrors the closure block in db/migrations/0026_reset_user_data.sql.
  */
 const FORCE_MAP: Readonly<Record<ResetGroupId, readonly ResetGroupId[]>> = {
-  transactions: ['debts', 'transfers'],
+  transactions: ['debts', 'transfers', 'subscriptions'],
+  //   subscriptions → subscription_payments.transaction_id references
+  //   transactions ON DELETE SET NULL. Force-including subscriptions lets
+  //   subscription_payments cascade-delete via their subscription_id FK
+  //   (ON DELETE CASCADE) instead of being orphaned with a NULL transaction_id.
   people: ['debts', 'money_held'],
-  // cards (bank_accounts) → transfers, interest, wallets:
+  // cards (bank_accounts) → transfers, interest, wallets, transactions:
   //   transfers.source_account_id / destination_account_id reference
   //   bank_accounts ON DELETE RESTRICT.
   //   interest_entries.bank_account_id is NOT NULL ON DELETE RESTRICT —
@@ -44,7 +50,11 @@ const FORCE_MAP: Readonly<Record<ResetGroupId, readonly ResetGroupId[]>> = {
   //   deleted account). Interest cannot be kept independently of cards.
   //   wallets funded by a card can't be kept either — partial
   //   wallet-ledger deletion could drive wallets.balance below its >= 0 check.
-  cards: ['transfers', 'interest', 'wallets'],
+  //   transactions.bank_account_id is ON DELETE SET NULL, so deleting all
+  //   cards silently nulls the account reference on every transaction that
+  //   used a deleted account. Force-including transactions prevents that
+  //   silent data-loss context.
+  cards: ['transfers', 'interest', 'wallets', 'transactions'],
   debts: [],
   wallets: [],
   transfers: [],
@@ -55,6 +65,8 @@ const FORCE_MAP: Readonly<Record<ResetGroupId, readonly ResetGroupId[]>> = {
   categories: [],
   app_settings: [],
   notification_history: [],
+  ai_conversations: ['ai_messages'],
+  ai_messages: [],
 };
 
 /**
@@ -99,12 +111,22 @@ export class ResetDataService {
     {
       id: 'app_settings',
       label: 'App settings',
-      hint: 'AI provider config. Push notification history is kept separate.',
+      hint: 'AI provider config.',
     },
     {
       id: 'notification_history',
       label: 'Notification history',
       hint: 'Push notification delivery log — deleted when selected.',
+    },
+    {
+      id: 'ai_conversations',
+      label: 'AI conversations',
+      hint: 'AI chat threads and messages — deleted when selected.',
+    },
+    {
+      id: 'ai_messages',
+      label: 'AI messages',
+      hint: 'Individual AI messages — deleted when their conversation is removed.',
     },
   ];
 
@@ -164,8 +186,17 @@ export class ResetDataService {
   async resetGroups(groups: readonly ResetGroupId[]): Promise<void> {
     const { error } = await this.supabase.client.rpc('reset_user_data', {
       p_tables: [...groups],
+      p_confirm: 'yes_i_understand_data_will_be_deleted',
     });
     if (error) throw new Error(errorText(error, 'Couldn’t reset your data.'));
+  }
+
+  /** Export all user-owned data as JSON. Returns a downloadable Blob. */
+  async exportUserData(): Promise<Blob> {
+    const { data, error } = await this.supabase.client.rpc('export_user_data');
+    if (error) throw new Error(errorText(error, 'Couldn’t export your data.'));
+    const json = JSON.stringify(data, null, 2);
+    return new Blob([json], { type: 'application/json' });
   }
 
   /**

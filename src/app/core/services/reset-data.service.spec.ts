@@ -136,6 +136,7 @@ describe('ResetDataService', () => {
     await service.resetGroups(['transactions', 'debts']);
     expect(mockRpc).toHaveBeenCalledWith('reset_user_data', {
       p_tables: ['transactions', 'debts'],
+      p_confirm: 'yes_i_understand_data_will_be_deleted',
     });
   });
 

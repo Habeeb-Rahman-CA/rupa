@@ -193,7 +193,9 @@ type Scope = 'overall' | 'category';
               <mat-button-toggle [value]="90">90%</mat-button-toggle>
               <mat-button-toggle [value]="100">100%</mat-button-toggle>
             </mat-button-toggle-group>
-            <p class="hint">Push alerts at these milestones (needs notifications on).</p>
+            <p class="hint">
+              Push alerts at these milestones (any 0–100 %, needs notifications on).
+            </p>
           </div>
         </div>
       </mat-dialog-content>

@@ -109,7 +109,7 @@ export class BudgetsService {
         const { data, error } = await this.supabase.client
           .from('budgets')
           .select(
-            'id, owner_id, name, category_id, amount, period, start_date, end_date, recurring, thresholds, created_at, updated_at',
+            'id, owner_id, name, category_id, amount, period, start_date, end_date, recurring, is_historical, thresholds, created_at, updated_at',
           )
           .order('start_date', { ascending: false })
           .order('created_at', { ascending: false });
@@ -220,6 +220,16 @@ export class BudgetsService {
       if (duplicate) continue;
 
       try {
+        // Mark the expired row as historical before creating its successor.
+        await this.supabase.client
+          .from('budgets')
+          .update({ is_historical: true })
+          .eq('id', budget.id);
+        // Reflect locally so the UI updates immediately without a reload.
+        this._budgets.update((list) =>
+          list.map((b) => (b.id === budget.id ? { ...b, is_historical: true } : b)),
+        );
+
         const created = await this.create({
           name: budget.name,
           category_id: budget.category_id,
@@ -269,9 +279,13 @@ export class BudgetsService {
     });
   });
 
-  readonly activeRows = computed(() => this.rows().filter((r) => r.phase === 'current'));
+  readonly activeRows = computed(() =>
+    this.rows().filter((r) => r.phase === 'current' && !r.budget.is_historical),
+  );
 
-  readonly upcomingRows = computed(() => this.rows().filter((r) => r.phase === 'upcoming'));
+  readonly upcomingRows = computed(() =>
+    this.rows().filter((r) => r.phase === 'upcoming' && !r.budget.is_historical),
+  );
 
   /** Finished periods, most recent first — the performance history. */
   readonly historyRows = computed(() =>

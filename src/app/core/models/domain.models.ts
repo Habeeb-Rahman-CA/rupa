@@ -376,6 +376,8 @@ export interface Budget {
   end_date: string;
   /** When true, the app creates the next period's budget after end_date. */
   recurring: boolean;
+  /** When true, this row is a historical predecessor of a rolled-forward budget. */
+  is_historical: boolean;
   /** Push milestones as percentages of `amount` (subset of 50/75/90/100). */
   thresholds: number[];
   created_at: string;

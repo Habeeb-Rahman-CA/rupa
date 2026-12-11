@@ -71,6 +71,7 @@ function budgetRow(name: string, amount: number, spent: number) {
     thresholds: [],
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
+    is_historical: false,
   };
   return {
     budget,

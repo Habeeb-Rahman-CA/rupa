@@ -341,16 +341,32 @@ function generateUuid(): string {
 
       <div>
         <div class="micro-label cat-label">Category</div>
+        @if (relevantCategories().length > 8) {
+          <div class="category-search">
+            <app-text-field
+              label="Search category"
+              placeholder="Search…"
+              autocomplete="off"
+              [value]="categoryFilter()"
+              (valueChange)="categoryFilter.set($event ? String($event) : '')"
+            />
+          </div>
+        }
         <mat-chip-listbox
           [ngModel]="selectedCategoryId()"
           (ngModelChange)="selectedCategoryId.set($event)"
           aria-label="Category"
         >
-          @for (c of relevantCategories(); track c.id) {
+          @for (c of filteredCategories(); track c.id) {
             <mat-chip-option [value]="c.id">{{ c.name }}</mat-chip-option>
           }
           <mat-chip-option [value]="NEW_CATEGORY"> + New category </mat-chip-option>
         </mat-chip-listbox>
+        @if (relevantCategories().length === 0) {
+          <p class="hint" style="margin-top: 6px; font-size: 12px; color: var(--app-ink-muted);">
+            No categories yet — select '+ New category' to create one.
+          </p>
+        }
       </div>
 
       @if (selectedCategoryId() === NEW_CATEGORY) {
@@ -374,9 +390,9 @@ function generateUuid(): string {
             : 'A quick reminder for later'
         "
         autocomplete="off"
-        [maxlength]="120"
         [value]="notes()"
         (valueChange)="notes.set($event ? String($event) : '')"
+        (enter)="save()"
       />
 
       <div class="actions">
@@ -439,6 +455,12 @@ function generateUuid(): string {
       }
       .cat-label {
         margin-bottom: 8px;
+      }
+      .category-search {
+        margin-bottom: 8px;
+      }
+      .category-search app-text-field {
+        font-size: 12px;
       }
       .starting-balance-link {
         font-size: 12px;
@@ -607,6 +629,7 @@ function generateUuid(): string {
 
       .voice-status {
         padding: 4px 12px 4px;
+        width: 100%;
       }
 
       .voice-btn {
@@ -1012,6 +1035,7 @@ export class QuickAddSheetComponent {
   readonly selectedCategoryId = signal<string | null>(null);
   readonly newCategoryName = signal('');
   readonly notes = signal('');
+  readonly categoryFilter = signal('');
   readonly scanProgress = signal(0);
   readonly voicePhase = signal<VoicePhase>('idle');
   readonly recordingVoice = computed(() => this.voicePhase() === 'listening');
@@ -1124,6 +1148,15 @@ export class QuickAddSheetComponent {
       if (ba !== aa) return ba - aa;
       return a.name.localeCompare(b.name);
     });
+  });
+
+  /** relevantCategories() filtered by the user's type-ahead search, used to
+   *  render the category chip listbox. The search box only appears when there
+   *  are more than 8 categories, so short lists stay simple. */
+  readonly filteredCategories = computed(() => {
+    const q = this.categoryFilter().trim().toLowerCase();
+    if (!q) return this.relevantCategories();
+    return this.relevantCategories().filter((c) => c.name.toLowerCase().includes(q));
   });
 
   readonly canSave = computed(() => {
@@ -1463,7 +1496,9 @@ export class QuickAddSheetComponent {
     this.voiceStatus.set('Transcribing what you said…');
     let transcript: string;
     try {
-      transcript = await this.speechToText.transcribe(blob, { languageCode: 'en' });
+      transcript = await this.speechToText.transcribe(blob, {
+        languageCode: typeof navigator !== 'undefined' ? navigator.language : undefined,
+      });
     } catch (err: unknown) {
       this.voicePhase.set('idle');
       this.voiceError.set(errorText(err, 'Could not transcribe audio.'));

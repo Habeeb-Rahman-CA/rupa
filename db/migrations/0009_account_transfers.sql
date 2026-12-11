@@ -372,6 +372,27 @@ begin
       notes = nullif(trim(coalesce(p_notes, '')), '')
   where id = p_transfer_id and owner_id = auth.uid();
 
+  -- If either ledger transaction is referenced by a debt payment, recalculate
+  -- the affected debt's outstanding from all of its payments (principal minus
+  -- sum of all debt_payments.amount). This keeps debt outstanding accurate when
+  -- a transfer repayment amount changes.
+  update public.debts
+  set outstanding = d.principal - coalesce(dp_sum.total_paid, 0)
+  from (
+    select distinct dp.debt_id
+    from public.debt_payments dp
+    where dp.transaction_id in (
+      current_transfer.debit_transaction_id,
+      current_transfer.credit_transaction_id
+    )
+  ) affected
+  join public.debts d on d.id = affected.debt_id
+  left join (
+    select debt_id, sum(amount) as total_paid
+    from public.debt_payments
+    group by debt_id
+  ) dp_sum on dp_sum.debt_id = d.id;
+
   return query select * from public.transfers where id = p_transfer_id;
 end;
 $$;

@@ -88,6 +88,7 @@ import { LucideAngularModule } from 'lucide-angular';
       .swipe-back.visible {
         visibility: visible;
         pointer-events: auto;
+        box-shadow: -4px 0 8px -4px rgba(0, 0, 0, 0.15);
       }
       .delete-action {
         display: flex;
@@ -96,6 +97,8 @@ import { LucideAngularModule } from 'lucide-angular';
         font-size: 13px;
         font-weight: 600;
         color: var(--mat-sys-on-primary);
+        border-left: 1px solid rgba(255, 255, 255, 0.2);
+        padding-left: 16px;
       }
       .delete-action lucide-icon {
         width: 18px;
@@ -125,6 +128,7 @@ import { LucideAngularModule } from 'lucide-angular';
 })
 export class SwipeableRowComponent {
   @Output() delete = new EventEmitter<void>();
+  @Output() tap = new EventEmitter<void>();
   @Input() disabled = false;
   @HostBinding('class.disabled') get disabledClass() {
     return this.disabled;
@@ -230,6 +234,13 @@ export class SwipeableRowComponent {
     this.animating.set(true);
 
     const currentX = this.translateX();
+    // Pure tap (no horizontal drag) → emit tap for navigation
+    if (!this.isHorizontal) {
+      this.tap.emit();
+      this.reset();
+      return;
+    }
+    // Horizontal swipe past threshold → delete
     if (currentX < -60) {
       this.translateX.set(-80);
       this.emitDeleteOnce();

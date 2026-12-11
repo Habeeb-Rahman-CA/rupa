@@ -284,6 +284,10 @@ lucide-angular {
   color: var(--app-ink);
   font-variant-numeric: tabular-nums;
 }
+.money-muted {
+  color: var(--app-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
 
 .app-card {
   background: var(--app-surface);

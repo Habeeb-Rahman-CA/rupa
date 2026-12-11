@@ -24,7 +24,11 @@ create table if not exists public.money_held_transactions (
   payment_mode   text not null default 'cash' check (payment_mode in ('cash', 'bank')),
   bank_account_id uuid references public.bank_accounts(id) on delete set null,
   notes          text,
-  created_at     timestamptz not null default now()
+  created_at     timestamptz not null default now(),
+  constraint money_held_payment_mode_consistency check (
+    (payment_mode = 'cash' and bank_account_id is null)
+    or (payment_mode = 'bank' and bank_account_id is not null)
+  )
 );
 
 create index if not exists money_held_people_owner_idx

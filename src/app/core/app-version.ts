@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.5';
+export const APP_VERSION = '1.1.6';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,15 +24,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Safer transactions',
-    body: 'Bank expenses can’t overdraw your account. Linked accounts, categories, wallets, and people can’t be deleted if they have related data.',
+    title: 'Dashboard refresh & offline status',
+    body: 'Pull-to-refresh button and offline indicator keep you in sync with your latest data.',
   },
   {
-    title: 'Clearer errors',
-    body: 'Camera permission, push setup, insufficient funds, duplicate people, and invalid profile values now show friendly messages instead of failing silently.',
+    title: 'Budget category rollover tracking',
+    body: 'Changed budget categories are now marked as “Uncategorized Savings” so rolled budgets stay easy to track.',
   },
   {
-    title: 'Better reports',
-    body: 'Bank spend vs cash is split out, wallets below minimum balance are flagged, and uncategorized savings show separately.',
+    title: 'Push notification improvements',
+    body: 'Notifications are more reliable, and test notifications no longer stack on top of each other.',
   },
 ];

@@ -51,11 +51,23 @@ type Category =
   | 'monthly_expense'
   | 'release';
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-cron-secret',
-};
+const ALLOWED_ORIGINS = new Set(['https://rupabybilet.vercel.app', 'http://localhost:4200']);
+
+function corsHeaders(origin: string | null): Record<string, string> {
+  const allowOrigin = origin && ALLOWED_ORIGINS.has(origin) ? origin : '';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers':
+      'authorization, x-client-info, apikey, content-type, x-cron-secret',
+  };
+}
+
+function json(status: number, body: unknown, origin: string | null): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' },
+  });
+}
 
 interface Device {
   id: string;
@@ -99,13 +111,6 @@ interface PushPayload {
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   webPush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-  });
 }
 
 /** Today's date (YYYY-MM-DD) in the app's time zone, optionally shifted. */
@@ -340,37 +345,38 @@ async function sendToOwner(
   ownerId: string,
   body: PushPayload,
 ): Promise<number> {
-  let sent = 0;
-  for (const device of devices) {
-    if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-      console.error(
-        'push: VAPID keys are not configured (set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)',
-      );
-      return sent;
-    }
-    try {
-      await webPush.sendNotification(
-        { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
-        JSON.stringify(body),
-        { TTL: 24 * 60 * 60 }, // drop undeliverable messages after a day
-      );
-      sent++;
-      await admin
-        .from('push_subscriptions')
-        .update({ updated_at: new Date().toISOString() })
-        .eq('id', device.id);
-    } catch (err) {
-      const status = (err as { statusCode?: number })?.statusCode;
-      if (status === 404 || status === 410) {
-        // Subscription expired or was cancelled by the browser → forget it.
-        console.warn(`push: removing expired subscription ${device.id} (${status})`);
-        await admin.from('push_subscriptions').delete().eq('id', device.id);
-      } else {
-        console.error(`push: send failed for device ${device.id}`, err);
-      }
-    }
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+    console.error('push: VAPID keys are not configured (set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)');
+    return 0;
   }
-  return sent;
+
+  const results = await Promise.allSettled(
+    devices.map(async (device) => {
+      try {
+        await webPush.sendNotification(
+          { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
+          JSON.stringify(body),
+          { TTL: 24 * 60 * 60 }, // drop undeliverable messages after a day
+        );
+        await admin
+          .from('push_subscriptions')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', device.id);
+        return 'sent';
+      } catch (err) {
+        const status = (err as { statusCode?: number })?.statusCode;
+        if (status === 404 || status === 410) {
+          console.warn(`push: removing expired subscription ${device.id} (${status})`);
+          await admin.from('push_subscriptions').delete().eq('id', device.id);
+        } else {
+          console.error(`push: send failed for device ${device.id}`, err);
+        }
+        return 'failed';
+      }
+    }),
+  );
+
+  return results.filter((r) => r.status === 'fulfilled' && r.value === 'sent').length;
 }
 
 // --------------------------- budget accounting ------------------------------
@@ -543,7 +549,13 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
 
   if (subsError || walletsError || budgetsError) {
     console.error('push: scheduled queries failed', subsError ?? walletsError ?? budgetsError);
-    return json(500, { error: 'scheduled queries failed' });
+    return json(
+      500,
+      {
+        error: 'scheduled queries failed',
+      },
+      origin,
+    );
   }
 
   const renewals = (subs ?? []).filter((s) => String(s.next_renewal_date) < windowEnd);
@@ -617,23 +629,18 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
   }
 
   // ---- 4. Budget threshold alerts ------------------------------------------
-  // Claim every milestone the spending has reached (so a lower one can never
-  // fire later), but send only the highest — one notification per jump.
+  // Claim only the highest milestone reached — lower crossed thresholds remain
+  // unclaimed so they can fire in a future run if spending drops and rises
+  // again. One notification per jump.
   for (const alert of budgetAlerts) {
     const { budget, spent, crossed } = alert;
     if (!categoryEnabled(prefs, budget.owner_id, 'budget')) continue;
 
     const highest = crossed[crossed.length - 1];
-    let highestWon = false;
-    for (const pct of crossed) {
-      const ref = `budget:${budget.id}:${String(budget.start_date)}:${pct}`;
-      const won = await claim(admin, budget.owner_id, 'budget', ref);
-      if (won) {
-        claimed++;
-        if (pct === highest) highestWon = true;
-      }
-    }
-    if (!highestWon) continue;
+    const ref = `budget:${budget.id}:${String(budget.start_date)}:${highest}`;
+    const won = await claim(admin, budget.owner_id, 'budget', ref);
+    if (!won) continue;
+    claimed++;
 
     const over = highest >= 100;
     const devices = deviceMap.get(budget.owner_id) ?? [];
@@ -669,7 +676,8 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
       .select('owner_id, amount')
       .eq('direction', 'out')
       .eq('occurred_on', yesterday)
-      .gt('amount', 0);
+      .gt('amount', 0)
+      .not('source', 'in', ['transfer', 'wallet_recharge']);
 
     if (expenseError) {
       console.error('push: daily expense query failed', expenseError);
@@ -787,7 +795,8 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
       .eq('direction', 'out')
       .gte('occurred_on', prevFirst)
       .lte('occurred_on', prevLast)
-      .gt('amount', 0);
+      .gt('amount', 0)
+      .not('source', 'in', ['transfer', 'wallet_recharge']);
 
     if (weekError) {
       console.error('push: weekly expense query failed', weekError);
@@ -857,7 +866,8 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
       .eq('direction', 'out')
       .gte('occurred_on', prevFirst)
       .lte('occurred_on', prevLast)
-      .gt('amount', 0);
+      .gt('amount', 0)
+      .not('source', 'in', ['transfer', 'wallet_recharge']);
 
     if (monthError) {
       console.error('push: monthly expense query failed', monthError);
@@ -911,16 +921,22 @@ async function runScheduled(admin: SupabaseClient): Promise<Response> {
   }
 
   // Keep the de-duplication log small. Budget periods can run up to a year,
-  // so claims must survive longer than the old 90-day window.
-  const cutoff = new Date(Date.now() - 400 * 86_400_000).toISOString();
+  // so claims must survive longer than the budget period itself — a claim
+  // created at budget start may still be relevant when the threshold is
+  // crossed near year-end. 500 days gives a ~35% buffer over a 365-day period.
+  const cutoff = new Date(Date.now() - 500 * 86_400_000).toISOString();
   await admin.from('push_notification_log').delete().lt('created_at', cutoff);
 
-  return json(200, {
-    mode: 'scheduled',
-    candidates: renewals.length + lowWallets.length + budgetAlerts.length,
-    claimed,
-    sent,
-  });
+  return json(
+    200,
+    {
+      mode: 'scheduled',
+      candidates: renewals.length + lowWallets.length + budgetAlerts.length,
+      claimed,
+      sent,
+    },
+    origin,
+  );
 }
 
 async function runTest(admin: SupabaseClient, userId: string): Promise<Response> {
@@ -930,7 +946,7 @@ async function runTest(admin: SupabaseClient, userId: string): Promise<Response>
     notification: {
       title: 'Test notification',
       body: 'rūpa push notifications are working on this device.',
-      tag: `push-test-${Date.now()}`, // unique tag → never collapsed
+      tag: `push-test`, // fixed tag → repeated tests replace each other instead of stacking
       icon: '/icons/icon-192x192.png',
       badge: '/icons/icon-96x96.png',
       data: {
@@ -941,7 +957,7 @@ async function runTest(admin: SupabaseClient, userId: string): Promise<Response>
       },
     },
   });
-  return json(200, { mode: 'test', devices: list.length, sent });
+  return json(200, { mode: 'test', devices: list.length, sent }, origin);
 }
 
 // --------------------------- release broadcast ------------------------------
@@ -963,7 +979,7 @@ const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,32})?$/;
  */
 async function runRelease(admin: SupabaseClient, version: string): Promise<Response> {
   if (!VERSION_RE.test(version)) {
-    return json(400, { error: 'invalid version' });
+    return json(400, { error: 'invalid version' }, origin);
   }
 
   // One query: every registered device, grouped by owner.
@@ -972,7 +988,7 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
     .select('id, owner_id, endpoint, p256dh, auth');
   if (error) {
     console.error('push: release subscription query failed', error);
-    return json(500, { error: 'subscription query failed' });
+    return json(500, { error: 'subscription query failed' }, origin);
   }
 
   const deviceMap = new Map<string, Device[]>();
@@ -1023,45 +1039,55 @@ async function runRelease(admin: SupabaseClient, version: string): Promise<Respo
   // check. Fail loudly: CI has to go red instead of reporting a broadcast
   // that reached nobody.
   if (claimErrors.length > 0) {
-    return json(500, {
-      mode: 'release',
-      version,
-      users: deviceMap.size,
-      claimed,
-      sent,
-      error: 'claim failed — check migration 0030_release_push.sql',
-    });
+    return json(
+      500,
+      {
+        mode: 'release',
+        version,
+        users: deviceMap.size,
+        claimed,
+        sent,
+      },
+      origin,
+    );
   }
 
-  return json(200, {
-    mode: 'release',
-    version,
-    users: deviceMap.size,
-    claimed,
-    sent,
-  });
+  return json(
+    200,
+    {
+      mode: 'release',
+      claims: claimed,
+      sent,
+    },
+    origin,
+  );
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: CORS_HEADERS });
+    return new Response('ok', { headers: corsHeaders(origin) });
   }
   if (req.method !== 'POST') {
-    return json(405, { error: 'method not allowed' });
+    return json(405, { error: 'method not allowed' }, origin);
   }
 
   // Defense-in-depth: require a JSON content type for any request with a body.
   const contentType = req.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
-    return json(400, { error: 'content type must be application/json' });
+    return json(400, { error: 'content type must be application/json' }, origin);
   }
 
   // Fail fast if VAPID keys are not configured — push cannot work without them.
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-    return json(503, {
-      error: 'push_not_configured',
-      message: 'Push notifications are not configured on this server (missing VAPID keys).',
-    });
+    return json(
+      503,
+      {
+        error: 'push_not_configured',
+        message: 'Push notifications are not configured on this server (missing VAPID keys).',
+      },
+      origin,
+    );
   }
 
   try {
@@ -1077,13 +1103,13 @@ Deno.serve(async (req) => {
       const secrets = new Set((rows ?? []).map((r) => r.value).filter(Boolean));
       // Accept either the current or previous cron secret during rotation.
       if (!secrets.has(cronSecret)) {
-        return json(401, { error: 'invalid cron secret' });
+        return json(401, { error: 'invalid cron secret' }, origin);
       }
       const body = await req.json().catch(() => ({}));
       if (body?.action === 'release') {
         const version = String(body?.version ?? '');
         if (!VERSION_RE.test(version)) {
-          return json(400, { error: 'invalid version' });
+          return json(400, { error: 'invalid version' }, origin);
         }
         return await runRelease(admin, version);
       }
@@ -1094,16 +1120,16 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get('Authorization') ?? '';
     const token = authHeader.replace(/^Bearer\s+/i, '');
     if (!token) {
-      return json(401, { error: 'missing authorization' });
+      return json(401, { error: 'missing authorization' }, origin);
     }
     const { data: userData, error: userError } = await admin.auth.getUser(token);
     if (userError || !userData?.user) {
-      return json(401, { error: 'invalid token' });
+      return json(401, { error: 'invalid token' }, origin);
     }
 
     const body = await req.json().catch(() => ({}));
     if (body?.action !== 'test') {
-      return json(400, { error: 'unknown action' });
+      return json(400, { error: 'unknown action' }, origin);
     }
 
     // Rate limit: one test notification per user per day, enforced via the
@@ -1113,12 +1139,12 @@ Deno.serve(async (req) => {
     const testRef = `test:${userId}:${dayIso(0)}`;
     const testClaimed = await claim(admin, userId, 'release', testRef);
     if (!testClaimed) {
-      return json(429, { error: 'test notification already sent today' });
+      return json(429, { error: 'test notification already sent today' }, origin);
     }
 
     return await runTest(admin, userId);
   } catch (err) {
     console.error('push: unhandled error', err);
-    return json(500, { error: 'internal error' });
+    return json(500, { error: 'internal error' }, origin);
   }
 });

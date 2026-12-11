@@ -33,6 +33,7 @@ import {
 import { WalletsService } from '../../core/services/wallets.service';
 import { MoneyHeldService, MoneyHeldBalance } from '../../core/services/money-held.service';
 import { PeopleService } from '../../core/services/people.service';
+import { AppSettingsService } from '../../core/services/app-settings.service';
 import {
   Category,
   StatsTransaction,
@@ -133,7 +134,7 @@ interface BankReportRow extends BankAccount {
             [class.money-savings]="savingsRate()! >= 0"
             [class.money-negative]="savingsRate()! < 0"
           >
-            {{ savingsRate() }}% of income saved
+            {{ savingsRate() }}%{{ savingsRateOver100() ? '+' : '' }} of income saved
           </span>
         </div>
       } @else if (savingsRateStatus() === 'no-income') {
@@ -193,10 +194,6 @@ interface BankReportRow extends BankAccount {
               }}</span>
               <span class="legend-pct">({{ bankVsCashMonthly().cashPct }}%)</span>
             </button>
-            <p class="bank-hint">
-              Bank spend counts direct bank-funded transactions only. Wallet spending funded by a
-              bank account is shown under Cash.
-            </p>
           </div>
         </div>
       </div>
@@ -413,6 +410,18 @@ interface BankReportRow extends BankAccount {
               <span class="ob-hint">
                 {{ activeSubscriptions().length }} active ·
                 {{ subscriptionYearly() | signedMoney }}/yr
+              </span>
+            </button>
+          }
+          @if (pausedSubscriptions().length > 0) {
+            <button type="button" class="ob-card" (click)="openPausedSubscriptionsDetail()">
+              <span class="micro-label">Paused subscriptions</span>
+              <span class="ob-value money-muted">{{
+                pausedSubscriptionsMonthly() | signedMoney
+              }}</span>
+              <span class="ob-hint">
+                {{ pausedSubscriptions().length }} paused ·
+                {{ pausedSubscriptionsYearly() | signedMoney }}/yr
               </span>
             </button>
           }
@@ -721,6 +730,16 @@ interface BankReportRow extends BankAccount {
         background: var(--app-bg-hover);
         font-size: 12px;
         color: var(--app-ink-muted);
+        line-height: 1.4;
+      }
+      .rounding-note {
+        margin-top: 6px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        background: var(--app-bg-hover);
+        font-size: 11px;
+        color: var(--app-ink-muted);
+        font-style: italic;
         line-height: 1.4;
       }
 
@@ -1216,6 +1235,7 @@ export class ReportsPage {
   private readonly walletsService = inject(WalletsService);
   private readonly moneyHeldService = inject(MoneyHeldService);
   private readonly peopleService = inject(PeopleService);
+  private readonly appSettings = inject(AppSettingsService);
   private readonly dialog = inject(MatDialog);
 
   // Selected month state — Date pinned to day 1
@@ -1225,6 +1245,25 @@ export class ReportsPage {
     const now = startOfMonth(new Date());
     return this.monthDate() < now;
   });
+
+  /** Preferred display locale from app settings, falling back to browser locale. */
+  readonly userLocale = computed(() => this.appSettings.locale() ?? navigator.language);
+
+  /** Minimal i18n for hardcoded report strings. Keys map to locale-specific
+   *  text; falls back to English when the locale has no entry. */
+  readonly t = (key: string): string => {
+    const dict: Record<string, Record<string, string>> = {
+      uncategorized: { en: 'Uncategorized', hi: 'अन्य', es: 'Sin categoría' },
+      'uncategorized-savings': {
+        en: 'Uncategorized Savings',
+        hi: 'अन्य बचत',
+        es: 'Ahorro sin categoría',
+      },
+      savings: { en: 'Savings', hi: 'बचत', es: 'Ahorros' },
+      'wallet-spending': { en: 'Wallet spending', hi: 'वॉलेट खर्च', es: 'Gasto de billetera' },
+    };
+    return dict[key]?.[this.userLocale()] ?? dict[key]?.['en'] ?? key;
+  };
 
   constructor() {
     effect(() => {
@@ -1330,7 +1369,15 @@ export class ReportsPage {
     const { saved, received } = this.monthly();
     if (received <= 0) return null;
     const rate = (saved / received) * 100;
-    return Math.round(rate);
+    return Math.min(100, Math.round(rate));
+  });
+
+  /** True when the raw savings rate exceeds 100% (saved > received),
+   *  e.g. from opening-balance savings or transfers counted as savings. */
+  readonly savingsRateOver100 = computed<boolean>(() => {
+    const { saved, received } = this.monthly();
+    if (received <= 0) return false;
+    return (saved / received) * 100 > 100;
   });
 
   /** Why the savings rate isn't shown: 'no-income' when saved > 0 but nothing
@@ -1372,7 +1419,15 @@ export class ReportsPage {
   readonly trendHighlight = computed<number | null>(() => {
     const c = this.trend();
     if (c.length === 0) return null;
-    return c.length - 1;
+    let maxIdx = 0;
+    let maxVal = c[0].value;
+    for (let i = 1; i < c.length; i++) {
+      if (c[i].value > maxVal) {
+        maxVal = c[i].value;
+        maxIdx = i;
+      }
+    }
+    return maxIdx;
   });
 
   readonly chartFormatter = (v: number): string =>
@@ -1414,7 +1469,9 @@ export class ReportsPage {
       .map(([id, amount]) => {
         const cat = catMap.get(id);
         const name =
-          id === '__uncategorized_savings__' ? 'Uncategorized Savings' : (cat?.name ?? 'Savings');
+          id === '__uncategorized_savings__'
+            ? this.t('uncategorized-savings')
+            : (cat?.name ?? this.t('savings'));
         return {
           id,
           name,
@@ -1453,7 +1510,9 @@ export class ReportsPage {
       .map(([id, amount]) => {
         const cat = catMap.get(id);
         const name =
-          id === '__wallet_spending__' ? 'Wallet spending' : (cat?.name ?? 'Uncategorized');
+          id === '__wallet_spending__'
+            ? this.t('wallet-spending')
+            : (cat?.name ?? this.t('uncategorized'));
         return {
           id,
           name,
@@ -1507,6 +1566,29 @@ export class ReportsPage {
       .filter((subscription) => this.subscriptionsService.statusFor(subscription) === 'active'),
   );
 
+  /** Paused subscriptions — not actively billing but retained for reference. */
+  readonly pausedSubscriptions = computed(() =>
+    this.subscriptionsService
+      .subscriptions()
+      .filter((subscription) => this.subscriptionsService.statusFor(subscription) === 'paused'),
+  );
+
+  readonly pausedSubscriptionsMonthly = computed(() =>
+    this.pausedSubscriptions().reduce(
+      (total, subscription) =>
+        total + monthlyEquivalent(subscription.amount, subscription.billing_cycle),
+      0,
+    ),
+  );
+
+  readonly pausedSubscriptionsYearly = computed(() =>
+    this.pausedSubscriptions().reduce(
+      (total, subscription) =>
+        total + yearlyEquivalent(subscription.amount, subscription.billing_cycle),
+      0,
+    ),
+  );
+
   readonly subscriptionMonthly = computed(() =>
     this.activeSubscriptions().reduce(
       (total, subscription) =>
@@ -1548,16 +1630,29 @@ export class ReportsPage {
         .filter((w) => w.minimum_balance > 0 && Number(w.balance) <= w.minimum_balance).length,
   );
 
+  /** Names of wallets whose balance is at or below their minimum balance. */
+  readonly lowWalletNames = computed(() =>
+    this.walletsService
+      .wallets()
+      .filter((w) => w.minimum_balance > 0 && Number(w.balance) <= w.minimum_balance)
+      .map((w) => w.name),
+  );
+
   readonly walletHint = computed(() => {
     const wallets = this.walletsService.wallets();
     const low = this.lowWalletCount();
     const base = `${wallets.length} wallet${wallets.length === 1 ? '' : 's'}`;
-    return low > 0 ? `${base} · ${low} low balance` : base;
+    if (low === 0) return base;
+    const names = this.lowWalletNames();
+    const listed = names.slice(0, 3).join(', ');
+    const more = names.length > 3 ? ` and ${names.length - 3} more` : '';
+    return `${base} · ${low} low balance (${listed}${more})`;
   });
 
   readonly hasGridCards = computed(
     () =>
       this.activeSubscriptions().length > 0 ||
+      this.pausedSubscriptions().length > 0 ||
       this.renewalsThisMonth().count > 0 ||
       this.wallets().length > 0,
   );
@@ -1714,7 +1809,7 @@ export class ReportsPage {
 
     this.openDetail({
       icon: 'calendar',
-      title: formatDate(day.date, 'EEE, MMM d', 'en-IN'),
+      title: formatDate(day.date, 'EEE, MMM d', this.userLocale()),
       subtitle: `${this.monthLabel()} · biggest spending days`,
       total: day.amount,
       totalTone: 'out',
@@ -1759,7 +1854,7 @@ export class ReportsPage {
         meta:
           `${capitalize(s.billing_cycle)}` +
           (s.next_renewal_date
-            ? ` · renews ${formatDate(s.next_renewal_date, 'MMM d, y', 'en-IN')}`
+            ? ` · renews ${formatDate(s.next_renewal_date, 'MMM d, y', this.userLocale())}`
             : ''),
         amount: monthlyEquivalent(s.amount, s.billing_cycle),
         tone: null,
@@ -1775,6 +1870,33 @@ export class ReportsPage {
       totalLabel: 'Per month',
       rows,
       emptyText: 'No active subscriptions.',
+    });
+  }
+
+  openPausedSubscriptionsDetail(): void {
+    const rows: ReportDetailRow[] = this.pausedSubscriptions()
+      .map((s) => ({
+        id: s.id,
+        title: s.name,
+        meta:
+          `${capitalize(s.billing_cycle)}` +
+          (s.next_renewal_date
+            ? ` · renews ${formatDate(s.next_renewal_date, 'MMM d, y', this.userLocale())}`
+            : ''),
+        amount: monthlyEquivalent(s.amount, s.billing_cycle),
+        tone: null,
+      }))
+      .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0));
+
+    this.openDetail({
+      icon: 'pause',
+      title: 'Paused subscriptions',
+      subtitle: 'Paused subscriptions',
+      total: this.pausedSubscriptionsMonthly(),
+      totalTone: null,
+      totalLabel: 'Per month',
+      rows,
+      emptyText: 'No paused subscriptions.',
     });
   }
 
@@ -1891,7 +2013,7 @@ export class ReportsPage {
 
     this.openDetail({
       icon: 'trending-up',
-      title: `Expenses · ${formatDate(month, 'MMM y', 'en-IN')}`,
+      title: `Expenses · ${formatDate(month, 'MMM y', this.userLocale())}`,
       subtitle: '12-month trend',
       total: point.value,
       totalTone: 'out',
@@ -1909,7 +2031,7 @@ export class ReportsPage {
   }
 
   private monthLabel(): string {
-    return formatDate(this.monthDate(), 'MMMM y', 'en-IN');
+    return formatDate(this.monthDate(), 'MMMM y', this.userLocale());
   }
 
   /** All non-transfer transactions of the selected month (mirrors monthly()). */
@@ -1945,7 +2067,9 @@ export class ReportsPage {
   private txRow(t: StatsTransaction, catMap: Map<string, Category>): ReportDetailRow {
     const cat = t.category_id ? catMap.get(t.category_id) : undefined;
     const fallback =
-      t.source === 'wallet_spend' ? 'Wallet spending' : (cat?.name ?? 'Uncategorized');
+      t.source === 'wallet_spend'
+        ? this.t('wallet-spending')
+        : (cat?.name ?? this.t('uncategorized'));
     return {
       id: t.id,
       title: t.notes?.trim() || fallback,

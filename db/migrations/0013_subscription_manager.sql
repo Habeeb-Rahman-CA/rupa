@@ -77,6 +77,9 @@ create table if not exists public.subscription_payments (
   amount           numeric(14,2) not null check (amount > 0),
   paid_on          date not null,
   transaction_id   uuid unique references public.transactions(id) on delete set null,
+  -- UNIQUE on transaction_id: one subscription payment maps to one ledger
+  -- transaction. Split payments across multiple ledger rows are not supported
+  -- by design; each subscription payment is a single atomic movement.
   notes            text,
   created_at       timestamptz not null default now()
 );

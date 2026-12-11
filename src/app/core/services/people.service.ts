@@ -64,6 +64,12 @@ export class PeopleService {
   async create(name: string, phone?: string | null, notes?: string | null): Promise<Person> {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Name is required.');
+    if (trimmed.length > 100) throw new Error('Name must be 100 characters or less.');
+
+    const normalizedPhone = phone?.trim() || null;
+    if (normalizedPhone && !/^\+[1-9]\d{1,14}$/.test(normalizedPhone)) {
+      throw new Error('Phone must be in E.164 format (e.g. +14155552671).');
+    }
 
     const ownerId = this.requireUserId();
 
@@ -78,7 +84,7 @@ export class PeopleService {
       .insert({
         owner_id: ownerId,
         name: trimmed,
-        phone: phone?.trim() || null,
+        phone: normalizedPhone,
         notes: notes?.trim() || null,
       })
       .select()

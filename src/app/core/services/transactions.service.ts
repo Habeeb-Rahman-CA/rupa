@@ -543,6 +543,54 @@ export class TransactionsService {
           'Cannot delete this transaction — it is linked to a subscription payment. Remove that payment first.',
         );
       }
+
+      // Block deletion if any event expense references this transaction —
+      // transaction_id uses ON DELETE RESTRICT so the DB will reject it anyway.
+      // Surface a friendly message pointing to the events screen instead.
+      const { data: eventLinks, error: eventErr } = await this.supabase.client
+        .from('event_expenses')
+        .select('id')
+        .eq('transaction_id', id)
+        .limit(1);
+      if (eventErr) throw eventErr;
+      if (eventLinks?.length > 0) {
+        throw new Error(
+          'Cannot delete this transaction — it is linked to an event expense. Manage it from the events screen first.',
+        );
+      }
+
+      // Block deletion if any debt payment references this transaction as its
+      // linked ledger row — transaction_id uses ON DELETE RESTRICT so the DB
+      // will reject it anyway. Surface a friendly message pointing to the debts
+      // screen instead.
+      const { data: debtLinks, error: debtErr } = await this.supabase.client
+        .from('debt_payments')
+        .select('id')
+        .eq('transaction_id', id)
+        .limit(1);
+      if (debtErr) throw debtErr;
+      if (debtLinks?.length > 0) {
+        throw new Error(
+          'Cannot delete this transaction — it is linked to a debt payment. Manage it from the debts screen first.',
+        );
+      }
+
+      // Block deletion if any transfer references this transaction as its debit
+      // or credit ledger leg — transaction_id uses ON DELETE SET NULL so the DB
+      // will allow it but the transfer loses its link. Surface a friendly
+      // message before hitting the database.
+      const { data: transferLinks, error: transferErr } = await this.supabase.client
+        .from('transfers')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .or(`debit_transaction_id.eq.${id},credit_transaction_id.eq.${id}`)
+        .limit(1);
+      if (transferErr) throw transferErr;
+      if (transferLinks?.length > 0) {
+        throw new Error(
+          'Cannot delete this transaction — it is linked to a transfer. Manage it from the transfers screen first.',
+        );
+      }
     }
 
     // 1. Optimistic removal from state for immediate UI feedback

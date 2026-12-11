@@ -13,6 +13,10 @@ import { BankAccountsService } from './bank-accounts.service';
 import { roundCurrency } from '../../shared/utils/currency-utils';
 import { todayIso } from '../../shared/utils/budget-utils';
 
+/** Amounts at or above this threshold require explicit confirmation (E.164-style
+ *  sanity check to catch data-entry errors such as an extra zero). */
+const MAX_AMOUNT_WARNING_THRESHOLD = 100000;
+
 export interface RecordMoneyHeldInput {
   /**
    * Client-generated id for the ledger row. A caller that may retry (the
@@ -221,6 +225,11 @@ export class MoneyHeldService {
   async record(input: RecordMoneyHeldInput): Promise<MoneyHeldTransaction> {
     this.ensureAvailable();
     if (!(input.amount > 0)) throw new Error('Amount must be greater than zero.');
+    if (input.amount >= MAX_AMOUNT_WARNING_THRESHOLD) {
+      throw new Error(
+        `Amount ₹${input.amount.toLocaleString()} is unusually large. Confirm before proceeding.`,
+      );
+    }
     if (!this._heldPeople().some((person) => person.id === input.held_person_id)) {
       throw new Error('Held-money person not found.');
     }

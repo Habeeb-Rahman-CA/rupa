@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  afterNextRender,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -24,7 +32,7 @@ import {
 import { SetOpeningBalanceSheetComponent } from './set-opening-balance-sheet.component';
 import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
-import { USER_KEYS } from '../../core/config/storage-keys';
+import { AppSettingsService } from '../../core/services/app-settings.service';
 
 interface CategorySpend {
   id: string;
@@ -65,8 +73,21 @@ type Range = 'week' | 'month' | 'year';
           </div>
         </div>
         <div class="banner-actions">
-          <button mat-flat-button color="primary" (click)="openSetBalance()">Set Balance</button>
-          <button mat-button (click)="dismissBalanceBanner()">Maybe later</button>
+          <button
+            mat-flat-button
+            color="primary"
+            data-testid="dashboard-balance-set"
+            (click)="openSetBalance()"
+          >
+            Set Balance
+          </button>
+          <button
+            mat-button
+            data-testid="dashboard-balance-dismiss"
+            (click)="dismissBalanceBanner()"
+          >
+            Maybe later
+          </button>
         </div>
       </section>
     }
@@ -76,10 +97,11 @@ type Range = 'week' | 'month' | 'year';
       <div class="hero-top">
         <div class="hero-balance-wrap">
           <div class="balance-label-row">
-            <span class="micro-label">Liquid Cash Balance</span>
+            <span class="micro-label">Balance</span>
             <button
               type="button"
               class="edit-balance-btn"
+              data-testid="dashboard-balance-edit"
               (click)="openSetBalance()"
               title="Set starting balance"
             >
@@ -89,6 +111,7 @@ type Range = 'week' | 'month' | 'year';
           </div>
           <div
             class="hero-amount"
+            data-testid="dashboard-balance"
             [class.money-negative]="balance() < 0"
             [style.font-size]="balanceFontSize()"
             [title]="balanceText()"
@@ -101,17 +124,29 @@ type Range = 'week' | 'month' | 'year';
           (change)="range.set($event.value)"
           hideSingleSelectionIndicator
           class="range-toggle"
+          data-testid="dashboard-range-toggle"
         >
-          <mat-button-toggle value="week">Week</mat-button-toggle>
-          <mat-button-toggle value="month">Month</mat-button-toggle>
-          <mat-button-toggle value="year">Year</mat-button-toggle>
+          <mat-button-toggle value="week" data-testid="dashboard-range-last7days"
+            >Week</mat-button-toggle
+          >
+          <mat-button-toggle value="month" data-testid="dashboard-range-month"
+            >Month</mat-button-toggle
+          >
         </mat-button-toggle-group>
         @if (rangeUsed() === 'last30') {
           <p class="range-fallback">Showing last 30 days — no transactions this month</p>
         }
+        @if (lastSynced()) {
+          <p class="last-synced">
+            <lucide-icon name="clock" /> Last synced {{ lastSynced() | date: 'short' }}
+          </p>
+        }
+        @if (isOffline()) {
+          <p class="offline-badge"><lucide-icon name="wifi-off" /> Offline</p>
+        }
       </div>
 
-      @if (chart().length >= 2) {
+      @if (chart().length >= 1) {
         <div class="chart-wrap">
           <app-line-chart
             [points]="chart()"
@@ -165,6 +200,10 @@ type Range = 'week' | 'month' | 'year';
             @if (periodStats().saved > 0) {
               <span class="money-savings">+{{ periodStats().saved | signedMoney }}</span> saved this
               period
+            } @else if (totalSavings() > 0) {
+              <span
+                >No savings added this period · Total saved {{ totalSavings() | signedMoney }}</span
+              >
             } @else {
               <span>No savings added this period</span>
             }
@@ -174,7 +213,7 @@ type Range = 'week' | 'month' | 'year';
     </section>
 
     <!-- REPORTS CTA -->
-    <a routerLink="/reports" class="reports-cta">
+    <a routerLink="/reports" class="reports-cta" data-testid="dashboard-nav-reports">
       <span class="reports-cta-icon" aria-hidden="true">
         <lucide-icon name="trending-up" />
       </span>
@@ -188,11 +227,11 @@ type Range = 'week' | 'month' | 'year';
     <!-- OWED STRIPE -->
     @if (theyOweTotal() > 0 || youOweTotal() > 0) {
       <section class="owed-row">
-        <a routerLink="/debts" class="owed-card">
+        <a routerLink="/debts" class="owed-card" data-testid="dashboard-nav-debts-they-owe">
           <div class="micro-label">They owe you</div>
           <div class="owed-value money-positive">{{ theyOweTotal() | signedMoney: 'in' }}</div>
         </a>
-        <a routerLink="/debts" class="owed-card">
+        <a routerLink="/debts" class="owed-card" data-testid="dashboard-nav-debts-you-owe">
           <div class="micro-label">You owe</div>
           <div class="owed-value money-negative">{{ youOweTotal() | signedMoney: 'out' }}</div>
         </a>
@@ -203,7 +242,9 @@ type Range = 'week' | 'month' | 'year';
     @if (topCategories().length > 0) {
       <div class="section-head">
         <h2>Spending by category</h2>
-        <a routerLink="/reports" class="see-all">See all</a>
+        <a routerLink="/reports" class="see-all" data-testid="dashboard-nav-categories-see-all"
+          >See all</a
+        >
       </div>
       <div class="tiles">
         @for (c of topCategories(); track c.id) {
@@ -221,12 +262,17 @@ type Range = 'week' | 'month' | 'year';
     }
 
     <!-- RECENT TRANSACTIONS -->
-    <div class="section-head">
-      <h2>Recent transactions</h2>
-      <a routerLink="/transactions" class="see-all">See all</a>
-    </div>
-
     @if (recentEnriched().length > 0) {
+      <div class="section-head">
+        <h2>Recent transactions</h2>
+        <a
+          routerLink="/transactions"
+          class="see-all"
+          data-testid="dashboard-nav-transactions-see-all"
+          >See all</a
+        >
+      </div>
+
       <ul class="tx-list">
         @for (t of recentEnriched(); track t.id; let last = $last) {
           <li class="tx-row" [class.last]="last">
@@ -254,7 +300,11 @@ type Range = 'week' | 'month' | 'year';
         }
       </ul>
     } @else {
-      <button class="dashed-tile w-full" (click)="openQuickAdd()">
+      <button
+        class="dashed-tile w-full"
+        data-testid="dashboard-add-transaction"
+        (click)="openQuickAdd()"
+      >
         <lucide-icon name="plus" />
         Add your first transaction
       </button>
@@ -310,6 +360,69 @@ type Range = 'week' | 'month' | 'year';
         font-size: 11px;
         color: var(--app-ink-muted);
         font-weight: 500;
+      }
+      .last-synced {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--app-ink-muted);
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .last-synced lucide-icon {
+        width: 11px;
+        height: 11px;
+        flex: 0 0 auto;
+      }
+      .offline-badge {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--app-negative);
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .offline-badge lucide-icon {
+        width: 11px;
+        height: 11px;
+        flex: 0 0 auto;
+      }
+      .refresh-btn {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--app-hairline);
+        background: var(--app-surface);
+        color: var(--app-ink-muted);
+        cursor: pointer;
+        margin-left: 10px;
+        transition:
+          background 0.15s ease,
+          color 0.15s ease;
+      }
+      .refresh-btn:hover {
+        background: var(--app-bg-hover);
+        color: var(--app-ink);
+      }
+      .refresh-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .refresh-icon {
+        width: 16px;
+        height: 16px;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .refresh-icon.spin {
+        animation: spin 1s linear infinite;
       }
 
       .chart-wrap {
@@ -499,8 +612,8 @@ type Range = 'week' | 'month' | 'year';
         padding-bottom: 4px;
         margin: 0;
         padding-left: 20px;
-        padding-right: 20px;
         scroll-snap-type: x mandatory;
+        position: relative;
       }
       .tile {
         background: var(--app-surface);
@@ -633,6 +746,43 @@ export class DashboardPage {
   private readonly debtsService = inject(DebtsService);
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly auth = inject(AuthService);
+  private readonly appSettings = inject(AppSettingsService);
+
+  readonly refreshing = signal(false);
+  private readonly _lastSynced = signal<Date | null>(null);
+  readonly lastSynced = this._lastSynced.asReadonly();
+  readonly isOffline = signal(typeof navigator !== 'undefined' && !navigator.onLine);
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => this.isOffline.set(false));
+      window.addEventListener('offline', () => this.isOffline.set(true));
+    }
+
+    afterNextRender(() => {
+      const tiles = document.querySelector('.tiles');
+      if (!tiles) return;
+      const updateHint = () => {
+        this.showScrollHint.set(
+          tiles.scrollWidth > tiles.clientWidth + 1 &&
+            tiles.scrollLeft < tiles.scrollWidth - tiles.clientWidth - 1,
+        );
+      };
+      tiles.addEventListener('scroll', updateHint, { passive: true });
+      updateHint();
+    });
+  }
+
+  async refresh(): Promise<void> {
+    if (this.refreshing() || this.isOffline()) return;
+    this.refreshing.set(true);
+    try {
+      await this.txService.refresh();
+      this._lastSynced.set(new Date());
+    } finally {
+      this.refreshing.set(false);
+    }
+  }
 
   readonly balance = this.txService.balance;
   readonly monthly = this.txService.monthly;
@@ -709,13 +859,8 @@ export class DashboardPage {
 
   private readonly _bannerDismissed = signal(false);
   readonly bannerDismissed = computed(() => {
-    const userId = this.auth.user()?.id;
-    if (!userId) return this._bannerDismissed();
-    return (
-      this._bannerDismissed() ||
-      (typeof localStorage !== 'undefined' &&
-        localStorage.getItem(USER_KEYS.DISMISS_BALANCE_BANNER(userId)) === 'true')
-    );
+    if (!this.auth.user()?.id) return this._bannerDismissed();
+    return this._bannerDismissed() || this.appSettings.dismissBanner() === true;
   });
 
   readonly showBalanceBanner = computed(() => {
@@ -723,6 +868,12 @@ export class DashboardPage {
   });
 
   readonly range = signal<Range>('month');
+
+  /** Shows the right-edge scroll hint when category tiles overflow horizontally. */
+  readonly showScrollHint = signal(false);
+
+  /** Preferred display locale from app settings, falling back to browser locale. */
+  readonly userLocale = computed(() => this.appSettings.locale() ?? navigator.language);
 
   readonly rangeUsed = computed<Range | 'last30'>(() => {
     const txs = this.txService.statsTransactions();
@@ -824,11 +975,8 @@ export class DashboardPage {
     });
   }
 
-  dismissBalanceBanner(): void {
-    const userId = this.auth.user()?.id;
-    if (userId && typeof localStorage !== 'undefined') {
-      localStorage.setItem(USER_KEYS.DISMISS_BALANCE_BANNER(userId), 'true');
-    }
+  async dismissBalanceBanner(): Promise<void> {
+    await this.appSettings.upsertDismissBanner(true);
     this._bannerDismissed.set(true);
   }
 
@@ -863,9 +1011,9 @@ export class DashboardPage {
   });
 
   readonly chartFormatter = (v: number): string =>
-    new Intl.NumberFormat('en-IN', {
+    new Intl.NumberFormat(this.userLocale(), {
       style: 'currency',
-      currency: 'INR',
+      currency: this.appSettings.currency() ?? 'INR',
       maximumFractionDigits: 0,
     }).format(v);
 
@@ -963,7 +1111,7 @@ export class DashboardPage {
     for (let i = months - 1; i >= 0; i--) {
       const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
       buckets.push({
-        label: d.toLocaleString('en-IN', { month: 'short' }),
+        label: d.toLocaleString(this.userLocale(), { month: 'short' }),
         value: 0,
       });
     }
@@ -982,7 +1130,7 @@ export class DashboardPage {
   }
 
   private dayLabel(d: Date, span: number): string {
-    if (span <= 7) return d.toLocaleString('en-IN', { weekday: 'short' }).slice(0, 1);
+    if (span <= 7) return d.toLocaleString(this.userLocale(), { weekday: 'short' }).slice(0, 1);
     return d.getDate() % 5 === 0 || d.getDate() === 1 ? String(d.getDate()) : '';
   }
 }

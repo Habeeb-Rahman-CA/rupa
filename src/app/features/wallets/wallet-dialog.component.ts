@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
@@ -72,6 +72,9 @@ export interface WalletDialogData {
         >
           <span prefix>₹</span>
         </app-text-field>
+        @if (minimumBalanceWarning()) {
+          <p class="hint warning">{{ minimumBalanceWarning() }}</p>
+        }
 
         <div class="theme-field">
           <span class="theme-label">Card color</span>
@@ -239,6 +242,15 @@ export interface WalletDialogData {
         color: var(--app-negative);
         font-size: 12px;
       }
+      .warning {
+        margin: 6px 0 0;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--app-warning-soft, var(--app-bg-hover));
+        color: var(--app-negative);
+        font-size: 12px;
+        font-weight: 600;
+      }
     `,
   ],
 })
@@ -256,6 +268,16 @@ export class WalletDialogComponent {
   readonly submitting = signal(false);
   readonly touched = signal(false);
   readonly errorMessage = signal<string | null>(null);
+
+  /** Warning when the low-balance alert exceeds the initial balance. */
+  readonly minimumBalanceWarning = computed(() => {
+    const initial = Number(this.initialBalance() ?? 0);
+    const minimum = Number(this.minimumBalance() ?? 0);
+    if (!initial && !minimum) return null;
+    if (minimum > initial)
+      return `Minimum balance alert (₹${minimum.toFixed(2)}) exceeds initial balance (₹${initial.toFixed(2)}).`;
+    return null;
+  });
   readonly themeOptions: Array<{ value: CardTheme; label: string }> = [
     { value: 'dark', label: 'Midnight' },
     { value: 'blue', label: 'Ocean' },

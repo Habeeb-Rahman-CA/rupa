@@ -191,7 +191,24 @@ export class AuthService {
   }
 
   signInWithPassword(email: string, password: string) {
-    return this.supabase.client.auth.signInWithPassword({ email, password });
+    return this.supabase.client.auth
+      .signInWithPassword({ email, password })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        const lower = message.toLowerCase();
+        if (
+          lower.includes('too many') ||
+          lower.includes('rate limit') ||
+          lower.includes('locked') ||
+          lower.includes('attempts') ||
+          lower.includes('try again later')
+        ) {
+          throw new Error(
+            'Too many failed login attempts. Please try again later or reset your password.',
+          );
+        }
+        throw err;
+      });
   }
 
   signUp(email: string, password: string, name?: string) {
@@ -207,6 +224,11 @@ export class AuthService {
 
   async signOut(): Promise<void> {
     const userId = this._session()?.user?.id;
+    try {
+      await this.supabase.client.auth.signOut();
+    } catch {
+      // Ignore network errors on signout — still proceed to clear local state.
+    }
     this._session.set(null);
     this.clearUserLocalStorage(userId);
     // Clear all data service signals immediately so no stale financial
@@ -217,11 +239,6 @@ export class AuthService {
       } catch {
         // Ignore individual service clear failures
       }
-    }
-    try {
-      await this.supabase.client.auth.signOut();
-    } catch {
-      // Ignore network errors on signout
     }
   }
 

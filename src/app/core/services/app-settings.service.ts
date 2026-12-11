@@ -37,6 +37,12 @@ export interface AppSettings {
   stt_base_url?: string | null;
   /** STT provider key, plain text (same rules as ai_api_key). */
   stt_api_key?: string | null;
+  /** Preferred display currency ISO code (e.g. USD, EUR, GBP, JPY, INR). */
+  currency?: string | null;
+  /** Preferred display locale (e.g. en-US, en-GB, de-DE, fr-FR). */
+  locale?: string | null;
+  /** Whether the user has dismissed the starting-balance banner. */
+  dismissBalanceBanner?: boolean | null;
 }
 
 @Injectable({
@@ -71,6 +77,15 @@ export class AppSettingsService {
   readonly sttBaseUrl = this._sttBaseUrl.asReadonly();
 
   private readonly _sttApiKey = signal<string>('');
+  /** Preferred display currency ISO code (e.g. USD, EUR, GBP, JPY, INR). */
+  private readonly _currency = signal<string | null>(null);
+  readonly currency = this._currency.asReadonly();
+  /** Preferred display locale (e.g. en-US, en-GB, de-DE, fr-FR). */
+  private readonly _locale = signal<string | null>(null);
+  readonly locale = this._locale.asReadonly();
+  /** Whether the user has dismissed the starting-balance banner. */
+  private readonly _dismissBanner = signal<boolean | null>(null);
+  readonly dismissBanner = this._dismissBanner.asReadonly();
   readonly sttApiKey = this._sttApiKey.asReadonly();
 
   constructor() {
@@ -95,7 +110,7 @@ export class AppSettingsService {
     const { data, error } = await this.supabase.client
       .from('app_settings')
       .select(
-        'ai_api_key, ai_base_url, ai_model, ai_headers, stt_provider, stt_model, stt_base_url, stt_api_key',
+        'ai_api_key, ai_base_url, ai_model, ai_headers, stt_provider, stt_model, stt_base_url, stt_api_key, currency, locale, dismiss_balance_banner',
       )
       .is('owner_id', null)
       .maybeSingle();
@@ -107,6 +122,24 @@ export class AppSettingsService {
 
     await this.applyAiConfig(data ?? null);
     await this.applySttConfig(data ?? null);
+    this._currency.set(data?.currency?.trim() || null);
+    this._locale.set(data?.locale?.trim() || null);
+    this._dismissBanner.set(data?.dismiss_balance_banner ?? null);
+  }
+
+  /**
+   * Persist the dismiss-banner preference to the shared app_settings row so
+   * it syncs across devices. Upserts the single global row.
+   */
+  async upsertDismissBanner(dismissed: boolean): Promise<void> {
+    const { error } = await this.supabase.client.from('app_settings').upsert(
+      {
+        owner_id: null,
+        dismiss_balance_banner: dismissed,
+      },
+      { onConflict: 'owner_id' },
+    );
+    if (error) throw error;
   }
 
   /**
@@ -163,5 +196,8 @@ export class AppSettingsService {
     this._sttModel.set(null);
     this._sttBaseUrl.set(null);
     this._sttApiKey.set('');
+    this._currency.set(null);
+    this._locale.set(null);
+    this._dismissBanner.set(null);
   }
 }

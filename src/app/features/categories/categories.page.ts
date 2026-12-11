@@ -192,6 +192,7 @@ import { colorFor, iconFor } from '../../shared/utils/category-utils';
         margin-bottom: 20px;
         width: 100%;
         display: flex;
+        justify-content: center;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
