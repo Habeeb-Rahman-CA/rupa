@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.7';
+export const APP_VERSION = '1.1.8';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Transaction delete fixes',
-    body: 'Fixed deleting transactions (no more "table not found" errors), debt deletion now works, and deleted entries refresh to show the latest data.',
-  }
+    title: 'Voice input: pick your bank account',
+    body: 'Entries added by voice now let you choose Cash or a bank account before saving, instead of always being recorded as cash.',
+  },
+  {
+    title: 'Voice input: income stays income',
+    body: 'Spoken income is saved as income again (it was being recorded as an expense), and income categories now show up when picking a category.',
+  },
+  {
+    title: 'Voice input: corrections understood',
+    body: 'Self-corrections like "no, sorry, food category" now land on the right entry with the right category.',
+  },
 ];

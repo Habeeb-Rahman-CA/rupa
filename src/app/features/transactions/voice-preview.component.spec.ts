@@ -3,6 +3,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
 import { VoicePreviewComponent, VoicePreviewData } from './voice-preview.component';
 import { VoiceEntry } from '../../core/services/voice-expense-parser.service';
+import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { Category } from '../../core/models/domain.models';
 
 /**
@@ -23,6 +24,10 @@ describe('VoicePreviewComponent category mapping', () => {
       providers: [
         { provide: MatDialogRef, useValue: { close: () => undefined } },
         { provide: MAT_DIALOG_DATA, useValue: data },
+        {
+          provide: BankAccountsService,
+          useValue: { bankAccounts: () => [], primaryAccount: () => null },
+        },
       ],
     });
     return TestBed.runInInjectionContext(() => new VoicePreviewComponent());
@@ -65,5 +70,91 @@ describe('VoicePreviewComponent category mapping', () => {
 
     expect(comp.entries()[0].category).toBe('Groceries');
     expect(comp.selectedCategory(0)).toBe('Groceries');
+  });
+});
+
+/**
+ * Regression test for: voice entries always saving as cash, with no way to
+ * pick the bank account. The preview now offers the quick-add sheet's Payment
+ * Mode control and stamps the choice onto every entry it returns.
+ */
+describe('VoicePreviewComponent payment mode', () => {
+  const categories: Category[] = [
+    { id: 'c1', owner_id: 'u1', name: 'Food & Dining', kind: 'expense', created_at: '2026-01-01' },
+  ];
+
+  function buildWithAccounts(
+    accounts: { id: string; bank_name: string; account_name: string; is_primary: boolean }[],
+  ): { comp: VoicePreviewComponent; closed: () => VoiceEntry[] | null | undefined } {
+    const data: VoicePreviewData = {
+      rawText: 'spent 200 on food',
+      entries: [{ amount: 200, direction: 'out', category: 'Food & Dining', notes: null }],
+      categories,
+    };
+    let closed: VoiceEntry[] | null | undefined;
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MatDialogRef, useValue: { close: (v: VoiceEntry[] | null) => (closed = v) } },
+        { provide: MAT_DIALOG_DATA, useValue: data },
+        {
+          provide: BankAccountsService,
+          useValue: {
+            bankAccounts: () => accounts,
+            primaryAccount: () => accounts.find((a) => a.is_primary) ?? null,
+          },
+        },
+      ],
+    });
+    return {
+      comp: TestBed.runInInjectionContext(() => new VoicePreviewComponent()),
+      closed: () => closed,
+    };
+  }
+
+  const accounts = [
+    { id: 'b1', bank_name: 'HDFC', account_name: 'Savings', is_primary: true },
+    { id: 'b2', bank_name: 'ICICI', account_name: 'Credit Card', is_primary: false },
+  ];
+
+  it('defaults to the primary bank account and stamps it on saved entries', async () => {
+    const { comp, closed } = buildWithAccounts(accounts);
+
+    expect(comp.paymentMode()).toBe('bank');
+    expect(comp.bankAccountOptions().length).toBe(2);
+
+    comp.setPaymentMode('bank');
+    expect(comp.selectedBankAccountId()).toBe('b1');
+
+    await comp.confirm();
+
+    const saved = closed() ?? [];
+    expect(saved.length).toBe(1);
+    expect(saved[0].payment_mode).toBe('bank');
+    expect(saved[0].bank_account_id).toBe('b1');
+  });
+
+  it('saves as cash with no bank account when cash is chosen', async () => {
+    const { comp, closed } = buildWithAccounts(accounts);
+
+    comp.setPaymentMode('cash');
+
+    await comp.confirm();
+
+    const saved = closed() ?? [];
+    expect(saved[0].payment_mode).toBe('cash');
+    expect(saved[0].bank_account_id).toBeNull();
+  });
+
+  it('blocks saving while bank mode has no account picked', async () => {
+    const { comp, closed } = buildWithAccounts(accounts);
+
+    comp.setPaymentMode('bank');
+    comp.selectedBankAccountId.set(null);
+
+    expect(comp.valid()).toBe(false);
+
+    await comp.confirm();
+
+    expect(closed()).toBeUndefined();
   });
 });

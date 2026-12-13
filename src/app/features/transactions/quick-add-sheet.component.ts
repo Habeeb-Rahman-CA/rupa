@@ -1150,6 +1150,21 @@ export class QuickAddSheetComponent {
     });
   });
 
+  /**
+   * Every category a spoken entry may land on.
+   *
+   * A voice transcript mixes income and expense in one go, so the flow must
+   * offer both kinds: passing `relevantCategories()` (filtered by the sheet's
+   * current txKind, expense by default) meant the parser never saw income
+   * categories and the preview's Category select could only ever list expense
+   * ones — which is why "payback" came back with no category.
+   */
+  readonly voiceCategories = computed<Category[]>(() =>
+    this.categoriesService
+      .categories()
+      .filter((c) => !isSavingsCategory(c) && !isWalletSpendingCategory(c)),
+  );
+
   /** relevantCategories() filtered by the user's type-ahead search, used to
    *  render the category chip listbox. The search box only appears when there
    *  are more than 8 categories, so short lists stay simple. */
@@ -1538,7 +1553,7 @@ export class QuickAddSheetComponent {
 
     let entries: VoiceEntry[];
     try {
-      entries = (await this.voiceParser.parse(transcript, this.relevantCategories())).entries;
+      entries = (await this.voiceParser.parse(transcript, this.voiceCategories())).entries;
     } catch (err: unknown) {
       this.voiceStatus.set('');
       this.voicePhase.set('transcription');
@@ -1557,7 +1572,14 @@ export class QuickAddSheetComponent {
     const ref = this.dialog.open<VoicePreviewComponent, VoicePreviewData, VoiceEntry[]>(
       VoicePreviewComponent,
       {
-        data: { rawText: transcript, entries, categories: this.relevantCategories() },
+        data: {
+          rawText: transcript,
+          entries,
+          // Both income and expense categories — a transcript can hold either.
+          categories: this.voiceCategories(),
+          // Only this sheet can dismiss itself and route to the account list.
+          onAddBankAccount: () => this.openBankAccounts(),
+        },
       },
     );
 
@@ -1579,7 +1601,7 @@ export class QuickAddSheetComponent {
       try {
         let categoryId: string | null = null;
         if (entry.category) {
-          const match = this.relevantCategories().find(
+          const match = this.voiceCategories().find(
             (c) => c.name.toLowerCase() === entry.category!.toLowerCase(),
           );
           if (!match) {
@@ -1598,8 +1620,10 @@ export class QuickAddSheetComponent {
           direction: entry.direction,
           category_id: categoryId,
           notes: entry.notes,
-          payment_mode: 'cash',
-          bank_account_id: null,
+          // Carried over from the preview dialog's Payment Mode choice; entries
+          // that never picked one (older callers) stay on cash as before.
+          payment_mode: entry.payment_mode ?? 'cash',
+          bank_account_id: entry.payment_mode === 'bank' ? (entry.bank_account_id ?? null) : null,
           source: 'voice',
         });
       } catch (err: unknown) {

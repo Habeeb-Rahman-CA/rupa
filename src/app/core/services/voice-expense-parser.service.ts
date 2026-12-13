@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { AppSettingsService } from './app-settings.service';
 import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './bill-scanner.service';
-import { Category } from '../../core/models/domain.models';
+import { Category, PaymentMode } from '../../core/models/domain.models';
 import { matchCategoryName } from '../../shared/utils/category-utils';
 
 export interface VoiceEntry {
@@ -9,6 +9,13 @@ export interface VoiceEntry {
   direction: 'in' | 'out';
   category: string | null;
   notes: string | null;
+  /**
+   * Payment details are never guessed from the transcript — they are stamped
+   * by the preview dialog from the user's Payment Mode choice. Optional so a
+   * raw parser result (or a legacy caller) still type-checks.
+   */
+  payment_mode?: PaymentMode;
+  bank_account_id?: string | null;
 }
 
 export interface VoiceParseResult {
@@ -96,11 +103,15 @@ export class VoiceExpenseParserService {
     const categoryList = categories.map((c) => c.name).join(', ');
     return (
       'You parse voice expense notes into a JSON array of entries. Each entry: ' +
-      '{amount (number), direction ("in" for income/received/salary/payback, "out" for expense/spent/paid), ' +
-      'category (the closest match from the list below — match on meaning too, e.g. "dining" or "groceries" → "Food" — ' +
-      'use null only when nothing is remotely close), notes (optional string)}. ' +
+      '{amount (number), direction (exactly "in" or "out"), ' +
+      'category (the closest match from the list below — match on meaning too, e.g. "dining" or "groceries" → "Food"; ' +
+      'if the speaker names a category that is not in the list, echo that name verbatim so it can be offered as a new one; ' +
+      'use null only when the speaker mentions no category at all), notes (optional string)}. ' +
+      'The transcript can mix income and expense, so give each entry its own direction ' +
+      '("in" for income/received/salary/payback, "out" for expense/spent/paid), and when the speaker ' +
+      'corrects themselves ("no, sorry, …" or "I meant …"), keep the corrected value for that entry. ' +
       'Output ONLY a JSON array, e.g. ' +
-      '[{"amount":500,"direction":"out","category":"Food","notes":null},{"amount":100,"direction":"in","category":null,"notes":"rashif bill share"}]. ' +
+      '[{"amount":500,"direction":"in","category":"Salary","notes":null},{"amount":200,"direction":"out","category":"Food","notes":"groceries"}]. ' +
       `Categories: ${categoryList}. No other text.`
     );
   }
@@ -144,9 +155,23 @@ export class VoiceExpenseParserService {
     return { amount, direction, category, notes };
   }
 
+  /**
+   * Normalizes whatever the model returned onto the app's direction.
+   *
+   * Keyword matching alone is not enough: the prompt asks for exactly "in" or
+   * "out", and neither string contains any of the keywords ("in".includes(
+   * "income") is false), so a perfectly correct "in" fell through to 'out' and
+   * every income entry came back as an expense. Exact values are checked first,
+   * then the keywords.
+   */
   private normalizeDirection(value: any): 'in' | 'out' {
-    const raw = String(value ?? '').toLowerCase();
+    const raw = String(value ?? '')
+      .trim()
+      .toLowerCase();
+    if (raw === 'in' || raw === 'income') return 'in';
+    if (raw === 'out' || raw === 'expense') return 'out';
     if (IN_KEYWORDS.some((k) => raw.includes(k))) return 'in';
+    if (OUT_KEYWORDS.some((k) => raw.includes(k))) return 'out';
     return 'out';
   }
 
@@ -174,9 +199,26 @@ export class VoiceExpenseParserService {
     const amount = Number(amountMatch[1].replace(',', '.'));
     if (!amount || amount <= 0) return [];
 
-    const lower = utterance.toLowerCase();
-    const direction = IN_KEYWORDS.some((k) => lower.includes(k)) ? 'in' : 'out';
-    const category = this.matchCategoryFromText(lower, categories);
+    // Direction and category are read from the clause this amount sits in:
+    // scanning the whole transcript would let a later "income" flip an earlier
+    // expense ("200 expense … 500 income") and would borrow a category that
+    // belongs to the next entry. When the clause has no direction word of its
+    // own, a short look-back covers phrasings like "income of 500".
+    const start = amountMatch.index ?? 0;
+    const after = utterance.slice(start + amountMatch[0].length);
+    const nextAmount = after.match(/\d+(?:[.,]\d+)?/);
+    const end = start + amountMatch[0].length + (nextAmount?.index ?? after.length);
+    const forward = utterance.slice(start, end).toLowerCase();
+    const backward = utterance.slice(Math.max(0, start - 20), start).toLowerCase();
+
+    const direction = IN_KEYWORDS.some((k) => forward.includes(k))
+      ? 'in'
+      : OUT_KEYWORDS.some((k) => forward.includes(k))
+        ? 'out'
+        : IN_KEYWORDS.some((k) => backward.includes(k))
+          ? 'in'
+          : 'out';
+    const category = this.matchCategoryFromText(forward, categories);
     return [{ amount, direction, category, notes: null }];
   }
 

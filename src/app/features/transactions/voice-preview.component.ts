@@ -1,14 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { Category } from '../../core/models/domain.models';
+import { BankAccountsService } from '../../core/services/bank-accounts.service';
+import { Category, PaymentMode } from '../../core/models/domain.models';
 import { VoiceEntry } from '../../core/services/voice-expense-parser.service';
 import { matchCategoryName } from '../../shared/utils/category-utils';
 
@@ -16,6 +25,12 @@ export interface VoicePreviewData {
   rawText: string;
   entries: VoiceEntry[];
   categories: Category[];
+  /**
+   * Optional escape hatch to the Bank Accounts screen. Supplied by the caller
+   * (the quick-add sheet) because only it owns the sheet dismissal + router
+   * navigation — the dialog itself stays free of Router/overlay concerns.
+   */
+  onAddBankAccount?: () => void;
 }
 
 const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
@@ -35,6 +50,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
   imports: [
     MatDialogModule,
     MatButtonModule,
+    MatButtonToggleModule,
     MatProgressSpinnerModule,
     FormsModule,
     LucideAngularModule,
@@ -66,6 +82,42 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
             <lucide-icon name="alert-circle" />
             <span>{{ err }}</span>
           </div>
+        }
+
+        <!-- Payment details apply to every entry being saved — same
+             Cash / Bank Account control the quick-add sheet and the pay-debt
+             dialog use, so the flow reads identically everywhere. -->
+        <div class="field-group">
+          <label class="ft-label">Payment Mode</label>
+          <mat-button-toggle-group
+            [value]="paymentMode()"
+            (change)="setPaymentMode($event.value)"
+            hideSingleSelectionIndicator
+            class="payment-mode-toggle"
+          >
+            <mat-button-toggle value="cash">Cash</mat-button-toggle>
+            <mat-button-toggle value="bank">Bank Account</mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+
+        @if (paymentMode() === 'bank') {
+          @if (bankAccountOptions().length > 0) {
+            <app-select-field
+              label="Bank Account"
+              placeholder="Select Bank Account"
+              [options]="bankAccountOptions()"
+              [value]="selectedBankAccountId()"
+              (valueChange)="selectedBankAccountId.set($any($event))"
+            />
+          } @else {
+            <div class="no-bank-notice">
+              <lucide-icon name="alert-circle" />
+              <span>No bank accounts added yet.</span>
+              <button type="button" class="link-btn" (click)="openBankAccounts()">
+                Add Account
+              </button>
+            </div>
+          }
         }
 
         <div class="entries-block">
@@ -297,6 +349,46 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
       .full {
         grid-column: 1 / -1;
       }
+      .ft-label {
+        display: block;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--app-ink);
+      }
+      .payment-mode-toggle {
+        width: 100%;
+        display: flex;
+      }
+      .no-bank-notice {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        background: var(--app-bg-hover);
+        border: 1px dashed var(--app-hairline);
+        border-radius: var(--app-radius-md);
+        font-size: 13px;
+        color: var(--app-ink-muted);
+      }
+      .no-bank-notice lucide-icon {
+        width: 16px;
+        height: 16px;
+        color: var(--app-ink-subtle);
+        flex: 0 0 auto;
+      }
+      .link-btn {
+        background: none;
+        border: none;
+        padding: 0;
+        margin-left: auto;
+        color: var(--app-accent);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .link-btn:hover {
+        text-decoration: underline;
+      }
       .empty-hint {
         margin: 0;
         color: var(--app-ink-muted);
@@ -388,6 +480,8 @@ export class VoicePreviewComponent {
   readonly ref = inject<MatDialogRef<VoicePreviewComponent, VoiceEntry[] | null>>(MatDialogRef);
   readonly data = inject<VoicePreviewData>(MAT_DIALOG_DATA);
 
+  private readonly bankAccountsService = inject(BankAccountsService);
+
   readonly rawText = signal(this.data.rawText);
   // Parsed entries carry a category *name* (or null). Resolve it once here the
   // way the bill scanner matches a suggestion: exact, then whole-word against
@@ -399,6 +493,50 @@ export class VoicePreviewComponent {
 
   /** Indices of entries the user has chosen to save. Starts with all selected. */
   readonly selectedEntries = signal(new Set<number>(this.data.entries.map((_, i) => i)));
+
+  /**
+   * Payment details cover the whole batch — one account for the spoken
+   * entries — and follow the quick-add sheet's defaults: bank by default with
+   * the primary account pre-selected, switchable to cash.
+   */
+  readonly paymentMode = signal<PaymentMode>('bank');
+  readonly selectedBankAccountId = signal<string | null>(null);
+
+  readonly bankAccountOptions = computed<SelectOption[]>(() =>
+    this.bankAccountsService.bankAccounts().map((acc) => ({
+      value: acc.id,
+      label: acc.is_primary
+        ? `${acc.bank_name} (${acc.account_name}) ★`
+        : `${acc.bank_name} (${acc.account_name})`,
+      icon: 'landmark',
+    })),
+  );
+
+  constructor() {
+    effect(() => {
+      const primary = this.bankAccountsService.primaryAccount();
+      // Default to the primary account only until the user picks one.
+      if (primary && !this.selectedBankAccountId()) {
+        this.selectedBankAccountId.set(primary.id);
+      }
+    });
+  }
+
+  setPaymentMode(mode: PaymentMode): void {
+    this.paymentMode.set(mode);
+    if (mode === 'bank' && !this.selectedBankAccountId()) {
+      const primary = this.bankAccountsService.primaryAccount();
+      if (primary) {
+        this.selectedBankAccountId.set(primary.id);
+      }
+    }
+  }
+
+  /** Hands off to the caller's account screen (it owns sheet + navigation). */
+  openBankAccounts(): void {
+    this.ref.close(null);
+    this.data.onAddBankAccount?.();
+  }
 
   readonly DIRECTION_OPTIONS = DIRECTION_OPTIONS;
 
@@ -544,7 +682,14 @@ export class VoicePreviewComponent {
 
   readonly valid = computed(() => {
     const sel = this.selectedEntries();
-    return sel.size > 0 && [...sel].every((i) => this.entries()[i]?.amount > 0);
+    if (sel.size === 0 || ![...sel].every((i) => this.entries()[i]?.amount > 0)) return false;
+    // Bank mode needs an account to debit, but only when accounts exist —
+    // with none on file the save falls back to cash, exactly like quick-add.
+    return !(
+      this.paymentMode() === 'bank' &&
+      this.bankAccountOptions().length > 0 &&
+      !this.selectedBankAccountId()
+    );
   });
 
   close(): void {
@@ -557,9 +702,14 @@ export class VoicePreviewComponent {
     this.error.set(null);
     try {
       const selected = this.selectedEntries();
+      const paymentMode = this.paymentMode();
+      const bankAccountId = paymentMode === 'bank' ? this.selectedBankAccountId() : null;
       const entries = this.entries()
         .filter((_, i) => selected.has(i))
-        .filter((e) => e.amount > 0);
+        .filter((e) => e.amount > 0)
+        // Stamp the batch's payment details so saving debits the chosen card
+        // instead of defaulting every voice entry to cash.
+        .map((e) => ({ ...e, payment_mode: paymentMode, bank_account_id: bankAccountId }));
       if (entries.length === 0) {
         this.error.set('Select at least one valid entry with an amount greater than zero.');
         return;

@@ -498,13 +498,14 @@ export class TransactionsService {
   async delete(id: string, opts: { force?: boolean } = {}): Promise<void> {
     const removed = this._transactions().find((t) => t.id === id);
     if (!removed) return;
-    if (!opts.force && (
-      removed.source === 'transfer' ||
-      removed.source === 'wallet_recharge' ||
-      removed.source === 'wallet_spend' ||
-      removed.source === 'subscription' ||
-      removed.source === 'debt'
-    )) {
+    if (
+      !opts.force &&
+      (removed.source === 'transfer' ||
+        removed.source === 'wallet_recharge' ||
+        removed.source === 'wallet_spend' ||
+        removed.source === 'subscription' ||
+        removed.source === 'debt')
+    ) {
       throw new Error('Linked entries must be managed from their dedicated screen.');
     }
 
