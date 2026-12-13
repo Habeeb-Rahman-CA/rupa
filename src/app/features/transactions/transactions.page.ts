@@ -664,6 +664,7 @@ export class TransactionsPage {
   async remove(t: Transaction): Promise<void> {
     try {
       await this.service.delete(t.id);
+      await this.service.refresh();
       this.snack.open('Deleted.', undefined, { duration: 2000 });
     } catch (e: unknown) {
       this.snack.open(errText(e, 'Could not delete.'), 'Dismiss', { duration: 4000 });

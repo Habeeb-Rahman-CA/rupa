@@ -133,9 +133,6 @@ type Range = 'week' | 'month' | 'year';
             >Month</mat-button-toggle
           >
         </mat-button-toggle-group>
-        @if (rangeUsed() === 'last30') {
-          <p class="range-fallback">Showing last 30 days — no transactions this month</p>
-        }
         @if (lastSynced()) {
           <p class="last-synced">
             <lucide-icon name="clock" /> Last synced {{ lastSynced() | date: 'short' }}

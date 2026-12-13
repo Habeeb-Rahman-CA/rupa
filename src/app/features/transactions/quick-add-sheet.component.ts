@@ -364,7 +364,7 @@ function generateUuid(): string {
         </mat-chip-listbox>
         @if (relevantCategories().length === 0) {
           <p class="hint" style="margin-top: 6px; font-size: 12px; color: var(--app-ink-muted);">
-            No categories yet — select '+ New category' to create one.
+            No categories, Select '+ New category' to create one.
           </p>
         }
       </div>

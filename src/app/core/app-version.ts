@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.6';
+export const APP_VERSION = '1.1.7';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,15 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Dashboard refresh & offline status',
-    body: 'Pull-to-refresh button and offline indicator keep you in sync with your latest data.',
-  },
-  {
-    title: 'Budget category rollover tracking',
-    body: 'Changed budget categories are now marked as “Uncategorized Savings” so rolled budgets stay easy to track.',
-  },
-  {
-    title: 'Push notification improvements',
-    body: 'Notifications are more reliable, and test notifications no longer stack on top of each other.',
-  },
+    title: 'Transaction delete fixes',
+    body: 'Fixed deleting transactions (no more "table not found" errors), debt deletion now works, and deleted entries refresh to show the latest data.',
+  }
 ];

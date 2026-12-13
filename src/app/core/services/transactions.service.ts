@@ -495,16 +495,16 @@ export class TransactionsService {
     return created;
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string, opts: { force?: boolean } = {}): Promise<void> {
     const removed = this._transactions().find((t) => t.id === id);
     if (!removed) return;
-    if (
+    if (!opts.force && (
       removed.source === 'transfer' ||
       removed.source === 'wallet_recharge' ||
       removed.source === 'wallet_spend' ||
       removed.source === 'subscription' ||
       removed.source === 'debt'
-    ) {
+    )) {
       throw new Error('Linked entries must be managed from their dedicated screen.');
     }
 
@@ -541,21 +541,6 @@ export class TransactionsService {
       if (subLinks?.length > 0) {
         throw new Error(
           'Cannot delete this transaction — it is linked to a subscription payment. Remove that payment first.',
-        );
-      }
-
-      // Block deletion if any event expense references this transaction —
-      // transaction_id uses ON DELETE RESTRICT so the DB will reject it anyway.
-      // Surface a friendly message pointing to the events screen instead.
-      const { data: eventLinks, error: eventErr } = await this.supabase.client
-        .from('event_expenses')
-        .select('id')
-        .eq('transaction_id', id)
-        .limit(1);
-      if (eventErr) throw eventErr;
-      if (eventLinks?.length > 0) {
-        throw new Error(
-          'Cannot delete this transaction — it is linked to an event expense. Manage it from the events screen first.',
         );
       }
 

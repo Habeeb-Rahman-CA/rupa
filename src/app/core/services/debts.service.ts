@@ -290,7 +290,7 @@ export class DebtsService {
     // 3. Delete linked transactions first so we don't orphan transactions if deletion fails
     for (const row of txRows ?? []) {
       try {
-        await this.txService.delete(row.id);
+        await this.txService.delete(row.id, { force: true });
       } catch (err) {
         console.error(`Failed to delete transaction ${row.id} linked to debt ${id}`, err);
         // Revert signal update on failure
