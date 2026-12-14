@@ -41,21 +41,46 @@ import {
   Category,
   CategoryKind,
   PaymentMode,
+  Transaction,
   TxDirection,
+  TxSource,
   isSavingsCategory,
 } from '../../core/models/domain.models';
 import {
+  getCategoryIcon,
   isWalletSpendingCategory,
   MAX_CATEGORY_NAME_LENGTH,
 } from '../../shared/utils/category-utils';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
+import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { SheetDragCloseDirective } from '../../shared/directives/sheet-drag-close.directive';
 import { SetOpeningBalanceSheetComponent } from '../dashboard/set-opening-balance-sheet.component';
 import { errorText } from '../../shared/utils/error-utils';
 import { environment } from '../../../environments/environment';
 
 const NEW_CATEGORY = '__new__';
+
+/**
+ * Sources a quick-add chip may repeat. Linked entries (transfers, wallet
+ * moves, subscriptions, debts, opening balance) are managed from their own
+ * screens, so re-adding one here would be wrong.
+ */
+const QUICK_CHIP_SOURCES: ReadonlySet<TxSource> = new Set(['manual', 'voice']);
+
+/** How many chips the Quick add row shows at most. */
+const QUICK_CHIP_LIMIT = 2;
+
+/** One recent entry the Quick add row offers to repeat. */
+interface QuickChip {
+  /** Transaction id — stable `@for` track key. */
+  id: string;
+  amount: number;
+  direction: TxDirection;
+  categoryId: string;
+  label: string;
+  icon: string;
+}
 
 /**
  * Lifecycle of the AI voice input bar. Errors are carried separately in
@@ -96,6 +121,7 @@ function generateUuid(): string {
     LucideAngularModule,
     TextFieldComponent,
     SelectFieldComponent,
+    SignedMoneyPipe,
   ],
   template: `
     <div class="sheet">
@@ -125,6 +151,33 @@ function generateUuid(): string {
           <mat-button-toggle value="savings">Savings</mat-button-toggle>
         </mat-button-toggle-group>
       </header>
+
+
+      <!-- Quick add — one tap re-fills the sheet from a recent entry. The
+           chips follow the Expense/Income/Savings toggle above, so they can
+           never disagree with the kind of transaction being recorded. -->
+      @if (quickChips().length > 0) {
+        <div class="quick-chips-block">
+          <div class="quick-chip-row">
+            @for (chip of quickChips(); track chip.id) {
+              <button
+                type="button"
+                class="quick-chip"
+                [class.is-active]="isChipActive(chip)"
+                [attr.aria-pressed]="isChipActive(chip)"
+                [title]="'Fill in ' + chip.label + ' from your latest entries'"
+                (click)="applyQuickChip(chip)"
+              >
+                <lucide-icon [name]="chip.icon" class="quick-chip-icon" />
+                <span class="quick-chip-amount">{{
+                  chip.amount | signedMoney: chip.direction
+                }}</span>
+                <span class="quick-chip-label">{{ chip.label }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      }
 
       <input
         #cameraInput
@@ -411,7 +464,7 @@ function generateUuid(): string {
   styles: [
     `
       .sheet {
-        padding: 16px 20px 20px;
+        padding: 16px 20px 0px;
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -479,15 +532,116 @@ function generateUuid(): string {
       .link-btn:hover {
         text-decoration: underline;
       }
+      /* Actions stay reachable: the bottom-sheet container is what scrolls
+         (max-height 80vh), so the row pins to its bottom while long forms
+         pass underneath. The surface fill keeps the buttons legible over the
+         scrolling content and the hairline marks the bar without needing a
+         scroll listener; it can only travel down to the sheet's content box,
+         so the container's safe-area padding stays clear. Full-bleed via the
+         sheet's own 20px side padding. */
       .actions {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin-top: 4px;
+        margin: 4px -20px 0;
+        padding: 12px 20px 12px;
+        background: var(--app-surface);
+        border-top: 1px solid var(--app-hairline);
       }
       .direction-toggle {
         transform: scale(0.9);
         transform-origin: right center;
+      }
+
+      /* Quick add — recent-entry chips above the amount field. */
+      .quick-chips-block {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .quick-chips-label {
+        margin: 0;
+      }
+      .quick-chip-row {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding-bottom: 2px;
+      }
+      /* Chips share the row instead of scrolling it: with the row capped at
+         two, both must be visible at once even on a narrow phone. Each chip
+         keeps its natural width but is allowed to shrink (min-width: 0), and
+         the label takes the ellipsis — the amount never gets clipped because
+         its text is nowrap and has no min-width to give up. */
+      .quick-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        padding: 8px 13px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 999px;
+        background: var(--app-surface);
+        color: var(--app-ink);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease;
+      }
+      .quick-chip:hover {
+        background: var(--app-accent-soft);
+        border-color: var(--app-accent);
+      }
+      .quick-chip:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      /* Selected state mirrors the app's chosen-chip treatment: ink pill
+         with the inverse label (flips correctly in dark mode too). */
+      .quick-chip.is-active {
+        background: var(--app-ink-dark);
+        border-color: var(--app-ink-dark);
+        color: var(--app-ink-inverse);
+      }
+      .quick-chip-icon {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+        color: var(--app-accent);
+      }
+      .quick-chip.is-active .quick-chip-icon {
+        color: currentColor;
+        opacity: 0.85;
+      }
+      .quick-chip-label {
+        color: var(--app-ink-muted);
+        font-weight: 500;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .quick-chip.is-active .quick-chip-label,
+      .quick-chip.is-active .quick-chip-amount {
+        color: inherit;
+        opacity: 0.85;
+      }
+      /* Finger-sized targets on touch devices (the PWA case). */
+      @media (pointer: coarse) {
+        .quick-chip {
+          padding: 8px 12px;
+        }
       }
       .scan-bar {
         display: flex;
@@ -1124,6 +1278,15 @@ export class QuickAddSheetComponent {
     }
   }
 
+  /** How many transactions in the display list use each category (id → count). */
+  readonly categoryUsage = computed<Map<string, number>>(() => {
+    const usage = new Map<string, number>();
+    for (const t of this.transactionsService.transactions()) {
+      if (t.category_id) usage.set(t.category_id, (usage.get(t.category_id) ?? 0) + 1);
+    }
+    return usage;
+  });
+
   readonly relevantCategories = computed<Category[]>(() => {
     const kind = this.txKind();
     const filtered = this.categoriesService.categories().filter((c) => {
@@ -1137,10 +1300,7 @@ export class QuickAddSheetComponent {
     });
 
     // Count how many transactions use each category, then sort most-used first.
-    const usage = new Map<string, number>();
-    for (const t of this.transactionsService.transactions()) {
-      if (t.category_id) usage.set(t.category_id, (usage.get(t.category_id) ?? 0) + 1);
-    }
+    const usage = this.categoryUsage();
 
     return filtered.sort((a, b) => {
       const ba = usage.get(b.id) ?? 0;
@@ -1173,6 +1333,76 @@ export class QuickAddSheetComponent {
     if (!q) return this.relevantCategories();
     return this.relevantCategories().filter((c) => c.name.toLowerCase().includes(q));
   });
+
+  /**
+   * Recent entries worth repeating — one chip per category, showing that
+   * category's most recent amount, capped at two.
+   *
+   * Reads the in-memory list the shell keeps refreshed (no extra query) and
+   * keeps only repeatable sources (`manual`/`voice`) whose category still
+   * exists, scoped to the sheet's current txKind so a chip can only ever fill
+   * the kind of transaction currently on screen. The row is ordered by how
+   * often each category is used (same count as the category chip list), so
+   * the entry you repeat most is always the nearest tap.
+   */
+  readonly quickChips = computed<QuickChip[]>(() => {
+    const kind = this.txKind();
+    const usage = this.categoryUsage();
+    const catMap = new Map(this.categoriesService.categories().map((c) => [c.id, c]));
+    const seen = new Set<string>();
+    const candidates: QuickChip[] = [];
+
+    for (const t of this.transactionsService.transactions()) {
+      if (!QUICK_CHIP_SOURCES.has(t.source)) continue;
+      const cat = t.category_id ? catMap.get(t.category_id) : undefined;
+      if (!cat || !this.belongsToTxKind(t, cat, kind)) continue;
+      if (seen.has(cat.id)) continue;
+      seen.add(cat.id);
+      candidates.push({
+        id: t.id,
+        amount: t.amount,
+        direction: t.direction,
+        categoryId: cat.id,
+        label: cat.name,
+        icon: getCategoryIcon(cat.name),
+      });
+    }
+
+    // Most-repeated category first. The list is already newest-first and
+    // Array#sort is stable, so equal usage keeps recency order; the limit
+    // applies after sorting so the two most-used categories win.
+    candidates.sort((a, b) => (usage.get(b.categoryId) ?? 0) - (usage.get(a.categoryId) ?? 0));
+    return candidates.slice(0, QUICK_CHIP_LIMIT);
+  });
+
+  /** Does this past entry belong on the tab the sheet is currently showing? */
+  private belongsToTxKind(t: Transaction, cat: Category, kind: CategoryKind): boolean {
+    const savings = isSavingsCategory(cat);
+    if (kind === 'savings') return savings;
+    if (savings) return false;
+    if (kind === 'income') return t.direction === 'in' && cat.kind === 'income';
+    return t.direction === 'out' && cat.kind === 'expense';
+  }
+
+  /** True when the form already matches this chip — the tap's "done" state. */
+  isChipActive(chip: QuickChip): boolean {
+    return this.selectedCategoryId() === chip.categoryId && this.amount() === chip.amount;
+  }
+
+  /**
+   * Fills the form from a recent entry. Only amount and category are copied
+   * (the chip already belongs to the sheet's current kind): payment mode,
+   * bank account and notes keep whatever is currently set, and nothing is
+   * saved until the user presses Save.
+   */
+  applyQuickChip(chip: QuickChip): void {
+    this.amount.set(chip.amount);
+    // Clear any in-progress new-category entry so the chip's category is the
+    // only thing selected, and drop the search filter in case it hides it.
+    this.newCategoryName.set('');
+    this.categoryFilter.set('');
+    this.selectedCategoryId.set(chip.categoryId);
+  }
 
   readonly canSave = computed(() => {
     const amt = this.amount();

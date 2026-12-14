@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.8';
+export const APP_VERSION = '1.1.9';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,15 +24,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Voice input: pick your bank account',
-    body: 'Entries added by voice now let you choose Cash or a bank account before saving, instead of always being recorded as cash.',
+    title: 'Quick add: one-tap suggestions',
+    body: 'The add-transaction sheet now suggests your two most-used categories for the tab you are on. Tap one to fill in its amount and category, then adjust it and save.',
   },
   {
-    title: 'Voice input: income stays income',
-    body: 'Spoken income is saved as income again (it was being recorded as an expense), and income categories now show up when picking a category.',
+    title: 'Categories ordered by real use',
+    body: 'Category suggestions are now listed by how often you actually use them, so the one you need sits closer to the top.',
   },
   {
-    title: 'Voice input: corrections understood',
-    body: 'Self-corrections like "no, sorry, food category" now land on the right entry with the right category.',
+    title: 'Save button always in reach',
+    body: 'Save and Cancel stay pinned to the bottom of every bottom sheet, so they are reachable even in the longest forms.',
+  },
+  {
+    title: 'Sheets fit your screen',
+    body: 'Bottom sheets now open at a fixed full width on phones, so every sheet looks the same no matter how much is inside it.',
   },
 ];

@@ -166,7 +166,7 @@ const NEW_PERSON = '__new__';
   styles: [
     `
       .sheet {
-        padding: 16px 20px 20px;
+        padding: 16px 20px 0px;
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -229,11 +229,23 @@ const NEW_PERSON = '__new__';
         color: var(--app-ink-muted);
         line-height: 1.35;
       }
+      /* Actions stay reachable: the bottom-sheet container is what scrolls
+         (max-height 80vh), so the row pins to its bottom while long forms
+         pass underneath. The surface fill keeps the buttons legible over the
+         scrolling content and the hairline marks the bar; sticky offsets are
+         measured against the container's content box, so its safe-area
+         padding stays clear. Full-bleed via the sheet's 20px side padding. */
       .actions {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin-top: 4px;
+        margin: 4px -20px 0;
+        padding: 12px 20px;
+        background: var(--app-surface);
+        border-top: 1px solid var(--app-hairline);
       }
       .direction-toggle {
         transform: scale(0.9);

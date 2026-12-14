@@ -448,6 +448,9 @@ lucide-angular {
   border-top-right-radius: var(--app-radius-xl) !important;
   box-shadow: var(--app-shadow-modal) !important;
   min-width: min(96vw, 480px) !important;
+  // Fixed width so a sheet never grows with its content: full width on
+  // phones, the 480px card everywhere else — every sheet renders the same.
+  width: min(100vw, 480px) !important;
   padding-top: 12px !important;
   padding-bottom: env(safe-area-inset-bottom) !important;
 
