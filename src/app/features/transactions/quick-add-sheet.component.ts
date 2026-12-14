@@ -152,7 +152,6 @@ function generateUuid(): string {
         </mat-button-toggle-group>
       </header>
 
-
       <!-- Quick add — one tap re-fills the sheet from a recent entry. The
            chips follow the Expense/Income/Savings toggle above, so they can
            never disagree with the kind of transaction being recorded. -->
