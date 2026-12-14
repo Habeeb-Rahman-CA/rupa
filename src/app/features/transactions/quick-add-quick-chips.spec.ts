@@ -226,7 +226,6 @@ describe('QuickAddSheet quick-add chips', () => {
     comp.paymentMode.set('cash');
     comp.amount.set(null);
     comp.newCategoryName.set('Half-typed');
-    comp.categoryFilter.set('groc');
 
     const chip = comp.quickChips()[0];
     comp.applyQuickChip(chip);
@@ -234,7 +233,6 @@ describe('QuickAddSheet quick-add chips', () => {
     expect(comp.amount()).toBe(450);
     expect(comp.selectedCategoryId()).toBe('c-groceries');
     expect(comp.newCategoryName()).toBe('');
-    expect(comp.categoryFilter()).toBe('');
     expect(comp.notes()).toBe('keep me');
     expect(comp.paymentMode()).toBe('cash');
     expect(comp.isChipActive(chip)).toBeTrue();

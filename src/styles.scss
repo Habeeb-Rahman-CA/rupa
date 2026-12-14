@@ -1235,8 +1235,155 @@ lucide-angular {
   font-variant-numeric: tabular-nums;
 }
 
-.payment-mode-toggle mat-button-toggle {
-  flex: 1;
+/* ---------- Payment mode row ---------------------------------------------
+   One control for every sheet that offers Cash / Bank: the left segment is
+   the mode toggle (tap to flip Cash <-> Bank in place) and the right half
+   carries the choice itself — the bank picker when Bank is active, a muted
+   placeholder for Cash (which needs nothing to pick), or the add-account
+   shortcut when none exist yet. 52px tall, matching the fields around it,
+   instead of a labelled toggle stacked over a separate field.
+
+   Shared by quick-add, voice preview, add/pay debt, money-held and the
+   subscription renewal dialog so the flow reads identically everywhere. */
+.pay-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 52px;
+  background: var(--app-input-bg);
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-md);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.pay-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  padding: 0 13px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--app-hairline);
+  border-radius: calc(var(--app-radius-md) - 1px) 0 0 calc(var(--app-radius-md) - 1px);
+  color: var(--app-ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.pay-mode:hover {
+  background-color: var(--app-accent-soft);
+}
+.pay-mode:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -2px;
+}
+.pay-mode-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--app-ink-muted);
+  flex: 0 0 auto;
+}
+.pay-detail {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The shared select is flattened into the row's right half: the row owns
+   the box (fill, height, radius) and app-select-field only contributes the
+   value text, the chevron and the menu. These selectors reach one level
+   deeper than the child's own scoped rules, so they win on specificity
+   instead of !important; the lead icon is hidden because the mode segment
+   already carries one. */
+.pay-row .pay-select {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: stretch;
+}
+.pay-row .pay-select .sf-trigger {
+  height: 100%;
+  padding: 0 6px 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0 var(--app-radius-md) var(--app-radius-md) 0;
+}
+.pay-row .pay-select .sf-trigger.focused {
+  background: var(--app-surface);
+  border-color: var(--app-accent);
+}
+.pay-row .pay-select .sf-trigger.invalid {
+  border-color: var(--app-negative);
+}
+.pay-row .pay-select .sf-trigger .sf-lead {
+  display: none;
+}
+.pay-row .pay-select .sf-trigger .sf-value {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Cash half: a placeholder, not a control — there is nothing to choose, so
+   it reads as filled-in text rather than a dead field. */
+.pay-static {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-ink-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bank mode with no accounts yet: the row stays one line and the right half
+   becomes the shortcut into the accounts screen. */
+.pay-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--app-ink-subtle);
+  text-align: left;
+  cursor: pointer;
+}
+.pay-empty > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pay-empty-cta {
+  flex: 0 0 auto;
+  color: var(--app-accent);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.pay-empty:hover .pay-empty-cta {
+  text-decoration: underline;
+}
+.pay-empty:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -2px;
+  border-radius: 0 var(--app-radius-md) var(--app-radius-md) 0;
 }
 
 .history-icon {

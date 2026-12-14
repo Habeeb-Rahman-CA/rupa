@@ -1,12 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
-  inject,
-  signal,
-  ViewChild,
   ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -179,14 +181,6 @@ function generateUuid(): string {
       }
 
       <input
-        #cameraInput
-        type="file"
-        accept="image/*,image/heic,image/heif"
-        capture="environment"
-        style="display: none"
-        (change)="onFileSelected($event)"
-      />
-      <input
         #galleryInput
         type="file"
         accept="image/*,image/heic,image/heif"
@@ -194,153 +188,139 @@ function generateUuid(): string {
         (change)="onFileSelected($event)"
       />
 
-      <div class="scan-bar">
-        <span class="scan-tag">
-          <lucide-icon
-            [name]="scanningBill() ? 'sparkles' : 'bot'"
-            class="scan-tag-icon"
-            [class.spin]="scanningBill()"
-          />
-          <span>
-            {{ scanningBill() ? 'AI Scanning…' : 'AI Bill Scanner' }}
-          </span>
-        </span>
-        <div class="scan-actions">
-          <button
-            type="button"
-            class="scan-btn"
-            (click)="onCameraClick()"
-            [disabled]="scanningBill() || cameraError() !== null"
-            [title]="'Take Photo with Camera'"
-          >
-            <lucide-icon name="camera" class="scan-btn-icon" />
-            <span>Camera</span>
-          </button>
-          <button
-            type="button"
-            class="scan-btn"
-            (click)="galleryInput.click()"
-            [disabled]="scanningBill()"
-            [title]="'Upload Image File'"
-          >
-            <lucide-icon name="upload" class="scan-btn-icon" />
-            <span>Upload</span>
-          </button>
-          @if (cameraError()) {
-            <span class="camera-error">{{ cameraError() }}</span>
+      <!-- One AI control for every capture path: voice input is the primary
+           action and keeps the full assistant button (brand glyph, halo,
+           waveform, inverted black fill while listening); uploading a bill
+           rides along beside it. Detail that needs room — progress,
+           transcript, errors — unfolds below. -->
+      <div
+        class="ai-bar"
+        [attr.data-state]="voicePhase()"
+        [class.is-scanning]="scanningBill()"
+        [class.has-error]="voiceError() !== null"
+      >
+        <div class="ai-bar-row" [class.is-voice-active]="voicePhase() !== 'idle'">
+          @if (sttBeta) {
+            <button
+              type="button"
+              class="voice-btn"
+              [class.is-listening]="recordingVoice()"
+              [disabled]="
+                submitting() ||
+                scanningBill() ||
+                processingVoice() ||
+                voicePhase() === 'transcription'
+              "
+              (click)="onVoiceRecord()"
+              [title]="
+                processingVoice()
+                  ? 'Processing recording'
+                  : recordingVoice()
+                    ? 'Stop recording'
+                    : 'Tap to speak'
+              "
+            >
+              <span class="voice-ai-mark" aria-hidden="true">
+                <span class="voice-ai-clip">
+                  <img class="voice-ai-logo" [src]="theme.biletLogo()" alt="" />
+                  @if (processingVoice() || scanningBill()) {
+                    <span class="voice-ai-sheen"></span>
+                  }
+                </span>
+              </span>
+              <span class="voice-label">{{ aiLabel() }}</span>
+              @if (recordingVoice()) {
+                <span class="voice-wave" aria-hidden="true">
+                  @for (bar of waveBars; track bar) {
+                    <i [style.animation-delay.ms]="bar * 85"></i>
+                  }
+                </span>
+              }
+            </button>
           }
-        </div>
-      </div>
 
-      @if (scanningBill()) {
-        <div class="scan-progress">
-          <div class="scan-progress-track">
-            <div class="scan-progress-fill" [style.width.%]="scanProgress()"></div>
+          <!-- Collapses out of the row while a voice entry is in flight, so
+               the voice button can take the full width; it animates back in
+               as soon as the entry is cancelled or saved. -->
+          <div class="upload-wrap">
+            <button
+              type="button"
+              class="upload-btn"
+              (click)="galleryInput.click()"
+              [disabled]="scanningBill()"
+              title="Upload a bill image"
+              aria-label="Upload bill"
+            >
+              <lucide-icon name="camera" class="upload-btn-icon" />
+              <span>Scan bill</span>
+            </button>
           </div>
-          <span class="scan-progress-label">{{ scanProgress() }}%</span>
         </div>
-      }
 
-      @if (sttBeta) {
-        <div
-          class="voice-bar"
-          [attr.data-state]="voicePhase()"
-          [class.has-error]="voiceError() !== null"
-        >
-          <button
-            type="button"
-            class="voice-btn"
-            [class.is-listening]="recordingVoice()"
-            [disabled]="
-              submitting() ||
-              scanningBill() ||
-              processingVoice() ||
-              voicePhase() === 'transcription'
-            "
-            (click)="onVoiceRecord()"
-            [title]="
-              processingVoice()
-                ? 'Processing recording'
-                : recordingVoice()
-                  ? 'Stop recording'
-                  : 'Tap to speak'
-            "
-          >
-            <span class="voice-ai-mark" aria-hidden="true">
-              <span class="voice-ai-clip">
-                <img class="voice-ai-logo" [src]="theme.biletLogo()" alt="" />
-                @if (processingVoice()) {
-                  <span class="voice-ai-sheen"></span>
-                }
-              </span>
-            </span>
-            <span class="voice-label">
-              {{
-                processingVoice() ? 'Processing…' : recordingVoice() ? 'Listening…' : 'Tap to speak'
-              }}
-            </span>
-            @if (recordingVoice()) {
-              <span class="voice-wave" aria-hidden="true">
-                @for (bar of waveBars; track bar) {
-                  <i [style.animation-delay.ms]="bar * 85"></i>
-                }
-              </span>
-            }
-          </button>
+        @if (scanningBill()) {
+          <div class="scan-progress">
+            <div class="scan-progress-track">
+              <div class="scan-progress-fill" [style.width.%]="scanProgress()"></div>
+            </div>
+            <span class="scan-progress-label">{{ scanProgress() }}%</span>
+          </div>
+        }
 
-          @if (
-            recordingVoice() ||
+        @if (
+          sttBeta &&
+          (recordingVoice() ||
             processingVoice() ||
             voicePhase() === 'transcription' ||
-            voiceError()
-          ) {
-            <div class="voice-status" aria-live="polite">
-              @if (recordingVoice()) {
-                <span class="voice-hint">Speak your entries, then tap to stop</span>
-              }
+            voiceError())
+        ) {
+          <div class="voice-status" aria-live="polite">
+            @if (recordingVoice()) {
+              <span class="voice-hint">Speak your entries, then tap to stop</span>
+            }
 
-              @if (processingVoice()) {
-                <span class="voice-processing" role="status" aria-live="polite">
-                  <mat-spinner diameter="16" class="voice-spinner" />
-                  <span class="voice-processing-text">{{ voiceStatus() }}</span>
+            @if (processingVoice()) {
+              <span class="voice-processing" role="status" aria-live="polite">
+                <mat-spinner diameter="16" class="voice-spinner" />
+                <span class="voice-processing-text">{{ voiceStatus() }}</span>
+              </span>
+            }
+
+            @if (voicePhase() === 'transcription') {
+              <div class="voice-result" role="group" aria-label="Confirm voice transcription">
+                <span class="voice-transcript" [attr.title]="voiceRawText()" aria-live="polite">
+                  <lucide-icon name="sparkles" class="voice-ai-glyph" aria-hidden="true" />
+                  <span class="voice-transcript-text">{{ voiceRawText() }}</span>
                 </span>
-              }
+                <button
+                  type="button"
+                  class="voice-confirm"
+                  (click)="confirmVoiceTranscript()"
+                  title="Continue with AI"
+                  aria-label="Confirm and continue with AI"
+                >
+                  <lucide-icon name="check" class="voice-action-icon" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="voice-cancel"
+                  (click)="cancelVoice()"
+                  title="Discard transcript"
+                  aria-label="Cancel voice entry"
+                >
+                  <lucide-icon name="x" class="voice-action-icon" aria-hidden="true" />
+                </button>
+              </div>
+            }
 
-              @if (voicePhase() === 'transcription') {
-                <div class="voice-result" role="group" aria-label="Confirm voice transcription">
-                  <span class="voice-transcript" [attr.title]="voiceRawText()" aria-live="polite">
-                    <lucide-icon name="sparkles" class="voice-ai-glyph" aria-hidden="true" />
-                    <span class="voice-transcript-text">{{ voiceRawText() }}</span>
-                  </span>
-                  <button
-                    type="button"
-                    class="voice-confirm"
-                    (click)="confirmVoiceTranscript()"
-                    title="Continue with AI"
-                  >
-                    <lucide-icon name="check" class="voice-action-icon" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    class="voice-retry"
-                    (click)="retryVoice()"
-                    title="Record again"
-                  >
-                    <lucide-icon name="refresh-cw" class="voice-action-icon" aria-hidden="true" />
-                  </button>
-                </div>
-              }
-
-              @if (voiceError()) {
-                <span class="voice-error" role="alert">
-                  <lucide-icon name="alert-circle" class="voice-error-icon" aria-hidden="true" />
-                  <span>{{ voiceError() }}</span>
-                </span>
-              }
-            </div>
-          }
-        </div>
-      }
+            @if (voiceError()) {
+              <span class="voice-error" role="alert">
+                <lucide-icon name="alert-circle" class="voice-error-icon" aria-hidden="true" />
+                <span>{{ voiceError() }}</span>
+              </span>
+            }
+          </div>
+        }
+      </div>
 
       <app-text-field
         label="Amount"
@@ -360,60 +340,68 @@ function generateUuid(): string {
         <span prefix>₹</span>
       </app-text-field>
 
+      <!-- Payment mode and the bank choice share one row: the left segment
+           is the Cash/Bank toggle — tap it to flip the mode in place — and
+           the right half carries the choice itself: the bank picker when
+           Bank is active, a plain placeholder for Cash (which needs no
+           selection), or the add-account shortcut when none exist yet. -->
       <div class="field-group">
-        <label class="ft-label">Payment Mode</label>
-        <mat-button-toggle-group
-          [value]="paymentMode()"
-          (change)="setPaymentMode($event.value)"
-          hideSingleSelectionIndicator
-          class="payment-mode-toggle"
-        >
-          <mat-button-toggle value="cash">Cash</mat-button-toggle>
-          <mat-button-toggle value="bank">Bank Account</mat-button-toggle>
-        </mat-button-toggle-group>
+        <div class="ft-label">Payment Mode</div>
+        <div class="pay-row" role="group" aria-label="Payment mode">
+          <button
+            type="button"
+            class="pay-mode"
+            (click)="togglePaymentMode()"
+            [attr.aria-label]="modeToggleAria()"
+          >
+            <lucide-icon
+              class="pay-mode-icon"
+              [name]="paymentMode() === 'bank' ? 'landmark' : 'wallet'"
+              aria-hidden="true"
+            />
+            <span>{{ paymentMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
+          </button>
+
+          <div class="pay-detail">
+            @if (paymentMode() === 'bank') {
+              @if (bankAccountOptions().length > 0) {
+                <app-select-field
+                  class="pay-select"
+                  placeholder="Choose account"
+                  [options]="bankAccountOptions()"
+                  [value]="selectedBankAccountId()"
+                  (valueChange)="selectedBankAccountId.set($any($event))"
+                />
+              } @else {
+                <button type="button" class="pay-empty" (click)="openBankAccounts()">
+                  <span>No accounts yet</span>
+                  <span class="pay-empty-cta">Add</span>
+                </button>
+              }
+            } @else {
+              <span class="pay-static">Paid as cash</span>
+            }
+          </div>
+        </div>
       </div>
 
-      @if (paymentMode() === 'bank') {
-        @if (bankAccountOptions().length > 0) {
-          <app-select-field
-            label="Select Bank Account"
-            placeholder="Choose account"
-            [options]="bankAccountOptions()"
-            [value]="selectedBankAccountId()"
-            (valueChange)="selectedBankAccountId.set($any($event))"
-          />
-        } @else {
-          <div class="no-bank-notice">
-            <lucide-icon name="alert-circle" />
-            <span>No bank accounts added yet.</span>
-            <button type="button" class="link-btn" (click)="openBankAccounts()">Add Account</button>
-          </div>
-        }
-      }
-
+      <!-- Category list is one scrolling line: chips swipe sideways instead
+           of wrapping into rows, so a long list costs exactly the same
+           single row as a short one. -->
       <div>
         <div class="micro-label cat-label">Category</div>
-        @if (relevantCategories().length > 8) {
-          <div class="category-search">
-            <app-text-field
-              label="Search category"
-              placeholder="Search…"
-              autocomplete="off"
-              [value]="categoryFilter()"
-              (valueChange)="categoryFilter.set($event ? String($event) : '')"
-            />
-          </div>
-        }
-        <mat-chip-listbox
-          [ngModel]="selectedCategoryId()"
-          (ngModelChange)="selectedCategoryId.set($event)"
-          aria-label="Category"
-        >
-          @for (c of filteredCategories(); track c.id) {
-            <mat-chip-option [value]="c.id">{{ c.name }}</mat-chip-option>
-          }
-          <mat-chip-option [value]="NEW_CATEGORY"> + New category </mat-chip-option>
-        </mat-chip-listbox>
+        <div class="cat-scroll" #catScroll>
+          <mat-chip-listbox
+            [ngModel]="selectedCategoryId()"
+            (ngModelChange)="selectedCategoryId.set($event)"
+            aria-label="Category"
+          >
+            @for (c of relevantCategories(); track c.id) {
+              <mat-chip-option [value]="c.id">{{ c.name }}</mat-chip-option>
+            }
+            <mat-chip-option [value]="NEW_CATEGORY"> + New category </mat-chip-option>
+          </mat-chip-listbox>
+        </div>
         @if (relevantCategories().length === 0) {
           <p class="hint" style="margin-top: 6px; font-size: 12px; color: var(--app-ink-muted);">
             No categories, Select '+ New category' to create one.
@@ -479,57 +467,81 @@ function generateUuid(): string {
         font-size: 16px;
         font-weight: 600;
       }
+      /* Label over the payment row — the same 13px field label the Amount
+         and Note fields use — with a tight 6px gap so the pair reads as one
+         control rather than two separate blocks. */
+      .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
       .ft-label {
         font-size: 13px;
         font-weight: 500;
         color: var(--app-ink);
       }
-      .payment-mode-toggle {
-        width: 100%;
-        display: flex;
-      }
-      .no-bank-notice {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 14px;
-        background: var(--app-bg-hover);
-        border: 1px dashed var(--app-hairline);
-        border-radius: var(--app-radius-md);
-        font-size: 13px;
-        color: var(--app-ink-muted);
-      }
-      .no-bank-notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        color: var(--app-ink-subtle);
-        flex: 0 0 auto;
-      }
+      /* Payment mode + bank choice render as one .pay-row — the styles live
+         in styles.scss, shared with every other sheet that offers
+         Cash / Bank, so the row is identical everywhere. */
       .cat-label {
         margin-bottom: 8px;
       }
-      .category-search {
-        margin-bottom: 8px;
+      /* One scrolling line of chips instead of a wrapping wall. The row
+         bleeds through the sheet's side padding so one more chip peeks in,
+         and both edges fade so it reads as "more to the right" rather than
+         as a clipped row. The fade sits inside the 20px padding, so the
+         first chip is fully opaque at rest. */
+      .cat-scroll {
+        min-width: 0;
+        margin: 0 -20px;
+        padding: 0 20px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(
+          to right,
+          transparent 0,
+          #000 16px,
+          #000 calc(100% - 16px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(
+          to right,
+          transparent 0,
+          #000 16px,
+          #000 calc(100% - 16px),
+          transparent 100%
+        );
       }
-      .category-search app-text-field {
-        font-size: 12px;
+      .cat-scroll::-webkit-scrollbar {
+        display: none;
+      }
+      /* Material's chip set wraps by default — here the row scrolls, and
+         chips keep their natural width instead of shrinking (a name longer
+         than the row still ellipsises inside its own chip). The inner set
+         div lives inside MatChipListbox, which renders with
+         ViewEncapsulation.None, so it carries no scoping attribute of ours
+         and the rule has to reach past it with ::ng-deep. */
+      .cat-scroll mat-chip-listbox {
+        display: block;
+      }
+      .cat-scroll mat-chip-listbox ::ng-deep .mdc-evolution-chip-set__chips {
+        flex-flow: row nowrap;
+        /* The set is block-level, so it would stay container-width and let
+           the chips spill out of it; sizing it to its content hands the
+           overflow to .cat-scroll, which is the element that actually
+           scrolls. */
+        width: max-content;
+        padding-right: 20px !important;
+      }
+      .cat-scroll mat-chip-option {
+        flex: 0 0 auto;
       }
       .starting-balance-link {
         font-size: 12px;
         color: var(--app-ink-muted);
-      }
-      .link-btn {
-        background: none;
-        border: none;
-        padding: 0;
-        margin-left: auto;
-        color: var(--app-accent);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .link-btn:hover {
-        text-decoration: underline;
       }
       /* Actions stay reachable: the bottom-sheet container is what scrolls
          (max-height 80vh), so the row pins to its bottom while long forms
@@ -642,75 +654,233 @@ function generateUuid(): string {
           padding: 8px 12px;
         }
       }
-      .scan-bar {
+      /* ------------------------------------------------------------------
+       * Single AI capture bar — one glass surface holding the primary voice
+       * button (which owns the animations and the inverted fill while
+       * listening) plus the Upload bill action beside it.
+       * Detail that needs room — progress, transcript, errors — unfolds
+       * below the row.
+       * States are driven by [data-state] on .ai-bar:
+       *   idle | listening | processing | transcription
+       * ------------------------------------------------------------------ */
+      .ai-bar {
+        position: relative;
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 8px 14px;
-        background: var(--app-surface);
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 10px;
         border: 1px solid var(--app-hairline);
         border-radius: 12px;
-        box-shadow: var(--app-shadow-sm);
+        background-color: var(--app-surface);
+        -webkit-backdrop-filter: blur(10px);
+        overflow: hidden;
+        transition:
+          border-color 0.25s ease,
+          box-shadow 0.25s ease;
       }
-      .scan-tag {
+      .ai-bar.is-scanning,
+      .ai-bar[data-state='listening'],
+      .ai-bar[data-state='processing'] {
+        border-color: rgba(107, 114, 128, 0.45);
+      }
+      .ai-bar[data-state='listening'] {
+        background-color: var(--app-accent-soft);
+      }
+      .ai-bar.has-error {
+        border-color: rgba(239, 68, 68, 0.4);
+      }
+      /* One row, two children. Every bit of the swap's motion belongs to the
+         upload wrapper — its margin-left and max-width move on the identical
+         curve — the same cubic-bezier(0.22, 1, 0.36, 1) ease-out used
+         everywhere else in the sheet — so the voice button's width (row
+         minus that wrapper) follows exactly. One animation instead of two
+         means there is nothing that can drift out of sync. */
+      .ai-bar-row {
         display: flex;
         align-items: center;
-        gap: 8px;
+        min-width: 0;
+      }
+      /* Voice input is the primary control — the original assistant button:
+         an accent-soft pill that inverts to the solid accent fill (black in
+         the light theme) while listening, with its halo, sheen and waveform
+         animations intact. It takes every pixel of the row the Upload bill
+         button doesn't need, so the label ellipsises instead of wrapping. */
+      .voice-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex: 1 1 auto;
+        min-width: 0;
+        border: 1px solid var(--app-hairline);
+        border-radius: 12px;
+        background: var(--app-accent-soft);
+        color: var(--app-ink);
+        font-family: inherit;
         font-size: 13px;
-        font-weight: 700;
-        color: var(--app-accent);
-        letter-spacing: 0.2px;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        cursor: pointer;
+        transition:
+          background-color 0.2s ease,
+          color 0.2s ease,
+          border-color 0.2s ease,
+          box-shadow 0.25s ease,
+          transform 0.15s ease;
       }
-      .scan-tag-icon {
-        width: 16px;
-        height: 16px;
-        animation: ai-pulse 2s ease-in-out infinite;
+      .voice-btn:not([disabled]):hover {
+        border-color: var(--app-ink);
+        box-shadow:
+          0 0 0 4px var(--app-accent-soft),
+          0 8px 16px -12px rgba(15, 17, 20, 0.7);
       }
-      .scan-actions {
+      .voice-btn:not([disabled]):active {
+        transform: translateY(1px);
+      }
+      .voice-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .voice-btn[disabled] {
+        cursor: default;
+        opacity: 0.72;
+      }
+      .voice-label {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* Listening: inverted pill + live waveform. */
+      .voice-btn.is-listening {
+        background-color: var(--app-accent);
+        background-image: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.18),
+          rgba(255, 255, 255, 0) 60%
+        );
+        border-color: transparent;
+        color: var(--app-ink-inverse);
+        box-shadow:
+          0 12px 24px -18px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      }
+      .voice-btn.is-listening:not([disabled]):hover {
+        border-color: transparent;
+        box-shadow:
+          0 12px 24px -16px rgba(15, 17, 20, 0.9),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+
+      /* The only animated thing in the swap: the wrapper's margin-left and
+         max-width, both on the same duration and easing so they can never
+         disagree — the voice button's width is simply "row minus wrapper",
+         so it tracks them exactly and grows in one unbroken sweep.
+
+         margin-left (not margin-right on the button) because it is the
+         wrapper's own geometry: the button carries no width transition, so
+         it follows the row for free instead of running a second, competing
+         animation.
+
+         The idle max-width (180px) sits just above the label's natural
+         width, so the shrink starts moving the row on the very first frame
+         instead of wasting the early, fast part of the ease-out on a
+         wrapper that is already narrower than its cap.
+
+         0.44s ease-out covers a long slide (a ~150px button) without a
+         jerk at either end; visibility is delayed to match, so the button
+         can't be clicked or tabbed into while it is invisible, and is
+         reachable again the instant it reappears. */
+      .upload-wrap {
         display: flex;
-        align-items: center;
-        gap: 6px;
+        flex: 0 0 auto;
+        align-self: stretch;
+        margin-left: 8px;
+        max-width: 180px;
+        overflow: hidden;
+        opacity: 1;
+        visibility: visible;
+        transition:
+          margin-left 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+          max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 0.22s ease,
+          visibility 0s linear;
       }
-      .scan-btn {
-        display: flex;
+      .ai-bar-row.is-voice-active .upload-wrap {
+        margin-left: 0;
+        max-width: 0;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          margin-left 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+          max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 0.22s ease,
+          visibility 0s linear 0.44s;
+      }
+
+      /* Upload bill rides beside the voice button in the same bar. It keeps
+         a real text label — that is what the row reads as — and stretches to
+         the voice button's height so the pair looks like one control. */
+      .upload-btn {
+        display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 5px;
-        padding: 5px 12px;
+        flex: 0 0 auto;
+        align-self: stretch;
+        min-height: 36px;
+        padding: 0 11px;
         background: transparent;
         border: 1px solid var(--app-hairline);
-        border-radius: 8px;
+        border-radius: 10px;
         color: var(--app-ink-muted);
+        font-family: inherit;
         font-size: 12.5px;
-        font-weight: 500;
+        font-weight: 600;
+        letter-spacing: -0.1px;
+        white-space: nowrap;
         cursor: pointer;
         transition: all 0.15s ease;
       }
-      .scan-btn:hover:not([disabled]) {
+      .upload-btn:hover:not([disabled]) {
         background: var(--app-accent-soft);
         color: var(--app-accent);
         border-color: var(--app-accent);
       }
-      .scan-btn:active:not([disabled]) {
+      .upload-btn:active:not([disabled]) {
         transform: translateY(-1px);
       }
-      .scan-btn[disabled] {
+      .upload-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .upload-btn[disabled] {
         opacity: 0.5;
         cursor: not-allowed;
       }
-      .scan-btn-icon {
-        width: 14px;
-        height: 14px;
+      .upload-btn-icon {
+        width: 15px;
+        height: 15px;
       }
-      .camera-error {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 11px;
-        border-radius: 999px;
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-        font-size: 12px;
-        font-weight: 600;
+      /* Narrow phones: trim the glyph, gaps and paddings so "Tap to speak"
+         still fits on one line next to "Upload bill". */
+      @media (max-width: 380px) {
+        .voice-ai-mark {
+          width: 30px;
+          height: 30px;
+          border-radius: 8px;
+        }
+        .voice-btn {
+          gap: 7px;
+          padding: 7px 10px;
+          font-size: 12.5px;
+        }
+        .upload-btn {
+          padding: 0 9px;
+          font-size: 12px;
+        }
       }
       .scan-progress {
         margin-top: 2px;
@@ -737,98 +907,17 @@ function generateUuid(): string {
         color: var(--app-ink-muted);
         min-width: 28px;
       }
-      .scan-tag-icon.spin {
-        animation: ai-blink 1.2s ease-in-out infinite;
-      }
-
-      /* ------------------------------------------------------------------
-       * AI voice input — premium, glass-surfaced assistant bar.
-       * States are driven by [data-state] on .voice-bar:
-       *   idle | listening | processing | transcription
-       * ------------------------------------------------------------------ */
-      .voice-bar {
-        position: relative;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-        padding: 0;
-        margin-top: 8px;
-        border-radius: 12px;
-        background-color: var(--app-surface);
-        background-image: linear-gradient(
-          150deg,
-          rgba(255, 255, 255, 0.34),
-          rgba(255, 255, 255, 0) 45%
-        );
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
-        box-shadow:
-          var(--app-shadow-md),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
-        overflow: hidden;
-        transition:
-          border-color 0.25s ease,
-          box-shadow 0.25s ease;
-      }
-      .voice-bar[data-state='listening'],
-      .voice-bar[data-state='processing'] {
-        border-color: rgba(107, 114, 128, 0.45);
-        padding: 0 0 8px;
-      }
-      .voice-bar.has-error {
-        border-color: rgba(239, 68, 68, 0.4);
-      }
-
+      /* Transient detail lives under the row inside the same glass surface:
+         the recording hint, the transcription spinner, the confirm/cancel
+         transcript and any error pill. */
       .voice-status {
-        padding: 4px 12px 4px;
-        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
 
-      .voice-btn {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: 9px;
-        padding: 8px 12px;
-        border: 1px solid var(--app-hairline);
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-ink);
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: -0.1px;
-        cursor: pointer;
-        transition:
-          background-color 0.2s ease,
-          color 0.2s ease,
-          border-color 0.2s ease,
-          box-shadow 0.25s ease,
-          transform 0.15s ease;
-        width: 100%;
-      }
-      .voice-btn:not([disabled]):hover {
-        border-color: var(--app-ink);
-        box-shadow:
-          0 0 0 4px var(--app-accent-soft),
-          0 8px 16px -12px rgba(15, 17, 20, 0.7);
-      }
-      .voice-btn:not([disabled]):active {
-        transform: translateY(1px);
-      }
-      .voice-btn:focus-visible {
-        outline: 2px solid var(--app-accent);
-        outline-offset: 2px;
-      }
-      .voice-btn[disabled] {
-        cursor: default;
-        opacity: 0.72;
-      }
-      .voice-label {
-        white-space: nowrap;
-      }
-
-      /* Brand mark: gradient-ringed AI tile with a breathing halo. */
+      /* Brand mark: gradient-ringed AI tile with a breathing halo — the same
+         glyph heads both the scan and voice paths. */
       .voice-ai-mark {
         position: relative;
         display: inline-flex;
@@ -854,7 +943,10 @@ function generateUuid(): string {
         pointer-events: none;
         animation: voice-breathe 2.8s ease-in-out infinite;
       }
-      .voice-btn.is-listening .voice-ai-mark::after {
+      /* The halo beats faster while the assistant is working — listening or
+         scanning a bill. */
+      .voice-btn.is-listening .voice-ai-mark::after,
+      .ai-bar.is-scanning .voice-ai-mark::after {
         animation-duration: 1.5s;
       }
       /* Keeps the dark tile readable when the pill inverts to near-black. */
@@ -883,32 +975,15 @@ function generateUuid(): string {
         pointer-events: none;
       }
 
-      /* Listening: inverted pill + live waveform. */
-      .voice-btn.is-listening {
-        background-color: var(--app-accent);
-        background-image: linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.18),
-          rgba(255, 255, 255, 0) 60%
-        );
-        border-color: transparent;
-        color: var(--app-ink-inverse);
-        box-shadow:
-          0 12px 24px -18px rgba(15, 17, 20, 0.9),
-          inset 0 1px 0 rgba(255, 255, 255, 0.3);
-      }
-      .voice-btn.is-listening:not([disabled]):hover {
-        border-color: transparent;
-        box-shadow:
-          0 12px 24px -16px rgba(15, 17, 20, 0.9),
-          inset 0 1px 0 rgba(255, 255, 255, 0.35);
-      }
+      /* Live waveform while recording — pinned to the button's right edge so
+         the label keeps whatever room is left. */
       .voice-wave {
         display: inline-flex;
         align-items: center;
         gap: 3px;
+        flex: 0 0 auto;
         height: 15px;
-        margin-left: 2px;
+        margin-left: auto;
         color: inherit;
       }
       .voice-wave i {
@@ -968,7 +1043,6 @@ function generateUuid(): string {
         gap: 8px;
         flex: 1 1 auto;
         min-width: 0;
-        padding: 0 0 8px;
       }
       .voice-transcript {
         display: inline-flex;
@@ -1001,7 +1075,7 @@ function generateUuid(): string {
         color: var(--app-ink);
       }
       .voice-confirm,
-      .voice-retry {
+      .voice-cancel {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -1039,21 +1113,21 @@ function generateUuid(): string {
       .voice-confirm:active {
         transform: translateY(1px);
       }
-      .voice-retry {
+      .voice-cancel {
         background: transparent;
         border: 1px solid var(--app-hairline);
         color: var(--app-ink-muted);
       }
-      .voice-retry:hover {
+      .voice-cancel:hover {
         background: var(--app-accent-soft);
         border-color: var(--app-ink);
         color: var(--app-ink);
       }
-      .voice-retry:active {
+      .voice-cancel:active {
         transform: translateY(1px);
       }
       .voice-confirm:focus-visible,
-      .voice-retry:focus-visible {
+      .voice-cancel:focus-visible {
         outline: 2px solid var(--app-accent);
         outline-offset: 2px;
       }
@@ -1066,7 +1140,6 @@ function generateUuid(): string {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        flex: 1 1 100%;
         min-width: 0;
         padding: 5px 11px;
         border-radius: 999px;
@@ -1127,33 +1200,11 @@ function generateUuid(): string {
         .voice-processing-text {
           animation: none;
         }
-      }
-
-      @keyframes ai-pulse {
-        0%,
-        100% {
-          opacity: 1;
-          transform: scale(1);
-        }
-        50% {
-          opacity: 0.6;
-          transform: scale(1.1);
-        }
-      }
-      @keyframes ai-blink {
-        0%,
-        100% {
-          opacity: 1;
-          transform: scale(1);
-        }
-        50% {
-          opacity: 0.4;
-          transform: scale(0.9);
-        }
-      }
-      @keyframes ai-spin {
-        to {
-          transform: rotate(360deg);
+        /* The row swap snaps instead of sliding. */
+        .upload-wrap,
+        .ai-bar-row.is-voice-active .upload-wrap {
+          transition-duration: 0s;
+          transition-delay: 0s;
         }
       }
     `,
@@ -1188,7 +1239,6 @@ export class QuickAddSheetComponent {
   readonly selectedCategoryId = signal<string | null>(null);
   readonly newCategoryName = signal('');
   readonly notes = signal('');
-  readonly categoryFilter = signal('');
   readonly scanProgress = signal(0);
   readonly voicePhase = signal<VoicePhase>('idle');
   readonly recordingVoice = computed(() => this.voicePhase() === 'listening');
@@ -1196,13 +1246,24 @@ export class QuickAddSheetComponent {
   readonly voiceStatus = signal('');
   readonly voiceRawText = signal('');
   readonly voiceError = signal<string | null>(null);
-  /** Waveform bar count for the listening state (staggered by inline delay). */
-  readonly waveBars = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  /** Waveform bars for the listening state (staggered by inline delay). Kept
+   *  short so the label and the wave share the button on a 320px phone. */
+  readonly waveBars = [0, 1, 2, 3, 4, 5];
   readonly sttBeta = environment.sttBeta;
-  readonly cameraError = signal<string | null>(null);
-  private cameraPending = false;
 
-  @ViewChild('cameraInput') private readonly cameraInput?: ElementRef<HTMLInputElement>;
+  /**
+   * Caption for the primary voice button. Voice and bill upload share one
+   * bar, so the label names whichever capability is active — it is the
+   * button's only flexible element and takes the ellipsis before the
+   * waveform or the Upload bill action can be squeezed.
+   */
+  readonly aiLabel = computed(() => {
+    if (this.scanningBill()) return 'AI Scanning…';
+    if (this.processingVoice()) return 'Processing…';
+    if (this.recordingVoice()) return 'Listening…';
+    if (this.voicePhase() === 'transcription') return 'Transcript ready';
+    return 'Tap to speak';
+  });
 
   readonly paymentMode = signal<PaymentMode>('bank');
   readonly selectedBankAccountId = signal<string | null>(null);
@@ -1217,7 +1278,38 @@ export class QuickAddSheetComponent {
     }));
   });
 
+  /** The horizontally scrolling category row — read after each render to
+   *  keep the selected chip inside its visible window. */
+  private readonly catScroll = viewChild<ElementRef<HTMLDivElement>>('catScroll');
+  private readonly injector = inject(Injector);
+
   constructor() {
+    // Keep the selected chip on screen: the category row scrolls sideways,
+    // so a selection made elsewhere (a quick chip, a voice preview) can land
+    // outside the visible window. The scroll is horizontal only — never yank
+    // the sheet vertically — and runs after the chips have rendered, when
+    // their positions are final.
+    effect(() => {
+      const id = this.selectedCategoryId();
+      if (!id) return;
+      afterNextRender(
+        () => {
+          const box = this.catScroll()?.nativeElement;
+          const chip = box?.querySelector('mat-chip-option.mdc-evolution-chip--selected');
+          if (!box || !(chip instanceof HTMLElement)) return;
+          const c = chip.getBoundingClientRect();
+          const b = box.getBoundingClientRect();
+          const pad = 20; // matches the row's side padding
+          if (c.left < b.left + pad) {
+            box.scrollBy({ left: c.left - b.left - pad, behavior: 'smooth' });
+          } else if (c.right > b.right - pad) {
+            box.scrollBy({ left: c.right - b.right + pad, behavior: 'smooth' });
+          }
+        },
+        { injector: this.injector },
+      );
+    });
+
     effect(() => {
       const primary = this.bankAccountsService.primaryAccount();
       // Default to the primary bank account only when none has been selected yet.
@@ -1277,6 +1369,21 @@ export class QuickAddSheetComponent {
     }
   }
 
+  /** The mode segment flips Cash ↔ Bank in place — one tap, same row. */
+  togglePaymentMode(): void {
+    this.setPaymentMode(this.paymentMode() === 'bank' ? 'cash' : 'bank');
+  }
+
+  /**
+   * Accessible name for the mode segment. Its visible text only shows the
+   * current mode, so the name also has to say what a tap will do.
+   */
+  readonly modeToggleAria = computed(() =>
+    this.paymentMode() === 'bank'
+      ? 'Payment mode: bank account. Tap to switch to cash.'
+      : 'Payment mode: cash. Tap to switch to a bank account.',
+  );
+
   /** How many transactions in the display list use each category (id → count). */
   readonly categoryUsage = computed<Map<string, number>>(() => {
     const usage = new Map<string, number>();
@@ -1323,15 +1430,6 @@ export class QuickAddSheetComponent {
       .categories()
       .filter((c) => !isSavingsCategory(c) && !isWalletSpendingCategory(c)),
   );
-
-  /** relevantCategories() filtered by the user's type-ahead search, used to
-   *  render the category chip listbox. The search box only appears when there
-   *  are more than 8 categories, so short lists stay simple. */
-  readonly filteredCategories = computed(() => {
-    const q = this.categoryFilter().trim().toLowerCase();
-    if (!q) return this.relevantCategories();
-    return this.relevantCategories().filter((c) => c.name.toLowerCase().includes(q));
-  });
 
   /**
    * Recent entries worth repeating — one chip per category, showing that
@@ -1397,9 +1495,8 @@ export class QuickAddSheetComponent {
   applyQuickChip(chip: QuickChip): void {
     this.amount.set(chip.amount);
     // Clear any in-progress new-category entry so the chip's category is the
-    // only thing selected, and drop the search filter in case it hides it.
+    // only thing selected.
     this.newCategoryName.set('');
-    this.categoryFilter.set('');
     this.selectedCategoryId.set(chip.categoryId);
   }
 
@@ -1568,39 +1665,12 @@ export class QuickAddSheetComponent {
     void this.router.navigate(['/bank-accounts']);
   }
 
-  /** Opens the camera file input and surfaces an error if permission is
-   *  denied (no file selected within a short window). Falls back to gallery. */
-  onCameraClick(): void {
-    this.cameraError.set(null);
-    if (!this.cameraInput) {
-      this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
-      return;
-    }
-    this.cameraPending = true;
-    this.cameraInput.nativeElement.click();
-    // If no file arrives within ~2 seconds, treat it as a permission denial.
-    setTimeout(() => {
-      if (this.cameraPending) {
-        this.cameraPending = false;
-        this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
-      }
-    }, 2000);
-  }
-
   async onFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     if (!input.files || input.files.length === 0) {
-      // No file selected — if we were waiting on the camera, surface a
-      // permission-denied error and suggest the gallery fallback.
-      if (this.cameraPending) {
-        this.cameraPending = false;
-        this.cameraError.set('Camera access denied — try uploading from the gallery instead.');
-        input.value = '';
-      }
+      input.value = '';
       return;
     }
-    this.cameraPending = false;
-    this.cameraError.set(null);
 
     const file = input.files[0];
 
@@ -1691,7 +1761,7 @@ export class QuickAddSheetComponent {
     await this.startVoiceRecording();
   }
 
-  /** Opens the mic for a fresh recording (also used by the Retry action). */
+  /** Opens the mic for a fresh recording. */
   private async startVoiceRecording(): Promise<void> {
     // Consent gate: audio is sent to an external STT provider.
     if (!this.aiConsent.granted()) {
@@ -1734,7 +1804,7 @@ export class QuickAddSheetComponent {
   /**
    * Speech-to-text only. The transcript is deliberately parked in the
    * `transcription` phase: nothing is sent to the AI parser until the user
-   * presses Confirm (Retry throws it away and records again).
+   * presses Confirm (Cancel throws it away and returns to idle).
    */
   private async transcribeVoiceAudio(blob: Blob): Promise<void> {
     this.voiceStatus.set('Transcribing what you said…');
@@ -1767,12 +1837,18 @@ export class QuickAddSheetComponent {
     void this.parseAndPreviewVoice(transcript);
   }
 
-  /** Retry action: discard the transcript and record again. */
-  retryVoice(): void {
+  /**
+   * Cancel action: throw the transcript away and drop back to the idle bar.
+   * It deliberately does not re-open the microphone — cancel means "I'm
+   * done with voice", so the next tap on the bar is what starts a new
+   * recording. (Retry used to live here; it was replaced to keep the
+   * transcript row at two actions.)
+   */
+  cancelVoice(): void {
     this.voicePhase.set('idle');
     this.voiceRawText.set('');
     this.voiceError.set(null);
-    void this.startVoiceRecording();
+    this.voiceStatus.set('');
   }
 
   private async parseAndPreviewVoice(transcript: string): Promise<void> {

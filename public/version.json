@@ -1,22 +1,18 @@
 {
-  "version": "1.1.9",
+  "version": "1.1.10",
   "channel": "stable",
   "notes": [
     {
-      "title": "Quick add: one-tap suggestions",
-      "body": "The add-transaction sheet now suggests your two most-used categories for the tab you are on. Tap one to fill in its amount and category, then adjust it and save."
+      "title": "Speak it, or hand it a bill",
+      "body": "Quick add now leads with voice: tap to speak and the button takes over the whole row with a live waveform, then confirm what it heard. Uploading a bill sits right beside it when paper is easier than talking."
     },
     {
-      "title": "Categories ordered by real use",
-      "body": "Category suggestions are now listed by how often you actually use them, so the one you need sits closer to the top."
+      "title": "Payment mode in a single row",
+      "body": "Cash or bank and the account picker now share one row — tap the left side to switch, choose the account on the right. The same control appears in quick add, voice preview, debts, money held, subscription renewals and wallet top-ups."
     },
     {
-      "title": "Save button always in reach",
-      "body": "Save and Cancel stay pinned to the bottom of every bottom sheet, so they are reachable even in the longest forms."
-    },
-    {
-      "title": "Sheets fit your screen",
-      "body": "Bottom sheets now open at a fixed full width on phones, so every sheet looks the same no matter how much is inside it."
+      "title": "Categories on one swipeable line",
+      "body": "Category chips scroll sideways instead of stacking into rows, so a long list no longer pushes the form down the screen."
     }
   ]
 }

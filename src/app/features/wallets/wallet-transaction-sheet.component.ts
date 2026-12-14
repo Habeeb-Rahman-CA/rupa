@@ -3,6 +3,7 @@ import { DecimalPipe } from '@angular/common';
 import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { Router } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 
 import {
@@ -86,28 +87,49 @@ export interface WalletTransactionSheetData {
       </app-text-field>
 
       @if (kind() === 'recharge') {
-        <div class="type-field">
-          <label class="field-label">Recharge from</label>
-          <mat-button-toggle-group
-            [value]="fundingMode()"
-            (change)="setFundingMode($event.value)"
-            hideSingleSelectionIndicator
-          >
-            <mat-button-toggle value="cash">Cash</mat-button-toggle>
-            <mat-button-toggle value="bank">Bank account</mat-button-toggle>
-          </mat-button-toggle-group>
-        </div>
+        <!-- One row for funding mode and account: tap the segment to flip
+             Cash ↔ Bank, the right half carries the choice itself — the
+             same control the quick-add sheet and voice preview use. -->
+        <div class="field-group">
+          <div class="field-label">Recharge from</div>
+          <div class="pay-row" role="group" aria-label="Payment mode">
+            <button
+              type="button"
+              class="pay-mode"
+              (click)="toggleFundingMode()"
+              [attr.aria-label]="modeToggleAria()"
+            >
+              <lucide-icon
+                class="pay-mode-icon"
+                [name]="fundingMode() === 'bank' ? 'landmark' : 'wallet'"
+                aria-hidden="true"
+              />
+              <span>{{ fundingMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
+            </button>
 
-        @if (fundingMode() === 'bank') {
-          <app-select-field
-            label="Bank account"
-            placeholder="Choose account"
-            [options]="bankOptions()"
-            [value]="bankAccountId()"
-            [invalid]="touched() && !bankAccountId()"
-            (valueChange)="bankAccountId.set($any($event))"
-          />
-        }
+            <div class="pay-detail">
+              @if (fundingMode() === 'bank') {
+                @if (bankOptions().length > 0) {
+                  <app-select-field
+                    class="pay-select"
+                    placeholder="Choose account"
+                    [options]="bankOptions()"
+                    [value]="bankAccountId()"
+                    [invalid]="touched() && !bankAccountId()"
+                    (valueChange)="bankAccountId.set($any($event))"
+                  />
+                } @else {
+                  <button type="button" class="pay-empty" (click)="openBankAccounts()">
+                    <span>No accounts yet</span>
+                    <span class="pay-empty-cta">Add</span>
+                  </button>
+                }
+              } @else {
+                <span class="pay-static">Paid as cash</span>
+              }
+            </div>
+          </div>
+        </div>
       } @else {
         <div class="wallet-category">
           <div class="wallet-category-icon"><lucide-icon name="wallet" /></div>
@@ -302,6 +324,7 @@ export interface WalletTransactionSheetData {
 })
 export class WalletTransactionSheetComponent {
   private readonly ref = inject(MatBottomSheetRef<WalletTransactionSheetComponent>);
+  private readonly router = inject(Router);
   private readonly data = inject<WalletTransactionSheetData>(MAT_BOTTOM_SHEET_DATA);
   private readonly walletsService = inject(WalletsService);
   private readonly bankAccountsService = inject(BankAccountsService);
@@ -370,6 +393,28 @@ export class WalletTransactionSheetComponent {
     if (mode === 'bank' && !this.bankAccountId()) {
       this.bankAccountId.set(this.bankAccountsService.primaryAccount()?.id ?? null);
     }
+  }
+
+  /** The mode segment flips Cash ↔ Bank in place — one tap, same row. */
+  toggleFundingMode(): void {
+    this.setFundingMode(this.fundingMode() === 'bank' ? 'cash' : 'bank');
+  }
+
+  /**
+   * Accessible name for the mode segment. Its visible text only shows the
+   * current mode, so the name also has to say what a tap will do.
+   */
+  readonly modeToggleAria = computed(() =>
+    this.fundingMode() === 'bank'
+      ? 'Recharge from: bank account. Tap to switch to cash.'
+      : 'Recharge from: cash. Tap to switch to a bank account.',
+  );
+
+  /** Same shortcut the debt and money-held sheets use when there is no
+   *  account to pick yet: hand off to the accounts screen. */
+  openBankAccounts(): void {
+    this.ref.dismiss();
+    void this.router.navigate(['/bank-accounts']);
   }
 
   async save(): Promise<void> {

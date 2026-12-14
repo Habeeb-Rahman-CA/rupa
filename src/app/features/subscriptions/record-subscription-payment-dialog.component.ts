@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { Subscription } from '../../core/models/domain.models';
@@ -28,7 +28,6 @@ export interface RecordSubscriptionPaymentDialogData {
     DecimalPipe,
     MatDialogModule,
     MatButtonModule,
-    MatButtonToggleModule,
     LucideAngularModule,
     DateFieldComponent,
     SelectFieldComponent,
@@ -67,35 +66,49 @@ export interface RecordSubscriptionPaymentDialogData {
           ><span prefix>₹</span></app-text-field
         >
 
-        <div class="mode-group">
-          <label class="ft-label">Payment mode</label>
-          <mat-button-toggle-group
-            [value]="paymentMode()"
-            (change)="setPaymentMode($event.value)"
-            hideSingleSelectionIndicator
-            class="mode-toggle"
-          >
-            <mat-button-toggle value="cash">Cash</mat-button-toggle>
-            <mat-button-toggle value="bank">Bank account</mat-button-toggle>
-          </mat-button-toggle-group>
-        </div>
+        <!-- One row for mode and account: tap the segment to flip
+             Cash ↔ Bank, the right half carries the choice itself — the
+             same control the quick-add sheet and voice preview use. -->
+        <div class="field-group">
+          <div class="ft-label">Payment Mode</div>
+          <div class="pay-row" role="group" aria-label="Payment mode">
+            <button
+              type="button"
+              class="pay-mode"
+              (click)="togglePaymentMode()"
+              [attr.aria-label]="modeToggleAria()"
+            >
+              <lucide-icon
+                class="pay-mode-icon"
+                [name]="paymentMode() === 'bank' ? 'landmark' : 'wallet'"
+                aria-hidden="true"
+              />
+              <span>{{ paymentMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
+            </button>
 
-        @if (paymentMode() === 'bank') {
-          @if (accountOptions().length > 0) {
-            <app-select-field
-              label="Bank account"
-              placeholder="Choose an account"
-              [options]="accountOptions()"
-              [value]="bankAccountId()"
-              [invalid]="touched() && !bankAccountId()"
-              (valueChange)="bankAccountId.set($any($event))"
-            />
-          } @else {
-            <div class="notice">
-              <lucide-icon name="info" /><span>Add a bank account first, or choose cash.</span>
+            <div class="pay-detail">
+              @if (paymentMode() === 'bank') {
+                @if (accountOptions().length > 0) {
+                  <app-select-field
+                    class="pay-select"
+                    placeholder="Choose an account"
+                    [options]="accountOptions()"
+                    [value]="bankAccountId()"
+                    [invalid]="touched() && !bankAccountId()"
+                    (valueChange)="bankAccountId.set($any($event))"
+                  />
+                } @else {
+                  <button type="button" class="pay-empty" (click)="openBankAccounts()">
+                    <span>No accounts yet</span>
+                    <span class="pay-empty-cta">Add</span>
+                  </button>
+                }
+              } @else {
+                <span class="pay-static">Paid as cash</span>
+              }
             </div>
-          }
-        }
+          </div>
+        </div>
 
         <app-date-field
           label="New expiry date"
@@ -209,40 +222,10 @@ export interface RecordSubscriptionPaymentDialogData {
         letter-spacing: 0.06em;
         text-transform: uppercase;
       }
-      .mode-group {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
       .ft-label {
         color: var(--app-ink);
         font-size: 13px;
         font-weight: 500;
-      }
-      .mode-toggle {
-        display: flex;
-        width: 100%;
-      }
-      .mode-toggle mat-button-toggle {
-        flex: 1;
-      }
-      .notice {
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-      .notice {
-        display: flex;
-        gap: 8px;
-        align-items: flex-start;
-        padding: 10px 12px;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-      }
-      .notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        flex: 0 0 auto;
       }
       .dialog-actions {
         padding: 0 16px 14px !important;
@@ -257,6 +240,7 @@ export interface RecordSubscriptionPaymentDialogData {
 export class RecordSubscriptionPaymentDialogComponent {
   readonly data = inject<RecordSubscriptionPaymentDialogData>(MAT_DIALOG_DATA);
   private readonly ref = inject(MatDialogRef<RecordSubscriptionPaymentDialogComponent>);
+  private readonly router = inject(Router);
   private readonly subscriptionsService = inject(SubscriptionsService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly snack = inject(MatSnackBar);
@@ -300,6 +284,28 @@ export class RecordSubscriptionPaymentDialogComponent {
     if (mode === 'bank' && !this.bankAccountId()) {
       this.bankAccountId.set(this.bankAccountsService.primaryAccount()?.id ?? null);
     }
+  }
+
+  /** The mode segment flips Cash ↔ Bank in place — one tap, same row. */
+  togglePaymentMode(): void {
+    this.setPaymentMode(this.paymentMode() === 'bank' ? 'cash' : 'bank');
+  }
+
+  /**
+   * Accessible name for the mode segment. Its visible text only shows the
+   * current mode, so the name also has to say what a tap will do.
+   */
+  readonly modeToggleAria = computed(() =>
+    this.paymentMode() === 'bank'
+      ? 'Payment mode: bank account. Tap to switch to cash.'
+      : 'Payment mode: cash. Tap to switch to a bank account.',
+  );
+
+  /** Same shortcut the debt and money-held sheets use when there is no
+   *  account to pick yet: hand off to the accounts screen. */
+  openBankAccounts(): void {
+    this.ref.close();
+    void this.router.navigate(['/bank-accounts']);
   }
 
   toNumber(value: string | number | null): number | null {

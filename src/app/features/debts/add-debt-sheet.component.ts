@@ -87,38 +87,48 @@ const NEW_PERSON = '__new__';
       </app-text-field>
 
       @if (impact() !== 'none') {
+        <!-- One row for mode and account: tap the segment to flip
+             Cash ↔ Bank, the right half carries the choice itself — the
+             same control the quick-add sheet and voice preview use. -->
         <div class="field-group">
-          <label class="ft-label">Payment Mode</label>
-          <mat-button-toggle-group
-            [value]="paymentMode()"
-            (change)="setPaymentMode($event.value)"
-            hideSingleSelectionIndicator
-            class="payment-mode-toggle"
-          >
-            <mat-button-toggle value="cash">Cash</mat-button-toggle>
-            <mat-button-toggle value="bank">Bank Account</mat-button-toggle>
-          </mat-button-toggle-group>
-        </div>
+          <div class="ft-label">Payment Mode</div>
+          <div class="pay-row" role="group" aria-label="Payment mode">
+            <button
+              type="button"
+              class="pay-mode"
+              (click)="togglePaymentMode()"
+              [attr.aria-label]="modeToggleAria()"
+            >
+              <lucide-icon
+                class="pay-mode-icon"
+                [name]="paymentMode() === 'bank' ? 'landmark' : 'wallet'"
+                aria-hidden="true"
+              />
+              <span>{{ paymentMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
+            </button>
 
-        @if (paymentMode() === 'bank') {
-          @if (bankAccountOptions().length > 0) {
-            <app-select-field
-              label="Bank Account"
-              placeholder="Select Bank Account"
-              [options]="bankAccountOptions()"
-              [value]="selectedBankAccountId()"
-              (valueChange)="selectedBankAccountId.set($any($event))"
-            />
-          } @else {
-            <div class="no-bank-notice">
-              <lucide-icon name="alert-circle" />
-              <span>No bank accounts added yet.</span>
-              <button type="button" class="link-btn" (click)="openBankAccounts()">
-                Add Account
-              </button>
+            <div class="pay-detail">
+              @if (paymentMode() === 'bank') {
+                @if (bankAccountOptions().length > 0) {
+                  <app-select-field
+                    class="pay-select"
+                    placeholder="Select Bank Account"
+                    [options]="bankAccountOptions()"
+                    [value]="selectedBankAccountId()"
+                    (valueChange)="selectedBankAccountId.set($any($event))"
+                  />
+                } @else {
+                  <button type="button" class="pay-empty" (click)="openBankAccounts()">
+                    <span>No accounts yet</span>
+                    <span class="pay-empty-cta">Add</span>
+                  </button>
+                }
+              } @else {
+                <span class="pay-static">Paid as cash</span>
+              }
             </div>
-          }
-        }
+          </div>
+        </div>
       }
 
       <app-text-field
@@ -189,40 +199,6 @@ const NEW_PERSON = '__new__';
         font-size: 13px;
         font-weight: 500;
         color: var(--app-ink);
-      }
-      .payment-mode-toggle {
-        width: 100%;
-        display: flex;
-      }
-      .no-bank-notice {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 14px;
-        background: var(--app-bg-hover);
-        border: 1px dashed var(--app-hairline);
-        border-radius: var(--app-radius-md);
-        font-size: 13px;
-        color: var(--app-ink-muted);
-      }
-      .no-bank-notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        color: var(--app-ink-subtle);
-        flex: 0 0 auto;
-      }
-      .link-btn {
-        background: none;
-        border: none;
-        padding: 0;
-        margin-left: auto;
-        color: var(--app-accent);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .link-btn:hover {
-        text-decoration: underline;
       }
       .hint {
         font-size: 12px;
@@ -365,6 +341,21 @@ export class AddDebtSheetComponent {
       }
     }
   }
+
+  /** The mode segment flips Cash ↔ Bank in place — one tap, same row. */
+  togglePaymentMode(): void {
+    this.setPaymentMode(this.paymentMode() === 'bank' ? 'cash' : 'bank');
+  }
+
+  /**
+   * Accessible name for the mode segment. Its visible text only shows the
+   * current mode, so the name also has to say what a tap will do.
+   */
+  readonly modeToggleAria = computed(() =>
+    this.paymentMode() === 'bank'
+      ? 'Payment mode: bank account. Tap to switch to cash.'
+      : 'Payment mode: cash. Tap to switch to a bank account.',
+  );
 
   toNum(v: string | number | null): number | null {
     return typeof v === 'number' ? v : v ? Number(v) : null;
