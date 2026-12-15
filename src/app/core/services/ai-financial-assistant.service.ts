@@ -1,6 +1,13 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 
+import {
+  CHAT_TOOL_SPECS,
+  ChatToolCall,
+  FALLBACK_ACTION_INSTRUCTIONS,
+  PendingChatAction,
+} from './ai-chat-tools';
+import { AiChatToolExecutorService } from './ai-chat-tool-executor.service';
 import { AiConsentService } from './ai-consent.service';
 import { AiFinancialContextService, FinancialSnapshot } from './ai-financial-context.service';
 import { AiKeyVaultService } from './ai-key-vault.service';
@@ -9,7 +16,6 @@ import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './bill-scanner.service';
 import { openAiConsent } from '../../shared/components/ai-consent-dialog.component';
-import { TIMEOUTS } from '../time/timeouts';
 import { errText } from '../../shared/utils/error-utils';
 
 export type AiRole = 'user' | 'assistant' | 'system';
@@ -31,6 +37,12 @@ export interface AiChatMessage {
   createdAt: string;
   /** True while the message exists only on this device (persist still pending/failed). */
   local?: boolean;
+  /**
+   * Set on an assistant message that prepared a change: the confirmation card
+   * rendered under the bubble. Local-only — never persisted, so a reload
+   * simply loses an unconfirmed card instead of resurrecting a stale write.
+   */
+  action?: PendingChatAction;
 }
 
 /** The three quick actions offered on the assistant page. */
@@ -58,6 +70,35 @@ interface ChatMessage {
   content: string;
 }
 
+/** One message as the OpenAI-compatible provider sees it (tools included). */
+interface ProviderMessage {
+  role: AiRole | 'tool';
+  content: string | null;
+  tool_calls?: ProviderToolCall[];
+  tool_call_id?: string;
+}
+
+interface ProviderToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** A model reply parsed into prose plus zero or more tool invocations. */
+interface ModelReply {
+  content: string;
+  toolCalls: ChatToolCall[];
+}
+
+/** State kept while a prepared change waits for the user's confirmation. */
+interface PendingToolRound {
+  conversationId: string;
+  /** Full provider request to replay once the tool result is appended. */
+  request: ProviderMessage[];
+  call: ChatToolCall;
+  actionId: string;
+}
+
 interface ConversationRow {
   id: string;
   owner_id: string;
@@ -79,12 +120,29 @@ const DEFAULT_TITLE = 'New conversation';
 const LOCAL_PREFIX = 'local-';
 /** How many past messages are replayed to the model (keeps token usage flat). */
 const MAX_HISTORY = 12;
+/** Upper bound on tool round-trips per user turn (preview errors included). */
+const MAX_TOOL_ROUNDS = 5;
+/** Appended to the system prompt for the single empty-reply retry. */
+const EMPTY_REPLY_NUDGE =
+  'Never reply with an empty message: always write a short plain-text answer, or a single JSON action object.';
+/** Backoff when the provider sends no `Retry-After` (doubles each attempt). */
+const RETRY_BASE_MS = 2000;
+const MAX_BACKOFF_MS = 8000;
+/** Longest we will wait silently behind a rate limit before failing fast. */
+const MAX_RATE_WAIT_MS = 20000;
+/** How long a single 429 holds back the following request. */
+const MAX_RATE_HOLD_MS = 60000;
 
 const SYSTEM_PROMPT = [
   "You are rūpa's financial assistant inside a personal expense tracker.",
   'Answer ONLY from the aggregated financial snapshot below — never invent, round up or extrapolate amounts, and say plainly when the data does not cover the question.',
   'Amounts appear exactly as recorded; no currency symbol is implied.',
-  'The snapshot lists EVERY category that exists (name, kind, spentThisMonth). Match category names case-insensitively: a category with spentThisMonth 0 exists but has no spending this month — never claim an existing category is missing.',
+  'The snapshot lists EVERY category that exists (id, name, kind, spentThisMonth). Match category names case-insensitively: a category with spentThisMonth 0 exists but has no spending this month — never claim an existing category is missing.',
+  'You can also act, not just answer: when the user asks to add, record, create, update or delete something — a transaction, money held, a debt, a category, a person, a wallet, a recharge or wallet spending, a budget, a transfer, a subscription or interest — call the matching tool instead of replying in prose.',
+  'Bank accounts are reference-only: never call a tool to change them.',
+  'Every change is shown to the user as a confirmation card first, so never say something was saved until a tool result reports success.',
+  'Before calling a tool make sure every required argument is known: if an amount, date, category, person, wallet or account is missing or ambiguous, ask ONE short question instead of guessing. Use only ids that appear in the snapshot — never invent one.',
+  'If a tool reports that a person, wallet, category, budget or subscription does not exist, create it first with the matching create_* tool (the user confirms each card) and then run the original action. Never repeat the same failing call with the same arguments.',
   'Give practical, specific help with budgeting, spending and saving. Do not give investment advice, predictions or forecasts.',
   'Keep replies short: a few plain-text sentences, no markdown tables, no JSON.',
 ].join('\n');
@@ -143,18 +201,53 @@ function sanitizeSnapshot(snapshot: FinancialSnapshot | null): FinancialSnapshot
       ...snapshot.debts,
       open: snapshot.debts.open.map((d) => ({
         ...d,
+        person: escapeForPrompt(d.person),
         reason: d.reason ? escapeForPrompt(d.reason) : null,
       })),
     },
     budgets: snapshot.budgets.map((b) => ({
       ...b,
       name: escapeForPrompt(b.name),
+      category: b.category ? escapeForPrompt(b.category) : null,
     })),
     anomalies: snapshot.anomalies.map((a) => ({
       ...a,
       merchant: a.merchant ? escapeForPrompt(a.merchant) : null,
       category: escapeForPrompt(a.category),
     })),
+    recentTransactions: snapshot.recentTransactions.map((t) => ({
+      ...t,
+      category: t.category ? escapeForPrompt(t.category) : null,
+      notes: t.notes ? escapeForPrompt(t.notes) : null,
+    })),
+    wallets: snapshot.wallets.map((w) => ({ ...w, name: escapeForPrompt(w.name) })),
+    people: snapshot.people.map((p) => ({ ...p, name: escapeForPrompt(p.name) })),
+    bankAccounts: snapshot.bankAccounts.map((a) => ({ ...a, label: escapeForPrompt(a.label) })),
+    moneyHeld: {
+      people: snapshot.moneyHeld.people.map((p) => ({ ...p, name: escapeForPrompt(p.name) })),
+      recent: snapshot.moneyHeld.recent.map((r) => ({
+        ...r,
+        person: escapeForPrompt(r.person),
+        notes: r.notes ? escapeForPrompt(r.notes) : null,
+      })),
+    },
+    transfers: snapshot.transfers.map((t) => ({
+      ...t,
+      from: escapeForPrompt(t.from),
+      to: escapeForPrompt(t.to),
+    })),
+    interest: {
+      ...snapshot.interest,
+      entries: snapshot.interest.entries.map((e) => ({
+        ...e,
+        account: escapeForPrompt(e.account),
+        notes: e.notes ? escapeForPrompt(e.notes) : null,
+      })),
+      disposals: snapshot.interest.disposals.map((d) => ({
+        ...d,
+        notes: d.notes ? escapeForPrompt(d.notes) : null,
+      })),
+    },
   };
 }
 
@@ -198,6 +291,7 @@ export class AiFinancialAssistantService {
   private readonly auth = inject(AuthService);
   private readonly supabase = inject(SupabaseService);
   private readonly dialog = inject(MatDialog);
+  private readonly executor = inject(AiChatToolExecutorService);
 
   private readonly _conversations = signal<AiConversation[]>([]);
   private readonly _messages = signal<AiChatMessage[]>([]);
@@ -215,6 +309,32 @@ export class AiFinancialAssistantService {
   readonly configured = computed(
     () => !!this.appSettings.aiApiKey().trim() && this.consent.granted(),
   );
+
+  /**
+   * Id of the change waiting on a confirmation card, or null. The composer
+   * locks while one exists so a new message cannot overwrite the tool round.
+   */
+  readonly pendingActionId = computed<string | null>(() => {
+    const list = this._messages();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const action = list[i].action;
+      if (action && action.status === 'pending') return action.id;
+    }
+    return null;
+  });
+
+  /** The in-flight tool round (conversation + request to replay on confirm). */
+  private pendingRound: PendingToolRound | null = null;
+  /**
+   * False once the provider rejected the `tools` array — the session then
+   * falls back to strict-JSON intents instead of native tool calling.
+   */
+  private toolsSupported = true;
+  /**
+   * Epoch ms until which requests are held back after a 429, so a multi-round
+   * tool turn never burns a quota that is already exhausted.
+   */
+  private rateLimitedUntil = 0;
 
   /** Threads/messages that only exist on this device (failed or pending writes). */
   private readonly localMessages = new Map<string, AiChatMessage[]>();
@@ -303,6 +423,7 @@ export class AiFinancialAssistantService {
 
   /** Opens a thread and loads its messages (falling back to local copies). */
   async loadConversation(id: string): Promise<void> {
+    this.dropPendingRound();
     this._activeConversationId.set(id);
     this._error.set(null);
     const localRows = this.localMessages.get(id);
@@ -335,6 +456,7 @@ export class AiFinancialAssistantService {
    * otherwise the row is restored so nothing is silently lost.
    */
   async deleteConversation(id: string): Promise<void> {
+    if (this.pendingRound?.conversationId === id) this.dropPendingRound();
     const current = this._conversations();
     const index = current.findIndex((c) => c.id === id);
     if (index === -1) return;
@@ -364,6 +486,7 @@ export class AiFinancialAssistantService {
 
   /** Clears the active thread (the "new conversation" button). */
   startNewConversation(): void {
+    this.dropPendingRound();
     this._activeConversationId.set(null);
     this._messages.set([]);
     this._error.set(null);
@@ -378,12 +501,17 @@ export class AiFinancialAssistantService {
 
   /**
    * Sends one chat message: persists it, builds a fresh snapshot, replays the
-   * recent history to the model and returns the reply. Both messages are kept
-   * in local state even when their inserts fail.
+   * recent history to the model and returns the reply. When the model asks to
+   * change data the turn pauses on a confirmation card instead — the write
+   * only happens in `confirmAction()`. Both messages are kept in local state
+   * even when their inserts fail.
    */
   async sendMessage(content: string): Promise<string> {
     const text = content.trim();
     if (!text) throw new Error('Type a message first.');
+    if (this.pendingActionId()) {
+      throw new Error('Confirm or cancel the pending change before sending another message.');
+    }
 
     this._error.set(null);
     this._isLoading.set(true);
@@ -403,20 +531,13 @@ export class AiFinancialAssistantService {
       this.appendMessage(userMessage);
 
       const snapshot = await this.context.build();
-      const reply = await this.callAi([
+      const request: ProviderMessage[] = [
         { role: 'system', content: this.systemPrompt() },
         { role: 'user', content: this.snapshotUserMessage(snapshot) },
         ...this.historyForAi(),
-      ]);
+      ];
 
-      this.appendMessage({
-        id: `${LOCAL_PREFIX}msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        conversationId: conversation.id,
-        role: 'assistant',
-        content: reply,
-        createdAt: new Date().toISOString(),
-        local: true,
-      });
+      const reply = await this.driveToolLoop(request, conversation.id, 0);
 
       // Best-effort bookkeeping: bump updated_at (and the seeded title).
       void this.touchConversation(conversation.id, conversation.title);
@@ -428,6 +549,177 @@ export class AiFinancialAssistantService {
     } finally {
       this._isLoading.set(false);
     }
+  }
+
+  /**
+   * Runs the confirmed change and resumes the conversation with the tool
+   * result, so the model can confirm what was saved (or explain the failure).
+   */
+  async confirmAction(actionId: string): Promise<void> {
+    const round = this.pendingRound;
+    if (!round || round.actionId !== actionId || this._isLoading()) return;
+
+    const action = this.findAction(actionId);
+    if (!action || action.status !== 'pending') return;
+
+    this._error.set(null);
+    this._isLoading.set(true);
+    this.updateAction(actionId, { status: 'executing' });
+    try {
+      this.requireConfigured();
+      this.assertOnline();
+
+      const resultText = await this.executor.execute(action);
+      this.updateAction(actionId, { status: 'done' });
+      // The snapshot is cached — refresh it so the next question sees the
+      // data this change just wrote.
+      await this.context.build(true);
+      this.pendingRound = null;
+
+      const request: ProviderMessage[] = [
+        ...round.request,
+        this.toolOutcome(round.call, { ok: true, result: resultText }),
+      ];
+      await this.driveToolLoop(request, round.conversationId, 1);
+    } catch (err) {
+      const message = errText(err, 'Could not save that change.');
+      this.updateAction(actionId, { status: 'failed', error: message });
+      this._error.set(message);
+      this.pendingRound = null;
+
+      const request: ProviderMessage[] = [
+        ...round.request,
+        this.toolOutcome(round.call, { ok: false, error: message }),
+      ];
+      try {
+        await this.driveToolLoop(request, round.conversationId, 1);
+      } catch {
+        // The error banner already explains what went wrong.
+      }
+    } finally {
+      this._isLoading.set(false);
+    }
+  }
+
+  /** Dismisses a prepared change — nothing is written. */
+  async cancelAction(actionId: string): Promise<void> {
+    const round = this.pendingRound;
+    if (!round || round.actionId !== actionId || this._isLoading()) return;
+
+    const action = this.findAction(actionId);
+    if (!action || action.status !== 'pending') return;
+
+    this._error.set(null);
+    this._isLoading.set(true);
+    this.updateAction(actionId, { status: 'cancelled' });
+    this.pendingRound = null;
+
+    try {
+      const request: ProviderMessage[] = [
+        ...round.request,
+        this.toolOutcome(round.call, {
+          ok: false,
+          error: 'The user cancelled. Nothing was saved.',
+        }),
+      ];
+      await this.driveToolLoop(request, round.conversationId, 1);
+    } catch {
+      // Nothing was written; a failed follow-up reply is not worth a banner.
+    } finally {
+      this._isLoading.set(false);
+    }
+  }
+
+  /**
+   * Drives the model until it either answers in prose (appended and returned)
+   * or asks for a change (a confirmation card is appended and the turn ends,
+   * storing the round to replay on confirm). Bounded by `MAX_TOOL_ROUNDS`.
+   */
+  private async driveToolLoop(
+    request: ProviderMessage[],
+    conversationId: string,
+    startRound: number,
+  ): Promise<string> {
+    let current = request;
+    /** Last preview rejection — shown to the user if the loop runs out. */
+    let lastError = '';
+    const attempted: string[] = [];
+
+    for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
+      const { content, toolCalls } = await this.callModel(current, true);
+
+      if (toolCalls.length === 0) {
+        const text = content.trim();
+        this.appendAssistant(conversationId, text);
+        void this.touchConversation(conversationId);
+        return text;
+      }
+
+      const call = toolCalls[0];
+      attempted.push(call.name);
+      let action: PendingChatAction;
+      try {
+        action = this.executor.preview(call);
+      } catch (err) {
+        // Bad or ambiguous arguments: hand the reason back so the model can
+        // retry with fixed arguments or ask the user the missing question.
+        lastError = errText(err, 'I could not prepare that change.');
+        current = [
+          ...current,
+          this.toolEcho(call, content),
+          this.toolOutcome(call, {
+            ok: false,
+            error: lastError,
+          }),
+        ];
+        continue;
+      }
+
+      const prompt = `${action.title} — ${action.summary} Review the details and confirm to save.`;
+      this.appendAssistant(conversationId, content.trim() || prompt, action);
+      this.pendingRound = {
+        conversationId,
+        request: [...current, this.toolEcho(call, content)],
+        call,
+        actionId: action.id,
+      };
+      void this.touchConversation(conversationId);
+      return prompt;
+    }
+
+    // Out of rounds: tell the user what actually blocked the change instead
+    // of a generic "try again", and log the attempts for debugging.
+    console.warn('AI tool loop exhausted without a confirmable action', {
+      attempted,
+      lastError: lastError || undefined,
+    });
+    const text = lastError
+      ? `I couldn't set that up: ${shorten(lastError)}\n\nTell me the exact name or amount to use, or ask again in a different way.`
+      : 'That request got too complicated — try asking for it in one step.';
+    this.appendAssistant(conversationId, text);
+    void this.touchConversation(conversationId);
+    return text;
+  }
+
+  /**
+   * Echoes the model's tool call back in the shape the provider can read:
+   * native `tool_calls` while tools are on, plain JSON text when the session
+   * fell back to JSON intents. Sending `role:'tool'` / `tool_calls` to a
+   * provider that already rejected the `tools` array is what turns the next
+   * reply into an empty response.
+   */
+  private toolEcho(call: ChatToolCall, content: string): ProviderMessage {
+    if (this.toolsSupported) return assistantToolMessage(content, call);
+    return {
+      role: 'assistant',
+      content: JSON.stringify({ tool: call.name, arguments: call.arguments ?? {} }),
+    };
+  }
+
+  /** The tool outcome the model reads after the user confirms or cancels. */
+  private toolOutcome(call: ChatToolCall, result: Record<string, unknown>): ProviderMessage {
+    if (this.toolsSupported) return toolResultMessage(call, result);
+    return { role: 'user', content: `Action result: ${JSON.stringify(result)}` };
   }
 
   // ------------------------------------------------------------ quick actions
@@ -583,6 +875,52 @@ export class AiFinancialAssistantService {
     void this.persistMessage(message);
   }
 
+  /** Appends an assistant reply (optionally carrying a prepared change). */
+  private appendAssistant(
+    conversationId: string,
+    content: string,
+    action?: PendingChatAction,
+  ): AiChatMessage {
+    const message: AiChatMessage = {
+      id: `${LOCAL_PREFIX}msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      conversationId,
+      role: 'assistant',
+      content,
+      createdAt: new Date().toISOString(),
+      local: true,
+      ...(action ? { action } : {}),
+    };
+    this.appendMessage(message);
+    return message;
+  }
+
+  private findAction(actionId: string): PendingChatAction | null {
+    return this._messages().find((m) => m.action?.id === actionId)?.action ?? null;
+  }
+
+  /** Patches the status of a prepared change wherever it is held. */
+  private updateAction(actionId: string, patch: Partial<PendingChatAction>): void {
+    const apply = (list: AiChatMessage[]): AiChatMessage[] =>
+      list.map((m) =>
+        m.action && m.action.id === actionId ? { ...m, action: { ...m.action, ...patch } } : m,
+      );
+    this._messages.update(apply);
+    for (const [key, stored] of this.localMessages) {
+      this.localMessages.set(key, apply(stored));
+    }
+  }
+
+  /**
+   * Forgets an in-flight tool round (thread switch / new thread). The card
+   * itself stays visible but is marked cancelled, so it can never execute
+   * against a conversation the user has left.
+   */
+  private dropPendingRound(): void {
+    const round = this.pendingRound;
+    this.pendingRound = null;
+    if (round) this.updateAction(round.actionId, { status: 'cancelled' });
+  }
+
   /** Persists a message; on failure the local copy is simply kept. */
   private async persistMessage(message: AiChatMessage): Promise<void> {
     const ownerId = this.auth.user()?.id;
@@ -609,7 +947,17 @@ export class AiFinancialAssistantService {
 
   /** Swaps a temporary local message for its persisted row. */
   private finalizeMessage(message: AiChatMessage, row: MessageRow): void {
-    const saved: AiChatMessage = { ...mapMessage(row), local: false };
+    // The confirmation card is local-only state, so it must survive the swap
+    // — otherwise persisting the bubble would make a pending card vanish.
+    // Prefer the action currently held in state: the insert may resolve after
+    // the user already confirmed, and an older copy would re-show "pending".
+    const current = this._messages().find((m) => m.id === message.id);
+    const action = current?.action ?? message.action;
+    const saved: AiChatMessage = {
+      ...mapMessage(row),
+      local: false,
+      ...(action ? { action } : {}),
+    };
     const swap = (list: AiChatMessage[]): AiChatMessage[] =>
       list.map((m) => (m.id === message.id ? saved : m));
     this._messages.update(swap);
@@ -642,10 +990,21 @@ export class AiFinancialAssistantService {
   /**
    * POSTs one chat-completions request, retrying transient capacity errors
    * (429/503) with a short backoff — same pattern as `BillScannerService`.
+   *
+   * When `wantTools` is set the tool catalogue travels with the request; a
+   * provider that rejects it (400) is remembered for the session and the
+   * conversation retries through the strict-JSON fallback instead.
    */
-  private async callAi(messages: ChatMessage[]): Promise<string> {
+  private async callModel(
+    messages: ProviderMessage[],
+    wantTools: boolean,
+    allowNudge = true,
+  ): Promise<ModelReply> {
     this.requireConfigured();
     this.assertOnline();
+
+    const useTools = wantTools && this.toolsSupported;
+    const payloadMessages = !useTools && wantTools ? withActionFallback(messages) : messages;
 
     const apiKey = this.appSettings.aiApiKey().trim();
     const model = this.appSettings.aiModel() || DEFAULT_AI_MODEL;
@@ -656,7 +1015,8 @@ export class AiFinancialAssistantService {
       Authorization: `Bearer ${apiKey}`,
       ...(this.appSettings.aiHeaders() ?? {}),
     };
-    const payload = { model, messages };
+    const payload: Record<string, unknown> = { model, messages: payloadMessages };
+    if (useTools) payload['tools'] = CHAT_TOOL_SPECS;
 
     const response = await this.postChat(
       `${baseUrl}/chat/completions`,
@@ -665,35 +1025,144 @@ export class AiFinancialAssistantService {
     );
 
     if (!response.ok) {
+      if (response.status === 400 && useTools) {
+        // The provider does not accept the `tools` array (or our schema) —
+        // fall back for the rest of this session rather than failing the
+        // user's message. The body is logged (key redacted) so the reason is
+        // visible in the console.
+        const body = this.redact(await response.text());
+        console.warn('AI provider rejected the tools payload — using JSON fallback', {
+          model,
+          body: body.slice(0, 600),
+        });
+        this.toolsSupported = false;
+        return this.callModel(messages, wantTools);
+      }
       const body = this.redact(await response.text());
       if (response.status === 429 || response.status === 503) {
-        throw new Error('The AI service is busy right now. Please try again in a moment.');
+        console.warn('AI provider is rate-limiting or overloaded', {
+          model,
+          status: response.status,
+          body: body.slice(0, 300),
+        });
+        throw new Error(providerBusyMessage(response.status));
       }
       throw new Error(`AI provider error (${response.status} ${response.statusText}): ${body}`);
     }
 
     const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: unknown } }>;
+      choices?: Array<{
+        message?: Record<string, unknown>;
+        text?: unknown;
+        finish_reason?: unknown;
+      }>;
     };
-    const content = data?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) {
-      throw new Error('The assistant returned an empty response. Please try again.');
+    const choice = data?.choices?.[0];
+    const message = choice?.message ?? {};
+    const content = normalizeContent(message['content'] ?? choice?.['text']);
+    const toolCalls = parseToolCalls(message['tool_calls'] ?? message['function_call']);
+    const finishReason =
+      typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
+
+    if (toolCalls.length === 0 && wantTools && !useTools) {
+      const intent = intentFromJson(content);
+      if (intent) return { content: '', toolCalls: [intent] };
     }
-    return content.trim();
+
+    if (!content && toolCalls.length === 0 && wantTools && useTools) {
+      // The provider accepted the `tools` array but answered with neither
+      // text nor a tool call we could read (content in an unexpected shape,
+      // an empty choice, a blocked prompt, …). Rather than failing the user's
+      // message, drop to the strict-JSON path for the rest of this session —
+      // one retry, no loop, because the second pass runs with `useTools` false.
+      console.warn(
+        'AI provider returned no usable reply for a tools request — using JSON fallback',
+        {
+          model,
+          choices: Array.isArray(data?.choices) ? data.choices.length : 0,
+          keys: Object.keys(message),
+          finishReason,
+        },
+      );
+      this.toolsSupported = false;
+      return this.callModel(messages, wantTools);
+    }
+
+    if (!content && toolCalls.length === 0 && wantTools && allowNudge) {
+      // Still nothing: ask once, in the system prompt, for plain text. A
+      // single bounded nudge — never a loop.
+      console.warn('AI provider returned an empty reply — retrying with a plain-text nudge', {
+        model,
+        finishReason,
+      });
+      return this.callModel(withSystemNote(messages, EMPTY_REPLY_NUDGE), wantTools, false);
+    }
+
+    if (!content && toolCalls.length === 0) {
+      throw new Error(
+        `The assistant returned an empty response${
+          finishReason ? ` (finish reason: ${finishReason})` : ''
+        }. Please try again, or check the model set in Settings.`,
+      );
+    }
+    return { content, toolCalls };
   }
 
+  /** Plain-prose call used by the quick actions (no tools involved). */
+  private async callAi(messages: ChatMessage[]): Promise<string> {
+    return (await this.callModel(messages, false)).content;
+  }
+
+  /**
+   * POSTs one chat-completions request, riding out transient provider
+   * pressure instead of failing the user's message on the first 429/503:
+   *
+   *  - the provider's `Retry-After` (seconds or HTTP-date) is honoured, with
+   *    exponential backoff as the default — a per-minute rate limit cannot be
+   *    waited out with 500ms delays;
+   *  - a 429 also holds back the *next* request, so a multi-round tool turn
+   *    never hammers a quota that is already full;
+   *  - waiting is capped (`MAX_RATE_WAIT_MS`): past that we fail fast with a
+   *    message saying how long to wait, rather than hanging the spinner.
+   */
   private async postChat(
     url: string,
     headers: Record<string, string>,
     body: string,
   ): Promise<Response> {
-    const maxAttempts = 3;
+    const maxAttempts = 4;
     for (let attempt = 1; ; attempt++) {
+      const held = this.rateLimitedUntil - Date.now();
+      if (held > MAX_RATE_WAIT_MS) throw new Error(providerBusyMessage(429));
+      if (held > 0) await sleep(held);
+
       const response = await fetch(url, { method: 'POST', headers, body });
-      const retriable = response.status === 429 || response.status === 503;
-      if (response.ok || !retriable || attempt >= maxAttempts) return response;
-      void response.body?.cancel();
-      await new Promise((resolve) => setTimeout(resolve, attempt * TIMEOUTS.RETRY_BASE_MS));
+      if (response.ok) {
+        this.rateLimitedUntil = 0;
+        return response;
+      }
+      if (response.status !== 429 && response.status !== 503) return response;
+
+      const delayMs = retryDelayMs(response, attempt);
+      if (response.status === 429) {
+        this.rateLimitedUntil = Date.now() + Math.min(delayMs, MAX_RATE_HOLD_MS);
+        if (delayMs > MAX_RATE_WAIT_MS) {
+          // The provider asked us to wait longer than we are willing to
+          // block for — say so now instead of hanging the chat.
+          void response.body?.cancel();
+          throw new Error(providerBusyMessage(429));
+        }
+      }
+      if (attempt >= maxAttempts) return response;
+
+      const detail = this.redact(await response.text());
+      console.warn('AI provider is busy — retrying', {
+        status: response.status,
+        attempt,
+        delayMs,
+        body: detail.slice(0, 300),
+      });
+      await sleep(Math.min(delayMs, MAX_BACKOFF_MS));
     }
   }
 
@@ -713,6 +1182,196 @@ export class AiFinancialAssistantService {
 }
 
 // ----------------------------------------------------------------- helpers
+
+/** Echoes the model's tool call back in the shape providers expect. */
+function assistantToolMessage(content: string, call: ChatToolCall): ProviderMessage {
+  return {
+    role: 'assistant',
+    content: content || null,
+    tool_calls: [
+      {
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
+      },
+    ],
+  };
+}
+
+/** The tool result the model reads after the user confirms or cancels. */
+function toolResultMessage(call: ChatToolCall, result: Record<string, unknown>): ProviderMessage {
+  return { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) };
+}
+
+/** Waits `ms` without blocking the UI thread. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** User-facing text for a rate-limited / overloaded provider. */
+function providerBusyMessage(status: number): string {
+  return status === 503
+    ? 'The AI service is temporarily overloaded. Please try again in a minute.'
+    : 'The AI service is rate-limiting requests right now. Please wait a moment and try again.';
+}
+
+/**
+ * How long to wait before the next attempt: the provider's `Retry-After`
+ * (seconds or HTTP-date) when present, exponential backoff otherwise.
+ */
+function retryDelayMs(response: Response, attempt: number): number {
+  const header = response.headers.get('retry-after');
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    const date = Date.parse(header);
+    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  }
+  return RETRY_BASE_MS * 2 ** (attempt - 1);
+}
+
+/** One line, word-bounded — keeps model-facing errors readable in the chat. */
+function shorten(text: string, max = 200): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${cut.slice(0, space > 60 ? space : max)}…`;
+}
+
+/**
+ * Reads the reply text out of `message.content`, tolerating the shapes
+ * OpenAI-compatible gateways actually use: a plain string, an array of
+ * content parts (`[{type:'text', text:'…'}]`), or nothing at all.
+ */
+function normalizeContent(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw)) {
+    const text = raw
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object') {
+          const record = part as Record<string, unknown>;
+          const value = record['text'] ?? record['content'];
+          return typeof value === 'string' ? value : '';
+        }
+        return '';
+      })
+      .join('')
+      .trim();
+    return text;
+  }
+  return '';
+}
+
+/**
+ * Tolerantly parses `message.tool_calls` (or a legacy `function_call`) from
+ * an OpenAI-compatible reply.
+ *
+ * Unknown tool names are deliberately kept: the executor rejects them with
+ * the list of valid names, which is handed back to the model so it can
+ * correct itself instead of the turn dying as an "empty response".
+ */
+function parseToolCalls(raw: unknown): ChatToolCall[] {
+  // Legacy single-call shape: { function: { name, arguments } }.
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const legacy = raw as { name?: unknown; id?: unknown; function?: unknown };
+    if (typeof legacy.name === 'string' || legacy.function) {
+      return buildToolCall(raw, 0);
+    }
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+
+  const calls: ChatToolCall[] = [];
+  raw.forEach((item, index) => calls.push(...buildToolCall(item, index)));
+  return calls;
+}
+
+function buildToolCall(item: unknown, index: number): ChatToolCall[] {
+  if (!item || typeof item !== 'object') return [];
+  const entry = item as {
+    id?: unknown;
+    name?: unknown;
+    arguments?: unknown;
+    function?: { name?: unknown; arguments?: unknown } | unknown;
+  };
+
+  const nested =
+    entry.function && typeof entry.function === 'object' && !Array.isArray(entry.function)
+      ? (entry.function as { name?: unknown; arguments?: unknown })
+      : null;
+  const name = nested?.name ?? entry.name;
+  if (typeof name !== 'string' || !name.trim()) return [];
+
+  const args = nested ? nested.arguments : entry.arguments;
+  return [
+    {
+      id: typeof entry.id === 'string' ? entry.id : `call-${Date.now()}-${index}`,
+      name: name.trim(),
+      arguments: parseToolArguments(args),
+    },
+  ];
+}
+
+function parseToolArguments(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const parsed = extractJsonObject(raw);
+    if (parsed) return parsed;
+  }
+  return {};
+}
+
+/**
+ * JSON-fallback intent: a provider without tool support answers with
+ * `{"tool": "...", "arguments": {...}}` — converted into a real tool call so
+ * both code paths produce the same confirmation card.
+ *
+ * Any non-empty `tool` name is accepted: when it is wrong, the executor's
+ * error (with the valid names) travels back to the model so it can retry.
+ */
+function intentFromJson(content: string): ChatToolCall | null {
+  if (!content) return null;
+  const parsed = extractJsonObject(content);
+  if (!parsed) return null;
+
+  const rawName = parsed['tool'] ?? parsed['action'];
+  if (typeof rawName !== 'string' || !rawName.trim()) return null;
+
+  const rawArgs = parsed['arguments'] ?? parsed['args'] ?? {};
+  const args =
+    rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
+      ? (rawArgs as Record<string, unknown>)
+      : {};
+
+  return { id: `json-${Date.now()}`, name: rawName.trim(), arguments: args };
+}
+
+/** Appends the JSON-action instructions when the provider cannot take tools. */
+function withActionFallback(messages: ProviderMessage[]): ProviderMessage[] {
+  return withSystemNote(messages, FALLBACK_ACTION_INSTRUCTIONS);
+}
+
+/**
+ * Appends `note` to the system prompt (or prepends a system message when the
+ * conversation has none) — used for instructions that must travel with the
+ * request but never as user-visible text.
+ */
+function withSystemNote(messages: ProviderMessage[], note: string): ProviderMessage[] {
+  const suffix = `\n\n${note}`;
+  const hasSystem = messages.some((m) => m.role === 'system');
+  if (hasSystem) {
+    return messages.map((m) =>
+      m.role === 'system' && typeof m.content === 'string'
+        ? { ...m, content: m.content + suffix }
+        : m,
+    );
+  }
+  return [{ role: 'system', content: note.trim() }, ...messages];
+}
 
 function mapConversation(row: ConversationRow): AiConversation {
   return {

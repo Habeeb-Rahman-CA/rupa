@@ -4,6 +4,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { of } from 'rxjs';
 
 import { AiFinancialAssistantService, extractJsonObject } from './ai-financial-assistant.service';
+import { AiChatToolExecutorService } from './ai-chat-tool-executor.service';
 import { AiConsentService } from './ai-consent.service';
 import { AiFinancialContextService, FinancialSnapshot } from './ai-financial-context.service';
 import { AiKeyVaultService } from './ai-key-vault.service';
@@ -162,8 +163,8 @@ const snapshot: FinancialSnapshot = {
   balance: { wallets: 100, bankAccounts: 900, total: 1000 },
   categorySpending: [{ category: 'Food', amount: 700, percent: 58 }],
   categories: [
-    { name: 'Food', kind: 'expense', spentThisMonth: 700 },
-    { name: 'Sadaqah', kind: 'savings', spentThisMonth: 0 },
+    { id: 'cat-food', name: 'Food', kind: 'expense', spentThisMonth: 700 },
+    { id: 'cat-sadaqah', name: 'Sadaqah', kind: 'savings', spentThisMonth: 0 },
   ],
   trend: [],
   topMerchants: [],
@@ -172,6 +173,13 @@ const snapshot: FinancialSnapshot = {
   budgets: [],
   anomalies: [],
   transactionCount: 42,
+  recentTransactions: [],
+  wallets: [],
+  people: [],
+  bankAccounts: [],
+  moneyHeld: { people: [], recent: [] },
+  transfers: [],
+  interest: { entries: [], disposals: [], pending: 0 },
 };
 
 interface BuildOptions {
@@ -213,6 +221,25 @@ function build(options: BuildOptions = {}) {
         useValue: { build: () => Promise.resolve(snapshot), snapshot: signal(snapshot) },
       },
       {
+        provide: AiChatToolExecutorService,
+        useValue: {
+          preview: jasmine
+            .createSpy('preview')
+            .and.callFake((call: { name: string; arguments: Record<string, unknown> }) => ({
+              id: 'action-1',
+              tool: call.name,
+              entity: 'category',
+              verb: 'create',
+              title: 'Create category',
+              summary: 'Create the category "Coffee".',
+              fields: [{ label: 'Name', value: 'Coffee' }],
+              args: call.arguments,
+              status: 'pending',
+            })),
+          execute: jasmine.createSpy('execute').and.resolveTo('Created the category "Coffee".'),
+        },
+      },
+      {
         provide: AuthService,
         useValue: { user: () => ({ id: OWNER }), isAuthenticated: () => true },
       },
@@ -221,7 +248,14 @@ function build(options: BuildOptions = {}) {
     ],
   });
 
-  return { svc: TestBed.inject(AiFinancialAssistantService), calls };
+  return {
+    svc: TestBed.inject(AiFinancialAssistantService),
+    calls,
+    executor: TestBed.inject(AiChatToolExecutorService) as unknown as {
+      preview: jasmine.Spy;
+      execute: jasmine.Spy;
+    },
+  };
 }
 
 /** Resolves after pending fire-and-forget promises (message persistence) settle. */
@@ -229,10 +263,30 @@ function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+/** A reply that asks the model to call one tool with `args`. */
+function toolReply(name: string, args: Record<string, unknown>, content = 'On it.'): Response {
+  return jsonResponse({
+    choices: [
+      {
+        message: {
+          content,
+          tool_calls: [
+            {
+              id: 'call-1',
+              type: 'function',
+              function: { name, arguments: JSON.stringify(args) },
+            },
+          ],
+        },
+      },
+    ],
   });
 }
 
@@ -351,6 +405,29 @@ describe('AiFinancialAssistantService chat', () => {
     expect(reply).toBe('recovered');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   }, 15000);
+
+  it('honours a provider Retry-After header before retrying', async () => {
+    const { svc } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'busy' }, 429, { 'Retry-After': '0' })),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'recovered' } }] })),
+    );
+
+    const reply = await svc.sendMessage('hi');
+
+    expect(reply).toBe('recovered');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  }, 15000);
+
+  it('fails fast when the provider asks us to wait longer than we will', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.returnValue(
+      Promise.resolve(jsonResponse({ error: 'busy' }, 429, { 'Retry-After': '120' })),
+    );
+
+    await expectAsync(svc.sendMessage('hi')).toBeRejectedWithError(/rate-limiting/);
+    expect(svc.isLoading()).toBeFalse();
+  });
 
   it('surfaces provider failures as a readable error banner', async () => {
     const { svc } = build();
@@ -566,6 +643,244 @@ describe('AiFinancialAssistantService conversations', () => {
 
     expect(svc.activeConversationId()).toBeNull();
     expect(svc.messages()).toHaveSize(0);
+  });
+});
+
+describe('AiFinancialAssistantService tool calls', () => {
+  it('pauses on a confirmation card and only writes after confirm', async () => {
+    const { svc, executor } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('create_category', { name: 'Coffee', kind: 'expense' })),
+      Promise.resolve(
+        jsonResponse({ choices: [{ message: { content: 'Category Coffee ready.' } }] }),
+      ),
+    );
+
+    const reply = await svc.sendMessage('Add a Coffee category');
+
+    expect(reply).toContain('confirm to save');
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(svc.pendingActionId()).toBe('action-1');
+    expect(svc.messages()).toHaveSize(2);
+    expect(svc.messages()[1].action?.tool).toBe('create_category');
+    expect(svc.messages()[1].action?.status).toBe('pending');
+
+    // The request carried the tool catalogue for the provider.
+    const firstBody = JSON.parse(String((fetchSpy.calls.argsFor(0)[1] as RequestInit).body)) as {
+      tools?: unknown[];
+    };
+    expect(firstBody.tools?.length).toBeGreaterThan(0);
+
+    await svc.confirmAction('action-1');
+
+    expect(executor.execute).toHaveBeenCalled();
+    const secondBody = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      messages: Array<{ role: string; tool_call_id?: string }>;
+    };
+    expect(secondBody.messages.some((m) => m.role === 'tool')).toBeTrue();
+    expect(svc.messages()).toHaveSize(3);
+    expect(svc.messages()[1].action?.status).toBe('done');
+    expect(svc.pendingActionId()).toBeNull();
+    expect(svc.error()).toBeNull();
+  });
+
+  it('never writes when the user cancels the card', async () => {
+    const { svc, executor } = build();
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('delete_transaction', { transaction_id: 'tx-9' })),
+      Promise.resolve(
+        jsonResponse({ choices: [{ message: { content: 'Nothing was deleted.' } }] }),
+      ),
+    );
+
+    await svc.sendMessage('Delete my last transaction');
+    await svc.cancelAction('action-1');
+
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(svc.messages()[1].action?.status).toBe('cancelled');
+    expect(svc.messages()).toHaveSize(3);
+    expect(svc.pendingActionId()).toBeNull();
+    expect(svc.error()).toBeNull();
+  });
+
+  it('marks the card failed and tells the model when the write throws', async () => {
+    const { svc, executor } = build();
+    executor.execute.and.rejectWith(
+      new Error('Cannot delete “Food”: it is used by 3 transactions.'),
+    );
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('delete_category', { name: 'Food' })),
+      Promise.resolve(
+        jsonResponse({ choices: [{ message: { content: 'That category is still in use.' } }] }),
+      ),
+    );
+
+    await svc.sendMessage('Delete the Food category');
+    await svc.confirmAction('action-1');
+
+    expect(svc.messages()[1].action?.status).toBe('failed');
+    expect(svc.messages()[1].action?.error).toContain('still in use');
+    expect(svc.messages()).toHaveSize(3);
+    expect(svc.pendingActionId()).toBeNull();
+  });
+
+  it('falls back to a JSON intent when the provider rejects the tools array', async () => {
+    const { svc } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'unknown parameter: tools' }, 400)),
+      Promise.resolve(
+        jsonResponse({
+          choices: [
+            { message: { content: '{"tool":"create_wallet","arguments":{"name":"Travel"}}' } },
+          ],
+        }),
+      ),
+    );
+
+    await svc.sendMessage('Create a Travel wallet');
+
+    const firstBody = JSON.parse(String((fetchSpy.calls.argsFor(0)[1] as RequestInit).body)) as {
+      tools?: unknown;
+    };
+    const secondBody = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      tools?: unknown;
+      messages: Array<{ content?: string | null }>;
+    };
+    expect(firstBody.tools).toBeTruthy();
+    expect(secondBody.tools).toBeUndefined();
+    expect(secondBody.messages[0].content).toContain('JSON');
+
+    expect(svc.pendingActionId()).toBe('action-1');
+    expect(svc.messages()[1].action?.tool).toBe('create_wallet');
+  });
+
+  it('blocks a new message while a change waits for confirmation', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.resolveTo(toolReply('create_person', { name: 'Ayesha' }));
+
+    await svc.sendMessage('Add person Ayesha');
+
+    await expectAsync(svc.sendMessage('and another thing')).toBeRejectedWithError(/confirm/i);
+    expect(svc.messages()).toHaveSize(2);
+  });
+  it('surfaces the blocking error when the tool loop runs out of rounds', async () => {
+    const { svc, executor } = build();
+    executor.preview.and.throwError(
+      'No person matches "abdul". Add them first with create_person.',
+    );
+    const fetchSpy = spyOn(globalThis, 'fetch').and.callFake(() =>
+      Promise.resolve(toolReply('record_money_held', { person: 'abdul', amount: 500 })),
+    );
+
+    const reply = await svc.sendMessage('abdul sent 500 to my account to hold');
+
+    expect(reply).toContain("I couldn't set that up");
+    expect(reply).toContain('create_person');
+    expect(fetchSpy).toHaveBeenCalledTimes(5); // MAX_TOOL_ROUNDS
+    expect(svc.messages()).toHaveSize(2);
+    expect(svc.messages()[1].action).toBeUndefined();
+    expect(svc.error()).toBeNull();
+  });
+});
+
+describe('AiFinancialAssistantService provider quirks', () => {
+  it('hands an unknown tool name back to the model instead of failing the turn', async () => {
+    const { svc, executor } = build();
+    executor.preview.and.throwError(
+      'Unknown assistant action "record_owe". Valid tools: create_debt, create_person.',
+    );
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('record_owe', { person: 'abdul', amount: 200 })),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'Which Abdul?' } }] })),
+    );
+
+    const reply = await svc.sendMessage('abdul owed 200 from me');
+
+    expect(reply).toBe('Which Abdul?');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      messages: Array<{ role: string; content?: string | null }>;
+    };
+    expect(
+      secondBody.messages.some(
+        (m) => m.role === 'tool' && (m.content ?? '').includes('record_owe'),
+      ),
+    ).toBeTrue();
+    expect(svc.error()).toBeNull();
+    expect(svc.messages()).toHaveSize(2);
+  });
+
+  it('falls back to JSON instructions when a tools request comes back empty', async () => {
+    const { svc } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: null } }] })),
+      Promise.resolve(
+        jsonResponse({ choices: [{ message: { content: 'Abdul does not exist yet.' } }] }),
+      ),
+    );
+
+    const reply = await svc.sendMessage('abdul owed 200 from me');
+
+    expect(reply).toBe('Abdul does not exist yet.');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      tools?: unknown;
+      messages: Array<{ content?: string | null }>;
+    };
+    expect(secondBody.tools).toBeUndefined();
+    expect(secondBody.messages[0].content).toContain('JSON');
+    expect(svc.error()).toBeNull();
+  });
+
+  it('keeps the JSON fallback conversation in plain text after a failed preview', async () => {
+    const { svc, executor } = build();
+    executor.preview.and.throwError('No person matches "abdul". Available: Ayesha.');
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'unknown parameter: tools' }, 400)),
+      Promise.resolve(
+        jsonResponse({
+          choices: [
+            {
+              message: {
+                content: '{"tool":"create_debt","arguments":{"person":"abdul","amount":200}}',
+              },
+            },
+          ],
+        }),
+      ),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'Should I add Abdul?' } }] })),
+    );
+
+    const reply = await svc.sendMessage('abdul owed 200 from me');
+
+    expect(reply).toBe('Should I add Abdul?');
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+    // The provider already rejected `tools`, so the follow-up must stay plain
+    // text: no role:'tool' rows and no tool_calls — those are what made the
+    // reply come back empty.
+    const thirdBody = JSON.parse(String((fetchSpy.calls.argsFor(2)[1] as RequestInit).body)) as {
+      messages: Array<{ role: string; content?: string | null; tool_calls?: unknown }>;
+    };
+    expect(thirdBody.messages.some((m) => m.role === 'tool')).toBeFalse();
+    expect(thirdBody.messages.every((m) => m.tool_calls === undefined)).toBeTrue();
+    const echo = thirdBody.messages.find((m) => m.role === 'assistant');
+    expect(echo?.content).toContain('create_debt');
+    expect(svc.error()).toBeNull();
+  });
+
+  it('reads reply text returned as an array of content parts', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      jsonResponse({
+        choices: [{ message: { content: [{ type: 'text', text: 'You spent 1200.' }] } }],
+      }),
+    );
+
+    const reply = await svc.sendMessage('How much did I spend?');
+
+    expect(reply).toBe('You spent 1200.');
+    expect(svc.error()).toBeNull();
   });
 });
 

@@ -7,8 +7,12 @@ import { BankAccountsService } from './bank-accounts.service';
 import { BudgetsService } from './budgets.service';
 import { CategoriesService } from './categories.service';
 import { DebtsService } from './debts.service';
+import { InterestService } from './interest.service';
+import { MoneyHeldService } from './money-held.service';
+import { PeopleService } from './people.service';
 import { SubscriptionsService } from './subscriptions.service';
 import { TransactionsService } from './transactions.service';
+import { TransfersService } from './transfers.service';
 import { WalletsService } from './wallets.service';
 import {
   Budget,
@@ -200,6 +204,31 @@ function configure(fixture: Fixture = {}): Harness {
         },
       },
       {
+        provide: PeopleService,
+        useValue: { people: signal([]), load: () => Promise.resolve() },
+      },
+      {
+        provide: MoneyHeldService,
+        useValue: {
+          heldPeople: signal([]),
+          balances: signal([]),
+          load: () => Promise.resolve(),
+        },
+      },
+      {
+        provide: TransfersService,
+        useValue: { transfers: signal([]), load: () => Promise.resolve() },
+      },
+      {
+        provide: InterestService,
+        useValue: {
+          entries: signal([]),
+          disposals: signal([]),
+          pendingBalance: signal(0),
+          load: () => Promise.resolve(),
+        },
+      },
+      {
         provide: AuthService,
         useValue:
           fixture.signedIn === false
@@ -337,8 +366,19 @@ describe('AiFinancialContextService snapshot aggregation', () => {
     expect(snapshot.debts.iOwe).toBe(400);
     expect(snapshot.debts.theyOwe).toBe(150);
     expect(snapshot.debts.open).toHaveSize(2);
+    expect(snapshot.debts.open[0]).toEqual(
+      jasmine.objectContaining({ id: 'd1', person: 'Unknown person', outstanding: 400 }),
+    );
     expect(snapshot.budgets).toEqual([
-      { name: 'Food', limit: 1000, spent: 750, remaining: 250, percent: 75 },
+      {
+        id: 'budget-Food',
+        name: 'Food',
+        category: null,
+        limit: 1000,
+        spent: 750,
+        remaining: 250,
+        percent: 75,
+      },
     ]);
   });
 
@@ -388,9 +428,24 @@ describe('AiFinancialContextService snapshot aggregation', () => {
     // savings-kind ones, so "does X exist?" is always answerable.
     expect(snapshot.categories).toHaveSize(11);
     const byName = new Map(snapshot.categories.map((c) => [c.name, c]));
-    expect(byName.get('Cat8')).toEqual({ name: 'Cat8', kind: 'expense', spentThisMonth: 100 });
-    expect(byName.get('Travel')).toEqual({ name: 'Travel', kind: 'expense', spentThisMonth: 0 });
-    expect(byName.get('Sadaqah')).toEqual({ name: 'Sadaqah', kind: 'savings', spentThisMonth: 20 });
+    expect(byName.get('Cat8')).toEqual({
+      id: 'c8',
+      name: 'Cat8',
+      kind: 'expense',
+      spentThisMonth: 100,
+    });
+    expect(byName.get('Travel')).toEqual({
+      id: 'travel',
+      name: 'Travel',
+      kind: 'expense',
+      spentThisMonth: 0,
+    });
+    expect(byName.get('Sadaqah')).toEqual({
+      id: 'sadaqah',
+      name: 'Sadaqah',
+      kind: 'savings',
+      spentThisMonth: 20,
+    });
     expect(snapshot.categories[0].name).toBe('Cat0'); // largest spend first
   });
 

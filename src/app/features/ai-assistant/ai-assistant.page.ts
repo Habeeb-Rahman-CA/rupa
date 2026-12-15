@@ -19,6 +19,7 @@ import { PageHeaderComponent } from '../../shared/components/page-header.compone
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { AiChatMessageComponent } from './components/ai-chat-message.component';
+import { AiActionCardComponent } from './components/ai-action-card.component';
 import {
   AiQuickActionsComponent,
   AiQuickActionType,
@@ -64,6 +65,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
     PageHeaderComponent,
     EmptyStateComponent,
     AiChatMessageComponent,
+    AiActionCardComponent,
     AiQuickActionsComponent,
   ],
   template: `
@@ -195,6 +197,13 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               <div class="messages">
                 @for (m of messages(); track m.id) {
                   <app-ai-chat-message [message]="m" />
+                  @if (m.action; as action) {
+                    <app-ai-action-card
+                      [action]="action"
+                      (confirm)="confirmAction(action.id)"
+                      (cancel)="cancelAction(action.id)"
+                    />
+                  }
                 }
                 @if (svc.isLoading()) {
                   <div class="typing" role="status" aria-live="polite">
@@ -249,7 +258,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               [value]="draft()"
               (input)="onComposerInput($event)"
               (keydown)="onComposerKeydown($event)"
-              [disabled]="svc.isLoading() || isListening()"
+              [disabled]="svc.isLoading() || isListening() || !!svc.pendingActionId()"
               placeholder="Ask about your spending…"
               aria-label="Message the financial assistant"
             ></textarea>
@@ -257,7 +266,9 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               class="mic"
               [class.listening]="isListening()"
               (click)="toggleVoiceRecording()"
-              [disabled]="svc.isLoading() || !voiceConfigured()"
+              [disabled]="
+                svc.isLoading() || isListening() || !voiceConfigured() || !!svc.pendingActionId()
+              "
               [attr.aria-label]="isListening() ? 'Stop voice input' : 'Start voice input'"
               [attr.title]="isListening() ? 'Stop listening' : 'Start voice input'"
             >
@@ -267,7 +278,9 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               class="send"
               type="button"
               (click)="send()"
-              [disabled]="svc.isLoading() || isListening() || !draft().trim()"
+              [disabled]="
+                svc.isLoading() || isListening() || !draft().trim() || !!svc.pendingActionId()
+              "
               aria-label="Send message"
               title="Send"
             >
@@ -885,13 +898,33 @@ export class AiAssistantPage {
 
   async send(): Promise<void> {
     const text = this.draft().trim();
-    if (!text || this.svc.isLoading()) return;
+    if (!text || this.svc.isLoading() || this.svc.pendingActionId()) return;
     this.draft.set('');
     this.result.set(null);
     try {
       await this.svc.sendMessage(text);
     } catch {
       // The service already published a human-readable error banner.
+    }
+  }
+
+  /** Runs the change shown on a confirmation card (tap-only, never voice). */
+  async confirmAction(actionId: string): Promise<void> {
+    if (this.svc.isLoading()) return;
+    try {
+      await this.svc.confirmAction(actionId);
+    } catch {
+      // The service already published a human-readable error banner.
+    }
+  }
+
+  /** Dismisses a confirmation card — nothing is written. */
+  async cancelAction(actionId: string): Promise<void> {
+    if (this.svc.isLoading()) return;
+    try {
+      await this.svc.cancelAction(actionId);
+    } catch {
+      // Cancelling never fails the chat; ignore quietly.
     }
   }
 

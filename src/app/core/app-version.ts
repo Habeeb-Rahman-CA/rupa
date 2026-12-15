@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.11';
+export const APP_VERSION = '1.2.0';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,19 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Voice input in AI chat',
-    body: 'Tap the mic in Rūpa Intelligence to speak your question instead of typing — it transcribes in English and sends it as a message.',
-  },
-  {
-    title: 'Speak it, or hand it a bill',
-    body: 'Quick add now leads with voice: tap to speak and the button takes over the whole row with a live waveform, then confirm what it heard. Uploading a bill sits right beside it when paper is easier than talking.',
-  },
-  {
-    title: 'Payment mode in a single row',
-    body: 'Cash or bank and the account picker now share one row — tap the left side to switch, choose the account on the right. The same control appears in quick add, voice preview, debts, money held, subscription renewals and wallet top-ups.',
-  },
-  {
-    title: 'Categories on one swipeable line',
-    body: 'Category chips scroll sideways instead of stacking into rows, so a long list no longer pushes the form down the screen.',
+    title: 'Rūpa Intelligence can now change your data',
+    body: 'Ask the assistant to add or edit a transaction, record money held, log a debt, add a person, wallet, category, budget, transfer, subscription or interest — it prepares the change and hands it back to you to approve.',
   },
 ];

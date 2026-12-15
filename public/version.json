@@ -1,22 +1,22 @@
 {
-  "version": "1.1.11",
+  "version": "1.2.0",
   "channel": "stable",
   "notes": [
     {
+      "title": "Rūpa Intelligence can now change your data",
+      "body": "Ask the assistant to add or edit a transaction, record money held, log a debt, add a person, wallet, category, budget, transfer, subscription or interest — it prepares the change and hands it back to you to approve."
+    },
+    {
+      "title": "Nothing saves without your tap",
+      "body": "Every change arrives as a confirmation card showing exactly what will be saved. Confirm to write it, or cancel and nothing is touched — the same works for a voice request."
+    },
+    {
+      "title": "Sturdier replies",
+      "body": "Fewer dead ends: the assistant recovers from unusual provider replies, explains what blocked a request instead of saying \"too complicated\", and waits out short rate limits instead of failing immediately."
+    },
+    {
       "title": "Voice input in AI chat",
       "body": "Tap the mic in Rūpa Intelligence to speak your question instead of typing — it transcribes in English and sends it as a message."
-    },
-    {
-      "title": "Speak it, or hand it a bill",
-      "body": "Quick add now leads with voice: tap to speak and the button takes over the whole row with a live waveform, then confirm what it heard. Uploading a bill sits right beside it when paper is easier than talking."
-    },
-    {
-      "title": "Payment mode in a single row",
-      "body": "Cash or bank and the account picker now share one row — tap the left side to switch, choose the account on the right. The same control appears in quick add, voice preview, debts, money held, subscription renewals and wallet top-ups."
-    },
-    {
-      "title": "Categories on one swipeable line",
-      "body": "Category chips scroll sideways instead of stacking into rows, so a long list no longer pushes the form down the screen."
     }
   ]
 }

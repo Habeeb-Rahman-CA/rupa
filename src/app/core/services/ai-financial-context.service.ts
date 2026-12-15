@@ -5,10 +5,19 @@ import { AuthService } from './auth.service';
 import { BudgetsService } from './budgets.service';
 import { CategoriesService } from './categories.service';
 import { DebtsService } from './debts.service';
+import { InterestService } from './interest.service';
+import { MoneyHeldService } from './money-held.service';
+import { PeopleService } from './people.service';
 import { SubscriptionsService, monthlyEquivalent } from './subscriptions.service';
 import { TransactionsService } from './transactions.service';
+import { TransfersService } from './transfers.service';
 import { WalletsService } from './wallets.service';
-import { CategoryKind, StatsTransaction, isSavingsCategory } from '../models/domain.models';
+import {
+  CategoryKind,
+  StatsTransaction,
+  TxDirection,
+  isSavingsCategory,
+} from '../models/domain.models';
 import { roundCurrency } from '../../shared/utils/currency-utils';
 import { todayIso, toIsoDate } from '../../shared/utils/budget-utils';
 
@@ -32,6 +41,8 @@ export interface CategorySpend {
 
 /** Every category that exists, with what went out to it this month. */
 export interface CategoryRosterEntry {
+  /** Id the assistant's tools need when the user names this category. */
+  id: string;
   name: string;
   kind: CategoryKind;
   /** 0 = the category exists but nothing was spent on it this month. */
@@ -51,6 +62,7 @@ export interface MerchantSpend {
 }
 
 export interface SubscriptionSnapshot {
+  id: string;
   name: string;
   category: string;
   amount: number;
@@ -61,17 +73,87 @@ export interface SubscriptionSnapshot {
 }
 
 export interface DebtSnapshot {
+  id: string;
+  person: string;
   direction: 'i_owe' | 'they_owe';
   outstanding: number;
   reason: string | null;
 }
 
 export interface BudgetSnapshot {
+  id: string;
   name: string;
+  category: string | null;
   limit: number;
   spent: number;
   remaining: number;
   percent: number;
+}
+
+/** One recent ledger row — lets the assistant target an update or delete. */
+export interface RecentTransactionSnapshot {
+  id: string;
+  date: string;
+  amount: number;
+  direction: TxDirection;
+  category: string | null;
+  notes: string | null;
+  source: string;
+}
+
+export interface WalletSnapshot {
+  id: string;
+  name: string;
+  balance: number;
+}
+
+export interface PersonSnapshot {
+  id: string;
+  name: string;
+  phone: string | null;
+}
+
+export interface BankAccountSnapshot {
+  id: string;
+  label: string;
+}
+
+export interface MoneyHeldPersonSnapshot {
+  name: string;
+  outstanding: number;
+}
+
+export interface MoneyHeldRecordSnapshot {
+  id: string;
+  person: string;
+  direction: string;
+  amount: number;
+  date: string;
+  notes: string | null;
+}
+
+export interface TransferSnapshot {
+  id: string;
+  from: string;
+  to: string;
+  amount: number;
+  date: string;
+}
+
+export interface InterestEntrySnapshot {
+  id: string;
+  account: string;
+  amount: number;
+  date: string;
+  stage: string;
+  notes: string | null;
+}
+
+export interface InterestDisposalSnapshot {
+  id: string;
+  amount: number;
+  date: string;
+  notes: string | null;
 }
 
 export interface AnomalySnapshot {
@@ -91,8 +173,9 @@ export interface FinancialSnapshot {
   balance: { wallets: number; bankAccounts: number; total: number };
   categorySpending: CategorySpend[];
   /**
-   * Every category that exists (name, kind, spend this month) — so the model
-   * can answer questions about any category, not just this month's top 8.
+   * Every category that exists (id, name, kind, spend this month) — so the
+   * model can answer questions about any category AND resolve the id its
+   * tools need when the user asks to record spending.
    */
   categories: CategoryRosterEntry[];
   /** Last 6 months, oldest first — includes the current (partial) month. */
@@ -103,6 +186,20 @@ export interface FinancialSnapshot {
   budgets: BudgetSnapshot[];
   anomalies: AnomalySnapshot[];
   transactionCount: number;
+  /** Newest-first ledger rows the assistant may update or delete (cap 15). */
+  recentTransactions: RecentTransactionSnapshot[];
+  wallets: WalletSnapshot[];
+  people: PersonSnapshot[];
+  /** Reference only — the assistant has no tools that change bank accounts. */
+  bankAccounts: BankAccountSnapshot[];
+  moneyHeld: { people: MoneyHeldPersonSnapshot[]; recent: MoneyHeldRecordSnapshot[] };
+  transfers: TransferSnapshot[];
+  interest: {
+    entries: InterestEntrySnapshot[];
+    disposals: InterestDisposalSnapshot[];
+    /** Received but not yet given away. */
+    pending: number;
+  };
 }
 
 const EMPTY_MONTH: MonthTotals = {
@@ -127,6 +224,13 @@ export const EMPTY_SNAPSHOT: FinancialSnapshot = {
   budgets: [],
   anomalies: [],
   transactionCount: 0,
+  recentTransactions: [],
+  wallets: [],
+  people: [],
+  bankAccounts: [],
+  moneyHeld: { people: [], recent: [] },
+  transfers: [],
+  interest: { entries: [], disposals: [], pending: 0 },
 };
 
 /**
@@ -138,6 +242,12 @@ const NON_SPEND_SOURCES = new Set(['opening', 'transfer', 'wallet_recharge']);
 
 /** How far back "recent" data (merchants, anomalies) is considered. */
 const RECENT_WINDOW_DAYS = 90;
+
+/** How many recent ledger rows travel with the snapshot for update/delete. */
+const RECENT_TX_LIMIT = 15;
+const RECENT_MONEY_HELD_LIMIT = 10;
+const RECENT_TRANSFERS_LIMIT = 10;
+const RECENT_INTEREST_LIMIT = 10;
 
 /** Top-N caps so the prompt stays small and token usage predictable. */
 const TOP_CATEGORIES = 8;
@@ -176,6 +286,10 @@ export class AiFinancialContextService {
   private readonly debtsService = inject(DebtsService);
   private readonly walletsService = inject(WalletsService);
   private readonly bankAccountsService = inject(BankAccountsService);
+  private readonly peopleService = inject(PeopleService);
+  private readonly moneyHeldService = inject(MoneyHeldService);
+  private readonly transfersService = inject(TransfersService);
+  private readonly interestService = inject(InterestService);
   private readonly auth = inject(AuthService);
 
   private readonly _snapshot = signal<FinancialSnapshot | null>(null);
@@ -217,6 +331,10 @@ export class AiFinancialContextService {
         safe(this.debtsService.load()),
         safe(this.walletsService.load()),
         safe(this.bankAccountsService.load()),
+        safe(this.peopleService.load()),
+        safe(this.moneyHeldService.load()),
+        safe(this.transfersService.load()),
+        safe(this.interestService.load()),
       ]);
 
       const snapshot = this.aggregate(ownerId);
@@ -245,6 +363,12 @@ export class AiFinancialContextService {
       (categoryId && categoryById.get(categoryId)?.name) || 'Uncategorized';
 
     const txs = scoped(this.transactionsService.statsTransactions(), ownerId);
+    const people = scoped(this.peopleService.people(), ownerId);
+    const peopleById = new Map(people.map((p) => [p.id, p.name]));
+    const bankAccounts = scoped(this.bankAccountsService.bankAccounts(), ownerId);
+    const accountLabel = (account: (typeof bankAccounts)[number]): string =>
+      [account.bank_name, account.account_name].filter(Boolean).join(' ').trim() || 'Account';
+    const accountsById = new Map(bankAccounts.map((a) => [a.id, accountLabel(a)]));
     const today = todayIso();
     const [year, month] = today.split('-').map(Number);
     const currentKey = monthKey(year, month);
@@ -286,6 +410,7 @@ export class AiFinancialContextService {
       monthOutflow.set(label, (monthOutflow.get(label) ?? 0) + Number(tx.amount));
     }
     const categoryRoster: CategoryRosterEntry[] = categories.map((c) => ({
+      id: c.id,
       name: c.name,
       kind: c.kind,
       spentThisMonth: roundCurrency(monthOutflow.get(c.name) ?? 0),
@@ -293,6 +418,7 @@ export class AiFinancialContextService {
     const uncategorized = monthOutflow.get('Uncategorized');
     if (uncategorized && !categoryRoster.some((c) => c.name === 'Uncategorized')) {
       categoryRoster.push({
+        id: 'uncategorized',
         name: 'Uncategorized',
         kind: 'expense',
         spentThisMonth: roundCurrency(uncategorized),
@@ -316,10 +442,7 @@ export class AiFinancialContextService {
       (sum, w) => sum + Number(w.balance ?? 0),
       0,
     );
-    const bankAccounts = scoped(this.bankAccountsService.bankAccounts(), ownerId).reduce(
-      (sum, a) => sum + Number(a.balance ?? 0),
-      0,
-    );
+    const bankAccountTotal = bankAccounts.reduce((sum, a) => sum + Number(a.balance ?? 0), 0);
 
     // ---- top merchants from transaction notes ------------------------------
     const cutoff = isoDaysAgo(RECENT_WINDOW_DAYS);
@@ -383,6 +506,7 @@ export class AiFinancialContextService {
     )
       .filter((s) => s.status === 'active')
       .map((s) => ({
+        id: s.id,
         name: s.name,
         category: s.category,
         amount: roundCurrency(Number(s.amount)),
@@ -410,12 +534,116 @@ export class AiFinancialContextService {
 
     // ---- active budgets ----------------------------------------------------
     const budgets: BudgetSnapshot[] = this.budgetsService.activeRows().map((row) => ({
+      id: row.budget.id,
       name: row.budget.name,
+      category: row.budget.category_id
+        ? (categories.find((c) => c.id === row.budget.category_id)?.name ?? null)
+        : null,
       limit: roundCurrency(Number(row.budget.amount)),
       spent: roundCurrency(row.spent),
       remaining: roundCurrency(row.remaining),
       percent: Math.round(row.percent),
     }));
+
+    // ---- ids for the assistant's tools (recent ledger, wallets, people) ----
+    const recentTransactions: RecentTransactionSnapshot[] = txs
+      .slice(0, RECENT_TX_LIMIT)
+      .map((t) => ({
+        id: t.id,
+        date: t.occurred_on ?? '',
+        amount: roundCurrency(Number(t.amount)),
+        direction: t.direction,
+        category: t.category_id
+          ? (categories.find((c) => c.id === t.category_id)?.name ?? null)
+          : null,
+        notes: t.notes?.trim() || null,
+        source: t.source ?? 'manual',
+      }));
+
+    const walletRoster: WalletSnapshot[] = scoped(this.walletsService.wallets(), ownerId)
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        balance: roundCurrency(Number(w.balance ?? 0)),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const peopleRoster: PersonSnapshot[] = people
+      .map((p) => ({ id: p.id, name: p.name, phone: p.phone }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const bankAccountRoster: BankAccountSnapshot[] = bankAccounts.map((a) => ({
+      id: a.id,
+      label: accountLabel(a),
+    }));
+
+    // ---- money held --------------------------------------------------------
+    const heldPeopleIds = new Set(
+      scoped(this.moneyHeldService.heldPeople(), ownerId).map((held) => held.id),
+    );
+    const heldBalances = this.moneyHeldService
+      .balances()
+      .filter((balance) => heldPeopleIds.has(balance.id));
+    const moneyHeldPeople: MoneyHeldPersonSnapshot[] = heldBalances
+      .map((balance) => ({
+        name: balance.name,
+        outstanding: roundCurrency(Number(balance.outstanding)),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const moneyHeldRecent: MoneyHeldRecordSnapshot[] = scoped(
+      heldBalances.flatMap((balance) =>
+        balance.records.map((record) => ({ ...record, person: balance.name })),
+      ),
+      ownerId,
+    )
+      .sort((a, b) =>
+        a.occurred_on === b.occurred_on
+          ? b.id.localeCompare(a.id)
+          : b.occurred_on.localeCompare(a.occurred_on),
+      )
+      .slice(0, RECENT_MONEY_HELD_LIMIT)
+      .map((record) => ({
+        id: record.id,
+        person: record.person,
+        direction: record.direction,
+        amount: roundCurrency(Number(record.amount)),
+        date: record.occurred_on,
+        notes: record.notes?.trim() || null,
+      }));
+
+    // ---- bank-account transfers -------------------------------------------
+    const transfers: TransferSnapshot[] = scoped(this.transfersService.transfers(), ownerId)
+      .slice(0, RECENT_TRANSFERS_LIMIT)
+      .map((t) => ({
+        id: t.id,
+        from: accountsById.get(t.source_account_id) ?? 'Unknown account',
+        to: accountsById.get(t.destination_account_id) ?? 'Unknown account',
+        amount: roundCurrency(Number(t.amount)),
+        date: t.occurred_on,
+      }));
+
+    // ---- interest (riba) — kept separate from cash flow --------------------
+    const interestEntries = scoped(this.interestService.entries(), ownerId);
+    const interestDisposals = scoped(this.interestService.disposals(), ownerId);
+    const interestTotal = interestEntries.reduce((sum, e) => sum + Number(e.amount), 0);
+    const interestDisposed = interestDisposals.reduce((sum, d) => sum + Number(d.amount), 0);
+    const interest = {
+      entries: interestEntries.slice(0, RECENT_INTEREST_LIMIT).map((e) => ({
+        id: e.id,
+        account: accountsById.get(e.bank_account_id) ?? 'Unknown account',
+        amount: roundCurrency(Number(e.amount)),
+        date: e.occurred_on,
+        stage: e.stage,
+        notes: e.notes?.trim() || null,
+      })),
+      disposals: interestDisposals.slice(0, RECENT_INTEREST_LIMIT).map((d) => ({
+        id: d.id,
+        amount: roundCurrency(Number(d.amount)),
+        date: d.occurred_on,
+        notes: d.notes?.trim() || null,
+      })),
+      pending: roundCurrency(Math.max(0, interestTotal - interestDisposed)),
+    };
 
     return {
       generatedAt: new Date().toISOString(),
@@ -423,8 +651,8 @@ export class AiFinancialContextService {
       previousMonth,
       balance: {
         wallets: roundCurrency(wallets),
-        bankAccounts: roundCurrency(bankAccounts),
-        total: roundCurrency(wallets + bankAccounts),
+        bankAccounts: roundCurrency(bankAccountTotal),
+        total: roundCurrency(wallets + bankAccountTotal),
       },
       categorySpending,
       categories: categoryRoster,
@@ -435,6 +663,8 @@ export class AiFinancialContextService {
         iOwe,
         theyOwe,
         open: openDebts.map((d) => ({
+          id: d.id,
+          person: peopleById.get(d.person_id) ?? 'Unknown person',
           direction: d.direction,
           outstanding: roundCurrency(Number(d.outstanding)),
           reason: d.reason,
@@ -443,6 +673,13 @@ export class AiFinancialContextService {
       budgets,
       anomalies: anomalies.slice(0, TOP_ANOMALIES),
       transactionCount: txs.length,
+      recentTransactions,
+      wallets: walletRoster,
+      people: peopleRoster,
+      bankAccounts: bankAccountRoster,
+      moneyHeld: { people: moneyHeldPeople, recent: moneyHeldRecent },
+      transfers,
+      interest,
     };
   }
 
