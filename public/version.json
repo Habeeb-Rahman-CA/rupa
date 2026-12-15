@@ -1,7 +1,11 @@
 {
-  "version": "1.1.10",
+  "version": "1.1.11",
   "channel": "stable",
   "notes": [
+    {
+      "title": "Voice input in AI chat",
+      "body": "Tap the mic in Rūpa Intelligence to speak your question instead of typing — it transcribes in English and sends it as a message."
+    },
     {
       "title": "Speak it, or hand it a bill",
       "body": "Quick add now leads with voice: tap to speak and the button takes over the whole row with a live waveform, then confirm what it heard. Uploading a bill sits right beside it when paper is easier than talking."

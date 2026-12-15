@@ -30,6 +30,8 @@ import {
   AiFinancialAssistantService,
 } from '../../core/services/ai-financial-assistant.service';
 import { AppSettingsService } from '../../core/services/app-settings.service';
+import { AudioCaptureService } from '../../core/services/audio-capture.service';
+import { SpeechToTextService } from '../../core/services/speech-to-text.service';
 import { errText } from '../../shared/utils/error-utils';
 
 /** A quick-action answer flattened for rendering. */
@@ -247,15 +249,25 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               [value]="draft()"
               (input)="onComposerInput($event)"
               (keydown)="onComposerKeydown($event)"
-              [disabled]="svc.isLoading()"
+              [disabled]="svc.isLoading() || isListening()"
               placeholder="Ask about your spending…"
               aria-label="Message the financial assistant"
             ></textarea>
             <button
+              class="mic"
+              [class.listening]="isListening()"
+              (click)="toggleVoiceRecording()"
+              [disabled]="svc.isLoading() || !voiceConfigured()"
+              [attr.aria-label]="isListening() ? 'Stop voice input' : 'Start voice input'"
+              [attr.title]="isListening() ? 'Stop listening' : 'Start voice input'"
+            >
+              <lucide-icon [name]="isListening() ? 'mic-off' : 'mic'" />
+            </button>
+            <button
               class="send"
               type="button"
               (click)="send()"
-              [disabled]="svc.isLoading() || !draft().trim()"
+              [disabled]="svc.isLoading() || isListening() || !draft().trim()"
               aria-label="Send message"
               title="Send"
             >
@@ -696,6 +708,45 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         width: 18px;
         height: 18px;
       }
+      .mic {
+        width: 40px;
+        height: 40px;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: 999px;
+        background: var(--app-surface);
+        color: var(--app-ink);
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          color 0.15s ease;
+      }
+      .mic:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .mic.listening {
+        background: var(--app-negative);
+        color: var(--app-ink-inverse);
+        animation: mic-pulse 1.2s ease-in-out infinite;
+      }
+      .mic lucide-icon {
+        width: 18px;
+        height: 18px;
+      }
+      @keyframes mic-pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.65;
+          transform: scale(1.05);
+        }
+      }
       .spinner {
         width: 16px;
         height: 16px;
@@ -749,6 +800,8 @@ export class AiAssistantPage {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  private readonly audioCapture = inject(AudioCaptureService);
+  private readonly speechToText = inject(SpeechToTextService);
 
   readonly draft = signal('');
   readonly showList = signal(false);
@@ -761,6 +814,9 @@ export class AiAssistantPage {
 
   readonly hasKey = computed(() => !!this.settings.aiApiKey().trim());
   readonly consentGranted = this.consent.granted;
+
+  readonly voiceConfigured = computed(() => !!this.settings.sttApiKey().trim());
+  readonly isListening = signal(false);
 
   private readonly scroller = viewChild<ElementRef<HTMLDivElement>>('scroller');
 
@@ -836,6 +892,77 @@ export class AiAssistantPage {
       await this.svc.sendMessage(text);
     } catch {
       // The service already published a human-readable error banner.
+    }
+  }
+
+  toggleVoiceRecording(): void {
+    if (this.isListening()) {
+      void this.stopVoiceRecording();
+    } else {
+      this.startVoiceRecording();
+    }
+  }
+
+  private startVoiceRecording(): void {
+    if (this.isListening() || this.svc.isLoading()) return;
+
+    if (!this.voiceConfigured()) {
+      this.snack.open(
+        'Voice input is not configured on this device. You can still type your message.',
+        'Dismiss',
+        { duration: 4000 },
+      );
+      return;
+    }
+
+    this.isListening.set(true);
+
+    try {
+      void this.audioCapture.startRecording();
+    } catch (err) {
+      this.isListening.set(false);
+      const message = err instanceof Error ? err.message : 'Microphone access was denied.';
+      this.snack.open(message, 'Dismiss', { duration: 4000 });
+      console.error('Audio capture start failed', err);
+    }
+  }
+
+  private async stopVoiceRecording(): Promise<void> {
+    this.isListening.set(false);
+
+    let blob: Blob | null = null;
+    try {
+      const result = await this.audioCapture.stopRecording();
+      blob = result.blob;
+    } catch (err) {
+      console.error('Audio capture stop failed', err);
+      this.snack.open('Could not finish recording. Try typing your message instead.', 'Dismiss', {
+        duration: 4000,
+      });
+      return;
+    }
+
+    if (!blob || blob.size === 0) {
+      this.snack.open('No audio recorded. Try again or type your message.', 'Dismiss', {
+        duration: 4000,
+      });
+      return;
+    }
+
+    try {
+      const transcript = await this.speechToText.transcribe(blob, {
+        languageCode: 'en',
+      });
+      const text = (transcript ?? '').trim();
+      this.draft.set(text);
+      if (text) {
+        void this.send();
+      }
+    } catch (err) {
+      console.error('Speech-to-text failed', err);
+      this.snack.open('Voice transcription failed. Try typing your message instead.', 'Dismiss', {
+        duration: 4000,
+      });
     }
   }
 

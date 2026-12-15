@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.10';
+export const APP_VERSION = '1.1.11';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -23,6 +23,10 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    title: 'Voice input in AI chat',
+    body: 'Tap the mic in Rūpa Intelligence to speak your question instead of typing — it transcribes in English and sends it as a message.',
+  },
   {
     title: 'Speak it, or hand it a bill',
     body: 'Quick add now leads with voice: tap to speak and the button takes over the whole row with a live waveform, then confirm what it heard. Uploading a bill sits right beside it when paper is easier than talking.',
