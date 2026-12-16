@@ -454,3 +454,176 @@ describe('AiChatToolExecutorService', () => {
     ).toThrowError(/still holds ₹250/);
   });
 });
+
+describe('AiChatToolExecutorService reference resolution', () => {
+  it('tops up a wallet named by a shorter version of its name', () => {
+    const { svc, mocks } = configure({
+      wallets: [wallet({ id: 'w-1', name: 'Amazon Wallet', balance: 0 })],
+    });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'wallet_recharge',
+      arguments: { wallet: 'Amazon', amount: 200 },
+    });
+
+    expect(action.summary).toContain('Amazon Wallet');
+    expect(action.args['wallet_id']).toBe('w-1');
+    expect(action.args['amount']).toBe(200);
+    expect(mocks.wallets.createTransaction).not.toHaveBeenCalled();
+  });
+
+  it('reads the wallet from the wallet_id key the snapshot hands the model', () => {
+    const { svc } = configure({
+      wallets: [wallet({ id: 'w-1', name: 'Amazon Wallet', balance: 0 })],
+    });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'wallet_recharge',
+      arguments: { wallet_id: 'w-1', amount: 200 },
+    });
+
+    expect(action.args['wallet_id']).toBe('w-1');
+    expect(
+      action.fields.some((f) => f.label === 'Wallet' && f.value === 'Amazon Wallet'),
+    ).toBeTrue();
+  });
+
+  it('lists the real wallets instead of telling the model to create one', () => {
+    const { svc } = configure({ wallets: [wallet({ id: 'w-1', name: 'Pocket' })] });
+
+    expect(() =>
+      svc.preview({
+        id: 'call-1',
+        name: 'wallet_recharge',
+        arguments: { wallet: 'Travel', amount: 100 },
+      }),
+    ).toThrowError(/No wallet matches "Travel"\. Available: Pocket\./);
+
+    // The advice that produced a duplicate "Amazon Wallet" card is only
+    // offered when the list has nothing to pick from.
+    expect(() =>
+      svc.preview({
+        id: 'call-1',
+        name: 'wallet_recharge',
+        arguments: { wallet: 'Travel', amount: 100 },
+      }),
+    ).not.toThrowError(/Create it first with create_wallet/);
+  });
+
+  it('tells the model to create a wallet only when there are none', () => {
+    const { svc } = configure({ wallets: [] });
+
+    expect(() =>
+      svc.preview({
+        id: 'call-1',
+        name: 'wallet_recharge',
+        arguments: { wallet: 'Amazon', amount: 100 },
+      }),
+    ).toThrowError(/there are none yet.*Create it first with create_wallet/);
+  });
+
+  it('does not guess when a partial name fits two wallets', () => {
+    const { svc } = configure({
+      wallets: [
+        wallet({ id: 'w-1', name: 'Amazon Pay' }),
+        wallet({ id: 'w-2', name: 'Amazon Prime' }),
+      ],
+    });
+
+    expect(() =>
+      svc.preview({
+        id: 'call-1',
+        name: 'wallet_recharge',
+        arguments: { wallet: 'amazon', amount: 100 },
+      }),
+    ).toThrowError(/No wallet matches "amazon"\. Available: Amazon Pay, Amazon Prime\./);
+  });
+
+  it('refuses to create a second wallet that is the same one by another name', () => {
+    const { svc, mocks } = configure({
+      wallets: [wallet({ id: 'w-1', name: 'Amazon' })],
+    });
+
+    expect(() =>
+      svc.preview({ id: 'call-1', name: 'create_wallet', arguments: { name: 'Amazon Wallet' } }),
+    ).toThrowError(/wallet_recharge instead of creating another wallet/);
+
+    expect(mocks.wallets.create).not.toHaveBeenCalled();
+  });
+
+  it('still allows a genuinely new wallet whose name contains an existing one', () => {
+    const { svc } = configure({ wallets: [wallet({ id: 'w-1', name: 'Fund' })] });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'create_wallet',
+      arguments: { name: 'Travel Fund' },
+    });
+
+    expect(action.args['name']).toBe('Travel Fund');
+  });
+
+  it('matches a person by a shorter version of their name', () => {
+    const { svc } = configure({ people: [person({ id: 'p-1', name: 'Abdul Rahman' })] });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'create_debt',
+      arguments: { person: 'abdul', direction: 'they_owe', amount: 200 },
+    });
+
+    expect(action.args['person_id']).toBe('p-1');
+    expect(action.summary).toContain('Abdul Rahman');
+  });
+});
+
+describe('AiChatToolExecutorService wallet writes', () => {
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  it('sends a real uuid as the recharge idempotency key', async () => {
+    const { svc, mocks } = configure({
+      wallets: [wallet({ id: 'w-1', name: 'Amazon Wallet', balance: 500 })],
+    });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'wallet_recharge',
+      arguments: { wallet: 'Amazon Wallet', amount: 200 },
+    });
+    await svc.execute(action);
+
+    const sent = mocks.wallets.createTransaction.calls.mostRecent().args[0] as Record<
+      string,
+      unknown
+    >;
+    // The RPC's p_request_id is a uuid and doubles as the row's primary key —
+    // a "chat-…" string is rejected by Postgres with 22P02.
+    expect(String(sent['idempotency_key'])).toMatch(UUID_RE);
+    expect(sent['idempotency_key']).toBe(action.args['idempotency_key']);
+    expect(sent['kind']).toBe('recharge');
+    expect(sent['amount']).toBe(200);
+  });
+
+  it('sends a real uuid as the wallet-spend idempotency key', async () => {
+    const { svc, mocks } = configure({
+      wallets: [wallet({ id: 'w-1', name: 'Pocket', balance: 400 })],
+    });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'wallet_spend',
+      arguments: { wallet: 'Pocket', amount: 150, notes: 'Groceries' },
+    });
+    await svc.execute(action);
+
+    const sent = mocks.wallets.createTransaction.calls.mostRecent().args[0] as Record<
+      string,
+      unknown
+    >;
+    expect(String(sent['idempotency_key'])).toMatch(UUID_RE);
+    expect(sent['kind']).toBe('spend');
+    expect(sent['notes']).toBe('Groceries');
+  });
+});

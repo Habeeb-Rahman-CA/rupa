@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Rūpa Intelligence can now change your data',
-    body: 'Ask the assistant to add or edit a transaction, record money held, log a debt, add a person, wallet, category, budget, transfer, subscription or interest — it prepares the change and hands it back to you to approve.',
+    title: 'Bug fixes',
+    body: 'Fixes wallet top-up and spend errors, duplicate wallet suggestions, and name matching in Rūpa Intelligence.',
   },
 ];

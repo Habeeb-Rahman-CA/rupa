@@ -1,22 +1,10 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "channel": "stable",
   "notes": [
     {
-      "title": "Rūpa Intelligence can now change your data",
-      "body": "Ask the assistant to add or edit a transaction, record money held, log a debt, add a person, wallet, category, budget, transfer, subscription or interest — it prepares the change and hands it back to you to approve."
-    },
-    {
-      "title": "Nothing saves without your tap",
-      "body": "Every change arrives as a confirmation card showing exactly what will be saved. Confirm to write it, or cancel and nothing is touched — the same works for a voice request."
-    },
-    {
-      "title": "Sturdier replies",
-      "body": "Fewer dead ends: the assistant recovers from unusual provider replies, explains what blocked a request instead of saying \"too complicated\", and waits out short rate limits instead of failing immediately."
-    },
-    {
-      "title": "Voice input in AI chat",
-      "body": "Tap the mic in Rūpa Intelligence to speak your question instead of typing — it transcribes in English and sends it as a message."
+      "title": "Bug fixes",
+      "body": "Fixes wallet top-up and spend errors, duplicate wallet suggestions, and name matching in Rūpa Intelligence."
     }
   ]
 }

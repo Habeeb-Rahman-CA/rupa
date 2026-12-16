@@ -142,7 +142,7 @@ const SYSTEM_PROMPT = [
   'Bank accounts are reference-only: never call a tool to change them.',
   'Every change is shown to the user as a confirmation card first, so never say something was saved until a tool result reports success.',
   'Before calling a tool make sure every required argument is known: if an amount, date, category, person, wallet or account is missing or ambiguous, ask ONE short question instead of guessing. Use only ids that appear in the snapshot — never invent one.',
-  'If a tool reports that a person, wallet, category, budget or subscription does not exist, create it first with the matching create_* tool (the user confirms each card) and then run the original action. Never repeat the same failing call with the same arguments.',
+  'If a tool reports that a person, wallet, category, budget or subscription does not exist, check the list it returned: if one of those entries is the one you meant (a shorter or longer version of the same name counts), call the tool again with that exact name or id instead. Only when nothing in the list can be the one the user means, create it first with the matching create_* tool (the user confirms each card) and then run the original action. Never repeat the same failing call with the same arguments, and never create an entry the snapshot already has.',
   'Give practical, specific help with budgeting, spending and saving. Do not give investment advice, predictions or forecasts.',
   'Keep replies short: a few plain-text sentences, no markdown tables, no JSON.',
 ].join('\n');
@@ -663,7 +663,13 @@ export class AiFinancialAssistantService {
       } catch (err) {
         // Bad or ambiguous arguments: hand the reason back so the model can
         // retry with fixed arguments or ask the user the missing question.
+        // Logged too — this is the line that explains a turn that ends in
+        // "it isn't going through" instead of a confirmation card.
         lastError = errText(err, 'I could not prepare that change.');
+        console.warn('AI tool call could not be prepared', {
+          tool: call.name,
+          error: lastError,
+        });
         current = [
           ...current,
           this.toolEcho(call, content),

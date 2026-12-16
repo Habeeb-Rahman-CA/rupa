@@ -37,6 +37,7 @@ import {
 import { roundCurrency, isGreaterCurrency } from '../../shared/utils/currency-utils';
 import { periodRange, todayIso, toIsoDate } from '../../shared/utils/budget-utils';
 import { MAX_CATEGORY_NAME_LENGTH } from '../../shared/utils/category-utils';
+import { generateUuid } from '../../shared/utils/uuid-utils';
 
 /** What a tool handler prepares: display text plus resolved arguments. */
 interface PreparedAction {
@@ -83,6 +84,30 @@ function argString(args: Record<string, unknown>, key: string): string | undefin
 function requireString(args: Record<string, unknown>, key: string, label: string): string {
   const value = argString(args, key);
   if (!value) throw new Error(`Missing ${label}.`);
+  return value;
+}
+
+/**
+ * Reads a name/id reference from whichever key carries one.
+ *
+ * The snapshot hands the model ids, so it reaches for `wallet_id` as readily
+ * as `wallet` — and `wallet_name` when it is thinking in words. Accepting the
+ * usual aliases keeps a correct-but-awkwardly-keyed call from dying as
+ * "Missing wallet." and burning the model's retry budget.
+ */
+function refArg(args: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = argString(args, key);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function requireRef(args: Record<string, unknown>, keys: readonly string[], label: string): string {
+  const value = refArg(args, keys);
+  if (!value) {
+    throw new Error(`Missing ${label} — pass one of: ${keys.join(', ')} (name or id).`);
+  }
   return value;
 }
 
@@ -136,6 +161,39 @@ function argDate(args: Record<string, unknown>, key = 'date'): string | undefine
   }
   return value;
 }
+
+/**
+ * Resolves a reference the way someone reading the list would: exact id,
+ * exact name (case-insensitive), a name that starts with it, then a name that
+ * contains it. A partial reference that fits several entries resolves to
+ * nothing on purpose — the caller lists the real names so the model can be
+ * specific, instead of us guessing which wallet it meant.
+ */
+function matchRef<T>(items: T[], ref: string, keyOf: (item: T) => string): T | null {
+  const needle = ref.trim().toLowerCase();
+  if (!needle) return null;
+  const byId = items.find((item) => (item as { id?: string }).id === ref);
+  if (byId) return byId;
+
+  const keys = items.map((item) => ({ item, key: keyOf(item).trim().toLowerCase() }));
+  const exact = keys.find((entry) => entry.key === needle);
+  if (exact) return exact.item;
+
+  const starts = keys.filter((entry) => entry.key.startsWith(needle));
+  if (starts.length === 1) return starts[0].item;
+
+  const contains = keys.filter((entry) => entry.key.includes(needle));
+  if (contains.length === 1) return contains[0].item;
+  return null;
+}
+
+/** Usual spellings of a reference to an existing entity, in preference order. */
+const WALLET_REF_KEYS = ['wallet', 'wallet_id', 'wallet_name'] as const;
+const PERSON_REF_KEYS = ['person', 'person_id', 'person_name'] as const;
+const CATEGORY_REF_KEYS = ['category', 'category_id', 'category_name'] as const;
+const BUDGET_REF_KEYS = ['budget', 'budget_id'] as const;
+const SUBSCRIPTION_REF_KEYS = ['subscription', 'subscription_id'] as const;
+const ACCOUNT_REF_KEYS = ['bank_account', 'bank_account_id', 'account'] as const;
 
 const TX_DIRECTIONS = ['in', 'out'] as const;
 const PAYMENT_MODES = ['cash', 'bank'] as const;
@@ -319,7 +377,7 @@ export class AiChatToolExecutorService {
   private prepareAddTransaction(args: Record<string, unknown>): PreparedAction {
     const amount = requireAmount(args);
     const direction = requireEnum(args, 'direction', TX_DIRECTIONS);
-    const category = this.optionalCategory(argString(args, 'category'));
+    const category = this.optionalCategory(refArg(args, CATEGORY_REF_KEYS));
     const occurredOn = argDate(args) ?? todayIso();
     const notes = argString(args, 'notes') ?? null;
     const payment = this.paymentDetails(args);
@@ -375,7 +433,7 @@ export class AiChatToolExecutorService {
     const direction = argEnum(args, 'direction', TX_DIRECTIONS);
     const categoryProvided = has(args, 'category');
     const category = categoryProvided
-      ? this.optionalCategory(argString(args, 'category'))
+      ? this.optionalCategory(refArg(args, CATEGORY_REF_KEYS))
       : undefined;
     const occurredOn = argDate(args);
     const notesProvided = has(args, 'notes');
@@ -529,7 +587,7 @@ export class AiChatToolExecutorService {
   // ----------------------------------------------------------- money held
 
   private prepareRecordMoneyHeld(args: Record<string, unknown>): PreparedAction {
-    const personRef = requireString(args, 'person', 'person');
+    const personRef = requireRef(args, PERSON_REF_KEYS, 'person');
     const direction = requireEnum(args, 'direction', HELD_DIRECTIONS);
     const amount = requireAmount(args);
     const occurredOn = argDate(args) ?? todayIso();
@@ -626,7 +684,7 @@ export class AiChatToolExecutorService {
   // ---------------------------------------------------------------- debts
 
   private prepareCreateDebt(args: Record<string, unknown>): PreparedAction {
-    const person = this.person(requireString(args, 'person', 'person'));
+    const person = this.person(requireRef(args, PERSON_REF_KEYS, 'person'));
     const direction = requireEnum(args, 'direction', DEBT_DIRECTIONS);
     const amount = requireAmount(args);
     const reason = argString(args, 'reason') ?? null;
@@ -773,7 +831,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareDeleteCategory(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'name', 'name');
+    const ref = requireRef(args, ['name', 'category', 'category_id'], 'name');
     const category = this.findCategory(ref);
     return {
       summary: `Delete the category "${category.name}".`,
@@ -820,7 +878,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareDeletePerson(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'name', 'name');
+    const ref = requireRef(args, ['name', 'person', 'person_id'], 'name');
     const person = this.person(ref);
     return {
       summary: `Delete ${person.name}.`,
@@ -847,6 +905,27 @@ export class AiChatToolExecutorService {
       .wallets()
       .find((w) => w.name.toLowerCase() === name.toLowerCase());
     if (duplicate) throw new Error(`A wallet named "${duplicate.name}" already exists.`);
+    // A near-miss ("Amazon Wallet" when "Amazon" exists) is the same wallet in
+    // the user's head — sending the model back to the top-up tool beats
+    // creating a second card that only clutters the wallet list. Only names
+    // that start with each other count, so "Travel Fund" is still allowed
+    // next to "Fund".
+    const incoming = name.trim().toLowerCase();
+    const nearMiss =
+      incoming.length >= 3
+        ? this.walletsService.wallets().find((w) => {
+            const existing = w.name.trim().toLowerCase();
+            return (
+              existing !== incoming &&
+              (existing.startsWith(incoming) || incoming.startsWith(existing))
+            );
+          })
+        : undefined;
+    if (nearMiss) {
+      throw new Error(
+        `"${nearMiss.name}" already looks like the wallet you mean — top it up with wallet_recharge instead of creating another wallet.`,
+      );
+    }
 
     const fields = [field('Name', name), field('Opening balance', money(initialBalance))];
     if (minimumBalance > 0) fields.push(field('Minimum balance', money(minimumBalance)));
@@ -868,7 +947,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareDeleteWallet(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'name', 'name');
+    const ref = requireRef(args, ['name', 'wallet', 'wallet_id'], 'name');
     const wallet = this.wallet(ref);
     if (Number(wallet.balance) !== 0) {
       throw new Error(
@@ -889,7 +968,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareWalletRecharge(args: Record<string, unknown>): PreparedAction {
-    const wallet = this.wallet(requireString(args, 'wallet', 'wallet'));
+    const wallet = this.wallet(requireRef(args, WALLET_REF_KEYS, 'wallet'));
     const amount = requireAmount(args);
     const occurredOn = argDate(args) ?? todayIso();
     const notes = argString(args, 'notes') ?? null;
@@ -914,6 +993,10 @@ export class AiChatToolExecutorService {
         funding_mode: payment.mode,
         bank_account_id: payment.bankAccountId,
         notes,
+        // Minted once per preview: the same confirmation retried reuses the
+        // key (the RPC treats it as the row's primary key, so a replay can
+        // never write a second recharge), and it must be a real uuid.
+        idempotency_key: generateUuid(),
       },
     };
   }
@@ -928,13 +1011,13 @@ export class AiChatToolExecutorService {
       funding_mode: args['funding_mode'] as PaymentMode,
       bank_account_id: (args['bank_account_id'] as string | null) ?? null,
       notes: (args['notes'] as string | null) ?? null,
-      idempotency_key: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      idempotency_key: refArg(args, ['idempotency_key']) ?? generateUuid(),
     });
     return `Added ${money(Number(args['amount']))} to the wallet "${wallet.name}".`;
   }
 
   private prepareWalletSpend(args: Record<string, unknown>): PreparedAction {
-    const wallet = this.wallet(requireString(args, 'wallet', 'wallet'));
+    const wallet = this.wallet(requireRef(args, WALLET_REF_KEYS, 'wallet'));
     const amount = requireAmount(args);
     if (isGreaterCurrency(amount, Number(wallet.balance))) {
       throw new Error(
@@ -963,6 +1046,7 @@ export class AiChatToolExecutorService {
         funding_mode: null,
         bank_account_id: null,
         notes,
+        idempotency_key: generateUuid(),
       },
     };
   }
@@ -977,7 +1061,7 @@ export class AiChatToolExecutorService {
       funding_mode: null,
       bank_account_id: null,
       notes: (args['notes'] as string | null) ?? null,
-      idempotency_key: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      idempotency_key: refArg(args, ['idempotency_key']) ?? generateUuid(),
     });
     return `Spent ${money(Number(args['amount']))} from the wallet "${wallet.name}".`;
   }
@@ -987,7 +1071,7 @@ export class AiChatToolExecutorService {
   private prepareCreateBudget(args: Record<string, unknown>): PreparedAction {
     const amount = requireAmount(args);
     const period = requireEnum(args, 'period', BUDGET_PERIODS);
-    const category = this.optionalCategory(argString(args, 'category'));
+    const category = this.optionalCategory(refArg(args, CATEGORY_REF_KEYS));
 
     const startDate = argDate(args, 'start_date');
     const endDate = argDate(args, 'end_date');
@@ -1048,7 +1132,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareUpdateBudget(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'budget', 'budget');
+    const ref = requireRef(args, BUDGET_REF_KEYS, 'budget');
     const budget = this.findBudget(ref);
     if (has(args, 'period')) {
       throw new Error(
@@ -1070,7 +1154,7 @@ export class AiChatToolExecutorService {
       fields.push(field('Limit', changed(money(budget.amount), money(amount))));
     }
     if (has(args, 'category')) {
-      const category = this.optionalCategory(argString(args, 'category'));
+      const category = this.optionalCategory(refArg(args, CATEGORY_REF_KEYS));
       patch['category_id'] = category?.id ?? null;
       fields.push(
         field(
@@ -1111,7 +1195,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareDeleteBudget(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'budget', 'budget');
+    const ref = requireRef(args, BUDGET_REF_KEYS, 'budget');
     const budget = this.findBudget(ref);
     return {
       summary: `Delete the budget "${budget.name}".`,
@@ -1134,8 +1218,10 @@ export class AiChatToolExecutorService {
   // ------------------------------------------------------------- transfers
 
   private prepareCreateTransfer(args: Record<string, unknown>): PreparedAction {
-    const source = this.bankAccount(requireString(args, 'from', 'from'));
-    const destination = this.bankAccount(requireString(args, 'to', 'to'));
+    const source = this.bankAccount(requireRef(args, ['from', 'from_account', 'source'], 'from'));
+    const destination = this.bankAccount(
+      requireRef(args, ['to', 'to_account', 'destination'], 'to'),
+    );
     if (source.id === destination.id) {
       throw new Error('from and to must be different bank accounts.');
     }
@@ -1267,7 +1353,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareUpdateSubscription(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'subscription', 'subscription');
+    const ref = requireRef(args, SUBSCRIPTION_REF_KEYS, 'subscription');
     const subscription = this.findSubscription(ref);
 
     const patch: Record<string, unknown> = {};
@@ -1330,7 +1416,7 @@ export class AiChatToolExecutorService {
   }
 
   private prepareDeleteSubscription(args: Record<string, unknown>): PreparedAction {
-    const ref = requireString(args, 'subscription', 'subscription');
+    const ref = requireRef(args, SUBSCRIPTION_REF_KEYS, 'subscription');
     const subscription = this.findSubscription(ref);
     return {
       summary: `Delete the subscription "${subscription.name}".`,
@@ -1353,7 +1439,7 @@ export class AiChatToolExecutorService {
   // -------------------------------------------------------------- interest
 
   private prepareCreateInterest(args: Record<string, unknown>): PreparedAction {
-    const account = this.bankAccount(requireString(args, 'bank_account', 'bank_account'));
+    const account = this.bankAccount(requireRef(args, ACCOUNT_REF_KEYS, 'bank_account'));
     const amount = requireAmount(args);
     const occurredOn = argDate(args) ?? todayIso();
     const notes = argString(args, 'notes') ?? null;
@@ -1456,15 +1542,14 @@ export class AiChatToolExecutorService {
   }
 
   private findCategory(ref: string): Category {
-    const lower = ref.toLowerCase();
     const list = this.categoriesService.categories();
-    const found = list.find((c) => c.id === ref || c.name.toLowerCase() === lower);
+    const found = matchRef(list, ref, (c) => c.name);
     if (!found)
       this.noMatch(
         'category',
         ref,
         list.map((c) => c.name),
-        'Create it first with create_category.',
+        'create_category',
       );
     return found;
   }
@@ -1475,15 +1560,14 @@ export class AiChatToolExecutorService {
   }
 
   private person(ref: string): Person {
-    const lower = ref.toLowerCase();
     const list = this.peopleService.people();
-    const found = list.find((p) => p.id === ref || p.name.toLowerCase() === lower);
+    const found = matchRef(list, ref, (p) => p.name);
     if (!found)
       this.noMatch(
         'person',
         ref,
         list.map((p) => p.name),
-        'Add them first with create_person.',
+        'create_person',
       );
     return found;
   }
@@ -1495,15 +1579,14 @@ export class AiChatToolExecutorService {
   }
 
   private wallet(ref: string): Wallet {
-    const lower = ref.toLowerCase();
     const list = this.walletsService.wallets();
-    const found = list.find((w) => w.id === ref || w.name.toLowerCase() === lower);
+    const found = matchRef(list, ref, (w) => w.name);
     if (!found)
       this.noMatch(
         'wallet',
         ref,
         list.map((w) => w.name),
-        'Create it first with create_wallet.',
+        'create_wallet',
       );
     return found;
   }
@@ -1515,20 +1598,16 @@ export class AiChatToolExecutorService {
   }
 
   private bankAccount(ref: string): BankAccount {
-    const lower = ref.toLowerCase();
     const list = this.bankAccountsService.bankAccounts();
-    const found = list.find(
-      (a) =>
-        a.id === ref ||
-        a.account_name?.toLowerCase() === lower ||
-        a.bank_name?.toLowerCase() === lower ||
-        this.accountLabel(a).toLowerCase().includes(lower),
-    );
+    // Matched on the full label only: falling back to bank_name alone would
+    // silently pick the first of two accounts at the same bank.
+    const found = matchRef(list, ref, (a) => this.accountLabel(a));
     if (!found)
       this.noMatch(
         'bank account',
         ref,
         list.map((a) => this.accountLabel(a)),
+        undefined,
         'Bank accounts cannot be created from chat — pick one of these.',
       );
     return found;
@@ -1545,18 +1624,15 @@ export class AiChatToolExecutorService {
   }
 
   private findHeldPerson(ref: string): MoneyHeldBalance {
-    const lower = ref.toLowerCase();
     const list = this.moneyHeldService.balances();
-    const found = list.find(
-      (b) => b.id === ref || b.personId === ref || b.name.toLowerCase() === lower,
-    );
+    const found =
+      matchRef(list, ref, (b) => b.name) ?? list.find((b) => b.personId === ref) ?? null;
     if (found) return found;
 
     // The person may exist in People without being tracked for held money yet
     // — the card will show that they get added when the action is confirmed.
-    const person = this.peopleService
-      .people()
-      .find((p) => p.id === ref || p.name.toLowerCase() === lower);
+    const people = this.peopleService.people();
+    const person = matchRef(people, ref, (p) => p.name);
     if (person) {
       return {
         id: '',
@@ -1571,8 +1647,8 @@ export class AiChatToolExecutorService {
     this.noMatch(
       'person',
       ref,
-      this.peopleService.people().map((p) => p.name),
-      'Add them first with create_person.',
+      people.map((p) => p.name),
+      'create_person',
     );
   }
 
@@ -1626,7 +1702,7 @@ export class AiChatToolExecutorService {
       return found;
     }
 
-    const personRef = argString(args, 'person');
+    const personRef = refArg(args, PERSON_REF_KEYS);
     if (!personRef) throw new Error('Provide debt_id, or person (and direction) to pick the debt.');
     const person = this.person(personRef);
     const direction = argEnum(args, 'direction', DEBT_DIRECTIONS);
@@ -1647,15 +1723,14 @@ export class AiChatToolExecutorService {
   }
 
   private findBudget(ref: string) {
-    const lower = ref.toLowerCase();
     const list = this.budgetsService.budgets().filter((b) => !b.is_historical);
-    const found = list.find((b) => b.id === ref || b.name.toLowerCase() === lower);
+    const found = matchRef(list, ref, (b) => b.name);
     if (!found)
       this.noMatch(
         'budget',
         ref,
         list.map((b) => b.name),
-        'Create it first with create_budget.',
+        'create_budget',
       );
     return found;
   }
@@ -1667,15 +1742,14 @@ export class AiChatToolExecutorService {
   }
 
   private findSubscription(ref: string): Subscription {
-    const lower = ref.toLowerCase();
     const list = this.subscriptionsService.subscriptions();
-    const found = list.find((s) => s.id === ref || s.name.toLowerCase() === lower);
+    const found = matchRef(list, ref, (s) => s.name);
     if (!found)
       this.noMatch(
         'subscription',
         ref,
         list.map((s) => s.name),
-        'Create it first with create_subscription.',
+        'create_subscription',
       );
     return found;
   }
@@ -1712,7 +1786,9 @@ export class AiChatToolExecutorService {
     if (mode === 'bank') {
       if (!bankRef) {
         if (opts.recharge) {
-          throw new Error('A bank_account is required to recharge from a bank account.');
+          throw new Error(
+            'funding_mode is "bank" but no bank_account was given — pass bank_account (name or id), or omit funding_mode to use cash.',
+          );
         }
         return { mode: 'bank', bankAccountId: null, label: 'Bank' };
       }
@@ -1723,17 +1799,35 @@ export class AiChatToolExecutorService {
   }
 
   /**
-   * Rejects an unresolvable reference with the real options and — when one
-   * exists — the tool that creates it, so the model corrects itself instead
-   * of retrying the same failing call until the round budget runs out.
+   * Rejects an unresolvable reference with the real options.
+   *
+   * The guidance depends on whether there is anything to pick from: an empty
+   * roster genuinely needs a `create_*` call, but a populated one is usually
+   * a near-miss — and telling the model to "create it first" when the entry
+   * already exists is what produced duplicate wallets, so that advice is only
+   * ever offered when the list is empty.
    */
-  private noMatch(kind: string, ref: string, available: string[], hint?: string): never {
+  private noMatch(
+    kind: string,
+    ref: string,
+    available: string[],
+    createTool?: string,
+    note?: string,
+  ): never {
     const options = available.slice(0, 12).join(', ');
     const suffix = available.length > 12 ? `, … (${available.length} total)` : '';
     const detail = options
       ? `No ${kind} matches "${ref}". Available: ${options}${suffix}.`
       : `No ${kind} matches "${ref}" — there are none yet.`;
-    throw new Error(hint ? `${detail} ${hint}` : detail);
+    const guidance = !available.length
+      ? createTool
+        ? `Create it first with ${createTool}.`
+        : ''
+      : `Use one of the exact names or ids listed${
+          createTool ? ` — or create it with ${createTool} if none of them is the one you mean` : ''
+        }.`;
+    const parts = [detail, guidance, note].filter(Boolean);
+    throw new Error(parts.join(' '));
   }
 }
 
