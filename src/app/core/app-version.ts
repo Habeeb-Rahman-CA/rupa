@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.1.4';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Scan a bill in chat',
-    body: 'Attach a receipt photo to Rūpa Intelligence — it reads the amount, merchant and category, then prepares the transaction as one card you confirm with a single tap.',
+    title: 'Password reset',
+    body: 'Fixes the password reset link — it now opens a page to set a new password, then takes you to log in with it.',
   },
 ];

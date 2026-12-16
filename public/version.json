@@ -1,10 +1,10 @@
 {
-  "version": "1.2.2",
+  "version": "1.1.4",
   "channel": "stable",
   "notes": [
     {
-      "title": "Scan a bill in chat",
-      "body": "Attach a receipt photo to Rūpa Intelligence — it reads the amount, merchant and category, then prepares the transaction as one card you confirm with a single tap."
+      "title": "Password reset",
+      "body": "Fixes the password reset link — it now opens a page to set a new password, then takes you to log in with it."
     }
   ]
 }

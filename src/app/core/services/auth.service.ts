@@ -269,8 +269,22 @@ export class AuthService {
 
   sendPasswordReset(email: string) {
     return this.supabase.client.auth.resetPasswordForEmail(email, {
-      redirectTo: `${environment.appUrl}/login`,
+      redirectTo: `${environment.appUrl}/reset-password`,
     });
+  }
+
+  /**
+   * Sets a new password for the signed-in user — the write the reset-link
+   * page performs once the recovery session is established. The session
+   * stays valid afterwards, so the user is logged in straight away.
+   */
+  async updatePassword(password: string): Promise<{ error: unknown }> {
+    try {
+      const { error } = await this.supabase.client.auth.updateUser({ password });
+      return { error };
+    } catch (err) {
+      return { error: err };
+    }
   }
 
   /**

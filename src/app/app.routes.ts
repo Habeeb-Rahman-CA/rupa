@@ -7,6 +7,14 @@ export const routes: Routes = [
     path: 'login',
     loadComponent: () => import('./features/auth/login.page').then((m) => m.LoginPage),
   },
+  // Password-reset landing page for the email link (`?code=` exchange runs
+  // during bootstrap). Unguarded on purpose: a dead link must show its own
+  // "invalid or expired" state instead of bouncing back to /login.
+  {
+    path: 'reset-password',
+    loadComponent: () =>
+      import('./features/auth/reset-password.page').then((m) => m.ResetPasswordPage),
+  },
   {
     path: 'terms',
     loadComponent: () => import('./features/legal/terms.page').then((m) => m.TermsPage),

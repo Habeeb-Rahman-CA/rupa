@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -419,7 +426,7 @@ type Mode = 'login' | 'signup';
     `,
   ],
 })
-export class LoginPage {
+export class LoginPage implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -454,6 +461,14 @@ export class LoginPage {
     if (pw.length < 6) return false;
     return true;
   });
+
+  ngOnInit(): void {
+    // Arriving from a completed password reset (`/login?reset=1`) — say so
+    // once, right on the form: the new password is ready to be used here.
+    if (this.route.snapshot.queryParams['reset']) {
+      this.infoMessage.set('Password changed — log in with your new password.');
+    }
+  }
 
   setMode(next: Mode): void {
     if (this.mode() === next) return;

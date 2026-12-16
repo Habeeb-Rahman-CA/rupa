@@ -14,7 +14,7 @@
 //      Sends one test notification to the caller's own devices.
 //   3. Release broadcast (CI, after each deploy to main): header
 //      `x-cron-secret` (same secret as the scheduler) and body
-//      `{ action: "release", version: "1.2.3" }`. Tells EVERY subscribed
+//      `{ action: "release", version: "1.1.4" }`. Tells EVERY subscribed
 //      user that a new version is ready — de-duplicated per user per version
 //      through push_notification_log (category 'release', ref 'v<version>').
 //

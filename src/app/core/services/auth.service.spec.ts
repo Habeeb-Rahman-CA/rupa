@@ -20,6 +20,8 @@ describe('AuthService', () => {
             .createSpy()
             .and.returnValue({ data: { subscription: { unsubscribe: jasmine.createSpy() } } }),
           signOut: jasmine.createSpy().and.resolveTo({ error: null }),
+          resetPasswordForEmail: jasmine.createSpy().and.resolveTo({ data: {}, error: null }),
+          updateUser: jasmine.createSpy().and.resolveTo({ data: { user: {} }, error: null }),
         },
       },
     };
@@ -55,5 +57,32 @@ describe('AuthService', () => {
     await service.refreshIfPossible();
 
     expect(mockSupabase.client.auth.signOut).toHaveBeenCalled();
+  });
+
+  it('sends password-reset links to the reset-password page', async () => {
+    await service.sendPasswordReset('sam@example.com');
+
+    expect(mockSupabase.client.auth.resetPasswordForEmail).toHaveBeenCalledWith('sam@example.com', {
+      redirectTo: jasmine.stringMatching(/\/reset-password$/),
+    });
+  });
+
+  it('updates the password through Supabase and passes errors back', async () => {
+    const { error } = await service.updatePassword('new-secret-1');
+
+    expect(error).toBeNull();
+    expect(mockSupabase.client.auth.updateUser).toHaveBeenCalledWith({
+      password: 'new-secret-1',
+    });
+
+    mockSupabase.client.auth.updateUser.and.resolveTo({
+      data: null,
+      error: { message: 'New password should be different from the old one.', status: 422 },
+    });
+    const { error: second } = await service.updatePassword('new-secret-1');
+
+    expect(second).toEqual(
+      jasmine.objectContaining({ message: 'New password should be different from the old one.' }),
+    );
   });
 });
