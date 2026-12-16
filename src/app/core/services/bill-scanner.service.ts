@@ -1,17 +1,14 @@
 import { Injectable, inject } from '@angular/core';
-import { AppSettingsService } from './app-settings.service';
 import { AiConsentService } from './ai-consent.service';
 import { Category } from '../../core/models/domain.models';
 import { DEFAULT_EXTRACTION_PROMPT, buildCategoryAwarePrompt } from './prompts';
 import { TIMEOUTS } from '../time/timeouts';
+import { AiFailoverService, AiTarget } from './ai-failover.service';
 import {
-  DEFAULT_GEMINI_BASE_URL,
-  DEFAULT_GEMINI_MODEL,
   GeminiResponsePayload,
   extractGeminiText,
   geminiEndpoint,
   geminiHeaders,
-  isGeminiProvider,
   toGeminiBillPayload,
 } from './gemini-api';
 
@@ -91,15 +88,11 @@ const PRIORITY_AMOUNT_KEYS = [
   providedIn: 'root',
 })
 export class BillScannerService {
-  private readonly appSettings = inject(AppSettingsService);
   private readonly consent = inject(AiConsentService);
-
-  private getApiKey(): string {
-    return this.appSettings.aiApiKey();
-  }
+  private readonly failover = inject(AiFailoverService);
 
   /**
-   * Scans a bill image (File or Blob) using the configured AI provider via
+   * Scans a bill image (File or Blob) using the configured AI provider(s).
    * its OpenAI-compatible chat completions endpoint. Provider endpoint, model
    * and extra headers come from the shared `app_settings` row (see
    * `AppSettingsService`); per-call `options` override them for tests.
@@ -122,8 +115,12 @@ export class BillScannerService {
       throw new Error('You are offline. AI bill scanning requires an active internet connection.');
     }
 
-    const apiKey = options.apiKey || this.getApiKey();
-    if (!apiKey) {
+    const targets = this.failover.resolveTargets(DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, {
+      apiKey: options.apiKey,
+      baseUrl: options.baseUrl,
+      model: options.model,
+    });
+    if (targets.length === 0) {
       throw new Error('Bill scanning is not configured for this app.');
     }
 
@@ -134,100 +131,15 @@ export class BillScannerService {
         ? buildCategoryAwarePrompt(options.categories)
         : prompt;
 
-    const configuredBaseUrl = options.baseUrl || this.appSettings.aiBaseUrl();
-    const gemini = isGeminiProvider(this.appSettings.aiProvider?.(), configuredBaseUrl, apiKey);
-    const model =
-      options.model ||
-      this.appSettings.aiModel() ||
-      (gemini ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL);
-    const baseUrl = (
-      configuredBaseUrl || (gemini ? DEFAULT_GEMINI_BASE_URL : DEFAULT_AI_BASE_URL)
-    ).replace(/\/+$/, '');
-
     const image = await this.normalizeImage(file);
     const imageUrl = await this.toDataUrl(image);
 
-    const endpoint = gemini ? geminiEndpoint(baseUrl, model) : `${baseUrl}/chat/completions`;
-    const headers: Record<string, string> = gemini
-      ? geminiHeaders(apiKey, this.appSettings.aiHeaders())
-      : {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          // Provider-specific extras from app_settings.ai_headers win over the
-          // defaults, so a provider that authenticates differently (x-api-key,
-          // or no Authorization at all) works without a code change.
-          ...(this.appSettings.aiHeaders() ?? {}),
-        };
-
-    const payload = gemini
-      ? toGeminiBillPayload(effectivePrompt, imageUrl)
-      : {
-          model,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                {
-                  type: 'image_url',
-                  image_url: {
-                    url: imageUrl,
-                  },
-                },
-                {
-                  type: 'text',
-                  text: effectivePrompt,
-                },
-              ],
-            },
-          ],
-        };
-
     const startTime = performance.now();
-    const body = JSON.stringify(payload);
-
-    const response = await this.postChat(endpoint, headers, body);
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      if (response.status === 429 || response.status === 503) {
-        throw new Error('The AI service is busy right now. Please try again in a moment.');
-      }
-      throw new Error(
-        `AI provider error (${response.status} ${response.statusText}): ${errorBody}`,
-      );
-    }
-
-    let data: any = await response.json();
-    let rawOutput: string;
-    let finishReason: string | null;
-    if (gemini) {
-      const extracted = extractGeminiText(data as GeminiResponsePayload);
-      rawOutput = extracted.text;
-      finishReason = extracted.finishReason ?? null;
-    } else {
-      rawOutput = BillScannerService.replyText(data);
-      finishReason = BillScannerService.finishReason(data);
-    }
-
-    // A truncated completion (`finish_reason: "length"`) can leave the
-    // visible content empty when the model burns its token budget on
-    // reasoning — retry once with an explicit budget.
-    if (!gemini && !rawOutput && finishReason === 'length') {
-      try {
-        const retry = await this.postChat(
-          endpoint,
-          headers,
-          JSON.stringify({ ...payload, max_tokens: 8192 }),
-        );
-        if (retry.ok) {
-          data = await retry.json();
-          rawOutput = BillScannerService.replyText(data);
-          finishReason = BillScannerService.finishReason(data);
-        }
-      } catch {
-        // Keep the first (empty) reply — reported below like any other miss.
-      }
-    }
+    const { rawOutput, finishReason, model } = await this.runWithFailover(
+      targets,
+      effectivePrompt,
+      imageUrl,
+    );
 
     const latencyMs = performance.now() - startTime;
 
@@ -360,12 +272,106 @@ export class BillScannerService {
    * clear within a couple of seconds, and the scan is a read-only call,
    * so retrying is safe.
    */
+  private async runWithFailover(
+    targets: AiTarget[],
+    prompt: string,
+    imageUrl: string,
+  ): Promise<{ rawOutput: string; finishReason: string | null; model: string }> {
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const hasFallback = i < targets.length - 1;
+      const gemini = target.kind === 'gemini';
+      const endpoint = gemini
+        ? geminiEndpoint(target.baseUrl, target.model)
+        : `${target.baseUrl}/chat/completions`;
+      const headers: Record<string, string> = gemini
+        ? geminiHeaders(target.apiKey, target.headers)
+        : {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${target.apiKey}`,
+            ...(target.headers ?? {}),
+          };
+      const payload = gemini
+        ? toGeminiBillPayload(prompt, imageUrl)
+        : {
+            model: target.model,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'image_url', image_url: { url: imageUrl } },
+                  { type: 'text', text: prompt },
+                ],
+              },
+            ],
+          };
+
+      let response: Response;
+      try {
+        response = await this.postChat(endpoint, headers, JSON.stringify(payload), hasFallback);
+      } catch (err) {
+        if (hasFallback) {
+          this.failover.markBusy(target.kind, 503);
+          continue;
+        }
+        throw err;
+      }
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        if (this.failover.isFailoverStatus(response.status)) {
+          this.failover.markBusy(target.kind, response.status, response.headers.get('retry-after'));
+          if (hasFallback) continue;
+          throw new Error('The AI service is busy right now. Please try again in a moment.');
+        }
+        throw new Error(
+          `AI provider error (${response.status} ${response.statusText}): ${errorBody}`,
+        );
+      }
+
+      this.failover.clearCooldown(target.kind);
+      let data: any = await response.json();
+      if (gemini) {
+        const extracted = extractGeminiText(data as GeminiResponsePayload);
+        return {
+          rawOutput: extracted.text,
+          finishReason: extracted.finishReason ?? null,
+          model: target.model,
+        };
+      }
+
+      let rawOutput = BillScannerService.replyText(data);
+      let finishReason = BillScannerService.finishReason(data);
+      if (!rawOutput && finishReason === 'length') {
+        try {
+          const retry = await this.postChat(
+            endpoint,
+            headers,
+            JSON.stringify({ ...payload, max_tokens: 8192 }),
+            hasFallback,
+          );
+          if (retry.ok) {
+            data = await retry.json();
+            rawOutput = BillScannerService.replyText(data);
+            finishReason = BillScannerService.finishReason(data);
+          }
+        } catch {
+          // Keep the first (empty) reply — reported below like any other miss.
+        }
+      }
+      return { rawOutput, finishReason, model: target.model };
+    }
+
+    throw new Error('The AI service is busy right now. Please try again in a moment.');
+  }
+
   private async postChat(
     url: string,
     headers: Record<string, string>,
     body: string,
+    hasFallback = false,
   ): Promise<Response> {
-    const maxAttempts = 3;
+    const maxAttempts = hasFallback ? 1 : 3;
     for (let attempt = 1; ; attempt++) {
       const response = await fetch(url, { method: 'POST', headers, body });
       const retriable = response.status === 429 || response.status === 503;

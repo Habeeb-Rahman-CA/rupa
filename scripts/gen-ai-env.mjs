@@ -20,45 +20,50 @@ if (process.argv.includes('--clear') || !existsSync(envPath)) {
 }
 
 const vars = parseEnv(readFileSync(envPath, 'utf8'));
-const provider = normalizeProvider(vars['AI_PROVIDER']);
+const defaultProvider = parseDefaultProvider(vars['DEFAULT_AI_PROVIDER'], vars['AI_PROVIDER']);
 
-let apiKey = (vars['AI_API_KEY'] || '').trim();
-let baseUrl = (vars['AI_BASE_URL'] || '').trim();
-let model = (vars['AI_MODEL'] || '').trim();
+const geminiApiKey = (vars['GEMINI_API_KEY'] || '').trim();
+const geminiModel = (vars['GEMINI_MODEL'] || '').trim();
+const geminiBaseUrl = (vars['GEMINI_BASE_URL'] || '').trim();
 
-if (provider === 'gemini') {
-  apiKey = apiKey || (vars['GEMINI_API_KEY'] || '').trim();
-  model = model || (vars['GEMINI_MODEL'] || '').trim() || 'gemini-3.5-flash-lite';
-  baseUrl = baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
-} else if (provider === 'openai') {
-  apiKey = apiKey || (vars['OPENROUTER_API_KEY'] || '').trim();
-  if ((vars['AI_PROVIDER'] || '').trim().toLowerCase() === 'openrouter') {
-    baseUrl = baseUrl || 'https://openrouter.ai/api/v1';
-  }
-}
+const openAiApiKey = (vars['OPENROUTER_API_KEY'] || vars['AI_API_KEY'] || '').trim();
+const openAiBaseUrl = (vars['AI_BASE_URL'] || '').trim();
+const openAiModel = (vars['AI_MODEL'] || '').trim();
 
-if (!provider && !apiKey && !baseUrl && !model) {
+const payload = {
+  ...(defaultProvider !== null ? { defaultProvider } : {}),
+  ...(geminiApiKey ? { geminiApiKey } : {}),
+  ...(geminiModel ? { geminiModel } : {}),
+  ...(geminiBaseUrl ? { geminiBaseUrl } : {}),
+  ...(openAiApiKey ? { apiKey: openAiApiKey } : {}),
+  ...(openAiBaseUrl ? { baseUrl: openAiBaseUrl } : {}),
+  ...(openAiModel ? { model: openAiModel } : {}),
+};
+
+if (Object.keys(payload).length === 0) {
   rmSync(outPath, { force: true });
   process.exit(0);
 }
 
-const payload = {
-  ...(provider ? { provider } : {}),
-  ...(apiKey ? { apiKey } : {}),
-  ...(baseUrl ? { baseUrl } : {}),
-  ...(model ? { model } : {}),
-};
-
 writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-console.log(
-  `ai-env.json -> provider=${payload.provider ?? 'remote'}${payload.model ? ` model=${payload.model}` : ''}`,
-);
+const summary = [
+  defaultProvider !== null ? `default=${defaultProvider === 0 ? 'gemini' : 'openrouter'}` : null,
+  geminiApiKey ? `geminiModel=${geminiModel || 'default'}` : null,
+  openAiApiKey ? 'openrouter=override' : null,
+]
+  .filter(Boolean)
+  .join(' ');
+console.log(`ai-env.json -> ${summary || 'configured'}`);
 
-function normalizeProvider(raw) {
-  const value = (raw || '').trim().toLowerCase();
-  if (value === 'gemini') return 'gemini';
-  if (value === 'openrouter' || value === 'openai') return 'openai';
-  return '';
+function parseDefaultProvider(rawDefault, rawLegacy) {
+  const value = (rawDefault ?? '').trim().toLowerCase();
+  if (value === '0' || value === 'gemini') return 0;
+  if (value === '1' || value === 'openrouter' || value === 'openai') return 1;
+
+  const legacy = (rawLegacy ?? '').trim().toLowerCase();
+  if (legacy === 'gemini') return 0;
+  if (legacy === 'openrouter' || legacy === 'openai') return 1;
+  return null;
 }
 
 function parseEnv(content) {

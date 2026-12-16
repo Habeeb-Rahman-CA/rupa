@@ -191,6 +191,10 @@ interface BuildOptions {
   aiProvider?: 'gemini' | 'openai' | null;
   aiBaseUrl?: string | null;
   aiModel?: string | null;
+  defaultAiProvider?: 0 | 1;
+  geminiApiKey?: string;
+  geminiModel?: string | null;
+  geminiBaseUrl?: string | null;
 }
 
 function build(options: BuildOptions = {}) {
@@ -209,6 +213,10 @@ function build(options: BuildOptions = {}) {
             options.aiBaseUrl !== undefined ? options.aiBaseUrl : 'https://provider.test/v1',
           aiHeaders: () => null,
           aiProvider: () => options.aiProvider ?? null,
+          defaultAiProvider: () => options.defaultAiProvider ?? 0,
+          geminiApiKey: () => options.geminiApiKey ?? '',
+          geminiModel: () => options.geminiModel ?? null,
+          geminiBaseUrl: () => options.geminiBaseUrl ?? null,
         },
       },
       {
@@ -1226,6 +1234,79 @@ describe('AiFinancialAssistantService Gemini provider', () => {
       jasmine.objectContaining({ name: 'wallet_recharge' }),
     );
     expect(svc.messages()[2].content).toBe('Recharged Game wallet.');
+  });
+
+  it('fails over immediately from Gemini (0) to OpenRouter on 429 and remembers cooldown', async () => {
+    const { svc } = build({
+      defaultAiProvider: 0,
+      geminiApiKey: 'AQ.gemini-key',
+      geminiModel: 'gemini-3.5-flash-lite',
+      apiKey: 'or-backup-key',
+      aiBaseUrl: 'https://openrouter.ai/api/v1',
+      aiModel: 'openai/gpt-4o-mini',
+    });
+
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: { code: 429, message: 'quota exhausted' } }, 429)),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'From OpenRouter.' } }] })),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'Second turn direct.' } }] })),
+    );
+
+    const firstReply = await svc.sendMessage('hello');
+    expect(firstReply).toBe('From OpenRouter.');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.calls.argsFor(0)[0])).toContain('generativelanguage.googleapis.com');
+    expect(String(fetchSpy.calls.argsFor(1)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+    expect(svc.error()).toBeNull();
+
+    // During Gemini's cooldown, the next turn starts on OpenRouter directly.
+    const secondReply = await svc.sendMessage('again');
+    expect(secondReply).toBe('Second turn direct.');
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(String(fetchSpy.calls.argsFor(2)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+  });
+
+  it('fails over from OpenRouter (1) to Gemini on 429 and keeps Gemini native tools enabled', async () => {
+    const { svc, executor } = build({
+      defaultAiProvider: 1,
+      apiKey: 'or-primary-key',
+      aiBaseUrl: 'https://openrouter.ai/api/v1',
+      aiModel: 'nvidia/nemotron',
+      geminiApiKey: 'AQ.gemini-backup',
+      geminiModel: 'gemini-3.5-flash-lite',
+    });
+
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'rate limit' }, 429)),
+      Promise.resolve(
+        jsonResponse({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'create_wallet', args: { name: 'Backup' } } }],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+      ),
+    );
+
+    await svc.sendMessage('Create Backup wallet');
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.calls.argsFor(0)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+    expect(String(fetchSpy.calls.argsFor(1)[0])).toContain('generativelanguage.googleapis.com');
+    expect(executor.preview).toHaveBeenCalledWith(
+      jasmine.objectContaining({ name: 'create_wallet', arguments: { name: 'Backup' } }),
+    );
   });
 });
 

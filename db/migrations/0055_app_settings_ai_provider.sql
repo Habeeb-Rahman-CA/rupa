@@ -1,40 +1,43 @@
 -- =============================================================================
--- Migration 0055: AI provider selector column on app_settings
+-- Migration 0055: Dual AI provider selector & Gemini config on app_settings
 --
--- Mirrors `stt_provider` (migration 0027) so switching the AI provider between
--- OpenAI-compatible gateways (OpenRouter, OpenAI, …) and native Google Gemini
--- (supporting both `AQ.` auth keys via `x-goog-api-key` and `AIza` keys) is a
--- single global-row update in Supabase — no code change, no deploy:
+-- Keeps the existing `ai_api_key` / `ai_base_url` / `ai_model` / `ai_headers`
+-- columns (migration 0023) for OpenRouter / OpenAI-compatible gateways, and
+-- adds dedicated Gemini columns plus `default_ai_provider` so BOTH providers
+-- can stay configured on the single global row (owner_id IS NULL, 0028) for
+-- automatic quota/rate-limit failover:
+--
+--   default_ai_provider  0 = Gemini primary (falls back to OpenRouter on 429/5xx)
+--                        1 = OpenRouter primary (falls back to Gemini on 429/5xx)
+--   gemini_api_key       Google AI Studio / Gemini key (`AQ.` or `AIza...`)
+--   gemini_model         nullable; defaults to 'gemini-3.5-flash-lite'
+--   gemini_base_url      nullable; defaults to
+--                        'https://generativelanguage.googleapis.com/v1beta'
+--
+-- Example Supabase update (global row):
 --
 --   update public.app_settings
---      set ai_provider = 'gemini',          -- 'gemini' | 'openai' | null
---          ai_api_key  = '<gemini key>',
---          ai_model    = 'gemini-3.5-flash-lite',
---          ai_base_url = null,              -- optional override; null = default
---          ai_headers  = null,
---          updated_at  = now()
+--      set default_ai_provider = 0,
+--          gemini_api_key      = '<gemini key>',
+--          gemini_model        = 'gemini-3.5-flash-lite',
+--          updated_at          = now()
 --    where owner_id is null;
 --
--- To switch back to OpenRouter:
+-- To make OpenRouter primary instead (keeping Gemini as fallback):
 --
 --   update public.app_settings
---      set ai_provider = 'openai',
---          ai_api_key  = '<openrouter key>',
---          ai_base_url = 'https://openrouter.ai/api/v1',
---          ai_model    = '<model id>',
---          ai_headers  = null,
---          updated_at  = now()
+--      set default_ai_provider = 1,
+--          updated_at          = now()
 --    where owner_id is null;
---
--- Nullable: NULL auto-detects Gemini when `ai_base_url` points to
--- `generativelanguage.googleapis.com` with an `AQ.` key or native path, and
--- otherwise uses OpenAI-compatible `{ai_base_url}/chat/completions`.
 -- =============================================================================
 
 alter table public.app_settings
-  add column if not exists ai_provider text;
+  add column if not exists default_ai_provider smallint not null default 0,
+  add column if not exists gemini_api_key text,
+  add column if not exists gemini_model text,
+  add column if not exists gemini_base_url text;
 
 alter table public.app_settings
-  drop constraint if exists app_settings_ai_provider_check,
-  add constraint app_settings_ai_provider_check
-    check (ai_provider is null or ai_provider in ('openai', 'gemini'));
+  drop constraint if exists app_settings_default_ai_provider_check,
+  add constraint app_settings_default_ai_provider_check
+    check (default_ai_provider in (0, 1));

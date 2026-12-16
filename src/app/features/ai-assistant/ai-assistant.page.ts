@@ -855,7 +855,9 @@ export class AiAssistantPage {
   readonly activeId = this.svc.activeConversationId;
   readonly configured = this.svc.configured;
 
-  readonly hasKey = computed(() => !!this.settings.aiApiKey().trim());
+  readonly hasKey = computed(
+    () => !!(this.settings.aiApiKey().trim() || (this.settings.geminiApiKey?.() ?? '').trim()),
+  );
   readonly consentGranted = this.consent.granted;
 
   readonly voiceConfigured = computed(() => !!this.settings.sttApiKey().trim());

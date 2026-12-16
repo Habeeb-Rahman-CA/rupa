@@ -119,11 +119,14 @@ describe('AppSettingsService', () => {
     expect(service.sttApiKey()).toBe('stt-global');
   });
 
-  it('applies AI and STT provider config from the same row', async () => {
+  it('applies AI, Gemini and STT provider config from the same row', async () => {
     tableResults['app_settings'] = [
       {
         data: {
-          ai_provider: 'gemini',
+          default_ai_provider: 1,
+          gemini_api_key: 'AQ.gemini-global',
+          gemini_model: 'gemini-3.5-flash-lite',
+          gemini_base_url: 'https://generativelanguage.googleapis.com/v1beta',
           ai_base_url: 'https://ai.example/v1',
           ai_model: 'my-model',
           ai_headers: { 'x-custom': '1' },
@@ -137,7 +140,10 @@ describe('AppSettingsService', () => {
 
     await service.loadRemoteSettings();
 
-    expect(service.aiProvider()).toBe('gemini');
+    expect(service.defaultAiProvider()).toBe(1);
+    expect(service.geminiApiKey()).toBe('AQ.gemini-global');
+    expect(service.geminiModel()).toBe('gemini-3.5-flash-lite');
+    expect(service.geminiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
     expect(service.aiBaseUrl()).toBe('https://ai.example/v1');
     expect(service.aiModel()).toBe('my-model');
     expect(service.aiHeaders()).toEqual({ 'x-custom': '1' });
@@ -146,18 +152,19 @@ describe('AppSettingsService', () => {
     expect(service.sttBaseUrl()).toBe('https://stt.example/v1');
   });
 
-  it('falls back cleanly when migration 0055 (ai_provider) is not applied yet', async () => {
+  it('falls back cleanly when migration 0055 columns are not applied yet', async () => {
     tableResults['app_settings'] = [
       {
         data: null,
-        error: { code: '42703', message: 'column app_settings.ai_provider does not exist' },
+        error: { code: '42703', message: 'column app_settings.default_ai_provider does not exist' },
       },
       { data: { ai_api_key: 'sk-fallback', ai_model: 'gpt-4o-mini' }, error: null },
     ];
 
     await service.loadRemoteSettings();
 
-    expect(service.aiProvider()).toBeNull();
+    expect(service.defaultAiProvider()).toBe(0);
+    expect(service.geminiApiKey()).toBe('');
     expect(service.aiApiKey()).toBe('sk-fallback');
     expect(service.aiModel()).toBe('gpt-4o-mini');
   });
@@ -229,7 +236,7 @@ describe('AppSettingsService', () => {
     expect(queryCalls).toHaveSize(0);
   });
 
-  it('applies local .env overrides over Supabase AI config without touching DB', async () => {
+  it('applies local .env Gemini override while keeping Supabase OpenRouter fallback intact', async () => {
     tableResults['app_settings'] = [
       {
         data: {
@@ -244,10 +251,10 @@ describe('AppSettingsService', () => {
     spyOn(globalThis, 'fetch').and.resolveTo(
       new Response(
         JSON.stringify({
-          provider: 'gemini',
-          apiKey: 'AQ.local-key',
-          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-          model: 'gemini-3.5-flash-lite',
+          defaultProvider: 0,
+          geminiApiKey: 'AQ.local-key',
+          geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          geminiModel: 'gemini-3.5-flash-lite',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -256,10 +263,13 @@ describe('AppSettingsService', () => {
     await service.loadRemoteSettings();
     await service.applyLocalAiOverride('/ai-env.json');
 
-    expect(service.aiProvider()).toBe('gemini');
-    expect(service.aiApiKey()).toBe('AQ.local-key');
-    expect(service.aiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
-    expect(service.aiModel()).toBe('gemini-3.5-flash-lite');
-    expect(service.aiHeaders()).toBeNull();
+    expect(service.defaultAiProvider()).toBe(0);
+    expect(service.geminiApiKey()).toBe('AQ.local-key');
+    expect(service.geminiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
+    expect(service.geminiModel()).toBe('gemini-3.5-flash-lite');
+    expect(service.aiApiKey()).toBe('or-key');
+    expect(service.aiBaseUrl()).toBe('https://openrouter.ai/api/v1');
+    expect(service.aiModel()).toBe('nvidia/nemotron');
+    expect(service.aiHeaders()).toEqual({ 'HTTP-Referer': 'https://rupa.app' });
   });
 });
