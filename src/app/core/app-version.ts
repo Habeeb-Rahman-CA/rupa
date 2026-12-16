@@ -24,7 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Bug fixes',
-    body: 'Fixes wallet top-up and spend errors, duplicate wallet suggestions, and name matching in Rūpa Intelligence.',
+    title: 'Confirm several changes at once',
+    body: 'Ask Rūpa Intelligence for multiple changes in one go — like adding four categories — and it now prepares them together as a single card you confirm with one tap.',
   },
 ];

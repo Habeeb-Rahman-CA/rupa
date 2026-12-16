@@ -56,7 +56,7 @@ const ENTITY_ICON: Record<ChatActionEntity, string> = {
 
       @if (action().fields.length) {
         <dl class="fields">
-          @for (f of action().fields; track f.label) {
+          @for (f of action().fields; track $index) {
             <div class="row">
               <dt>{{ f.label }}</dt>
               <dd>{{ f.value }}</dd>

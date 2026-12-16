@@ -194,6 +194,8 @@ const CATEGORY_REF_KEYS = ['category', 'category_id', 'category_name'] as const;
 const BUDGET_REF_KEYS = ['budget', 'budget_id'] as const;
 const SUBSCRIPTION_REF_KEYS = ['subscription', 'subscription_id'] as const;
 const ACCOUNT_REF_KEYS = ['bank_account', 'bank_account_id', 'account'] as const;
+/** Most names one `create_categories` call may carry. */
+const MAX_BATCH_NAMES = 20;
 
 const TX_DIRECTIONS = ['in', 'out'] as const;
 const PAYMENT_MODES = ['cash', 'bank'] as const;
@@ -254,8 +256,36 @@ export class AiChatToolExecutorService {
 
   /** Runs a confirmed action. Returns the short text fed back to the model. */
   async execute(action: PendingChatAction): Promise<string> {
+    if (action.steps?.length) return this.executeSteps(action.steps);
     const handler = this.handler(action.tool);
     return handler.run(action.args);
+  }
+
+  /**
+   * Runs every change of a batched card in order. The changes are
+   * independent, so a mid-batch failure keeps what already saved and says
+   * exactly how far it got — the model and the user both need to know the
+   * batch is only partly written.
+   */
+  private async executeSteps(steps: PendingChatAction[]): Promise<string> {
+    const results: string[] = [];
+    for (const [index, step] of steps.entries()) {
+      try {
+        results.push(await this.execute(step));
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : String((err as { message?: unknown } | null)?.message ?? err);
+        const where = `step ${index + 1} of ${steps.length} (${step.title})`;
+        throw new Error(
+          results.length
+            ? `Saved ${results.length} of ${steps.length} changes, then failed at ${where}: ${message}`
+            : `Failed at ${where}: ${message}`,
+        );
+      }
+    }
+    return results.join(' ');
   }
 
   // ------------------------------------------------------------- dispatch
@@ -300,6 +330,11 @@ export class AiChatToolExecutorService {
         return {
           prepare: (a) => this.prepareCreateCategory(a),
           run: (a) => this.runCreateCategory(a),
+        };
+      case 'create_categories':
+        return {
+          prepare: (a) => this.prepareCreateCategories(a),
+          run: (a) => this.runCreateCategories(a),
         };
       case 'delete_category':
         return {
@@ -828,6 +863,73 @@ export class AiChatToolExecutorService {
     );
     if (!created) throw new Error('The category could not be created.');
     return `Created the category "${created.name}".`;
+  }
+
+  /**
+   * Several categories in one card. The whole list is validated up front —
+   * duplicates, existing names, length — so one tap creates every name or
+   * reports exactly which write failed.
+   */
+  private prepareCreateCategories(args: Record<string, unknown>): PreparedAction {
+    const kind = requireEnum(args, 'kind', CATEGORY_KINDS);
+    const raw = args['names'];
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new Error('names must be a list of category names to create.');
+    }
+    if (raw.length > MAX_BATCH_NAMES) {
+      throw new Error(`You can create at most ${MAX_BATCH_NAMES} categories at once.`);
+    }
+
+    const names: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry !== 'string' || !entry.trim()) {
+        throw new Error('Every entry in names must be a non-empty category name.');
+      }
+      const name = entry.trim();
+      if (name.length > MAX_CATEGORY_NAME_LENGTH) {
+        throw new Error(`Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`);
+      }
+      if (names.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        throw new Error(`"${name}" is listed twice.`);
+      }
+      names.push(name);
+    }
+
+    const duplicate = this.categoriesService
+      .categories()
+      .find((c) => c.kind === kind && names.some((n) => n.toLowerCase() === c.name.toLowerCase()));
+    if (duplicate) throw new Error(`A ${kind} category named "${duplicate.name}" already exists.`);
+
+    return {
+      summary: `Create ${names.length} ${kind} ${names.length === 1 ? 'category' : 'categories'}: ${names.join(', ')}.`,
+      fields: [
+        ...names.map((name, index) => field(`${index + 1}. Name`, name)),
+        field('Type', kind.charAt(0).toUpperCase() + kind.slice(1)),
+      ],
+      args: { kind, names },
+    };
+  }
+
+  private async runCreateCategories(args: Record<string, unknown>): Promise<string> {
+    const kind = args['kind'] as CategoryKind;
+    const names = (args['names'] as unknown[]).map(String);
+    const results: string[] = [];
+    for (const [index, name] of names.entries()) {
+      try {
+        const created = await this.categoriesService.create(name, kind);
+        if (!created) throw new Error('The category could not be created.');
+        results.push(`Created the category "${created.name}".`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const where = `"${name}" (${index + 1} of ${names.length})`;
+        throw new Error(
+          results.length
+            ? `Saved ${results.length} of ${names.length} categories, then failed on ${where}: ${message}`
+            : `Failed on ${where}: ${message}`,
+        );
+      }
+    }
+    return results.join(' ');
   }
 
   private prepareDeleteCategory(args: Record<string, unknown>): PreparedAction {

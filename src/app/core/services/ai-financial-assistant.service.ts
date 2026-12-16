@@ -95,7 +95,8 @@ interface PendingToolRound {
   conversationId: string;
   /** Full provider request to replay once the tool result is appended. */
   request: ProviderMessage[];
-  call: ChatToolCall;
+  /** Every tool call this card answers for — a batch confirms as one card. */
+  calls: ChatToolCall[];
   actionId: string;
 }
 
@@ -141,6 +142,7 @@ const SYSTEM_PROMPT = [
   'You can also act, not just answer: when the user asks to add, record, create, update or delete something — a transaction, money held, a debt, a category, a person, a wallet, a recharge or wallet spending, a budget, a transfer, a subscription or interest — call the matching tool instead of replying in prose.',
   'Bank accounts are reference-only: never call a tool to change them.',
   'Every change is shown to the user as a confirmation card first, so never say something was saved until a tool result reports success.',
+  'When the user asks for several changes at once (like adding a few categories), put ALL the tool calls in one response — they are prepared together and the user confirms them with a single card. For more than one category, call create_categories once with every name instead of several create_category calls.',
   'Before calling a tool make sure every required argument is known: if an amount, date, category, person, wallet or account is missing or ambiguous, ask ONE short question instead of guessing. Use only ids that appear in the snapshot — never invent one.',
   'If a tool reports that a person, wallet, category, budget or subscription does not exist, check the list it returned: if one of those entries is the one you meant (a shorter or longer version of the same name counts), call the tool again with that exact name or id instead. Only when nothing in the list can be the one the user means, create it first with the matching create_* tool (the user confirms each card) and then run the original action. Never repeat the same failing call with the same arguments, and never create an entry the snapshot already has.',
   'Give practical, specific help with budgeting, spending and saving. Do not give investment advice, predictions or forecasts.',
@@ -578,7 +580,17 @@ export class AiFinancialAssistantService {
 
       const request: ProviderMessage[] = [
         ...round.request,
-        this.toolOutcome(round.call, { ok: true, result: resultText }),
+        ...round.calls.map((call, index) =>
+          this.toolOutcome(
+            call,
+            index === 0
+              ? { ok: true, result: resultText }
+              : {
+                  ok: true,
+                  result: 'Included in the same confirmed batch — see the result above.',
+                },
+          ),
+        ),
       ];
       await this.driveToolLoop(request, round.conversationId, 1);
     } catch (err) {
@@ -589,7 +601,7 @@ export class AiFinancialAssistantService {
 
       const request: ProviderMessage[] = [
         ...round.request,
-        this.toolOutcome(round.call, { ok: false, error: message }),
+        ...round.calls.map((call) => this.toolOutcome(call, { ok: false, error: message })),
       ];
       try {
         await this.driveToolLoop(request, round.conversationId, 1);
@@ -617,10 +629,12 @@ export class AiFinancialAssistantService {
     try {
       const request: ProviderMessage[] = [
         ...round.request,
-        this.toolOutcome(round.call, {
-          ok: false,
-          error: 'The user cancelled. Nothing was saved.',
-        }),
+        ...round.calls.map((call) =>
+          this.toolOutcome(call, {
+            ok: false,
+            error: 'The user cancelled. Nothing was saved.',
+          }),
+        ),
       ];
       await this.driveToolLoop(request, round.conversationId, 1);
     } catch {
@@ -655,38 +669,54 @@ export class AiFinancialAssistantService {
         return text;
       }
 
-      const call = toolCalls[0];
-      attempted.push(call.name);
-      let action: PendingChatAction;
-      try {
-        action = this.executor.preview(call);
-      } catch (err) {
-        // Bad or ambiguous arguments: hand the reason back so the model can
-        // retry with fixed arguments or ask the user the missing question.
-        // Logged too — this is the line that explains a turn that ends in
-        // "it isn't going through" instead of a confirmation card.
-        lastError = errText(err, 'I could not prepare that change.');
+      // Preview EVERY call in this response: the model often puts a whole
+      // request ("add utility, transport, health and housing") in one
+      // reply, and the user confirms the batch with a single card instead
+      // of tapping through one card per change.
+      const steps: PendingChatAction[] = [];
+      let failure: { call: ChatToolCall; message: string } | null = null;
+      for (const call of toolCalls) {
+        attempted.push(call.name);
+        try {
+          steps.push(this.executor.preview(call));
+        } catch (err) {
+          // Bad or ambiguous arguments: hand the reason back so the model can
+          // retry with fixed arguments or ask the user the missing question.
+          // Logged too — this is the line that explains a turn that ends in
+          // "it isn't going through" instead of a confirmation card.
+          failure = { call, message: errText(err, 'I could not prepare that change.') };
+          break;
+        }
+      }
+
+      if (failure) {
+        const { call, message } = failure;
+        lastError = message;
         console.warn('AI tool call could not be prepared', {
           tool: call.name,
-          error: lastError,
+          error: message,
         });
         current = [
           ...current,
-          this.toolEcho(call, content),
+          this.toolEcho(content, [call]),
           this.toolOutcome(call, {
             ok: false,
-            error: lastError,
+            error: message,
           }),
         ];
         continue;
       }
 
+      // Nothing is written yet, so a rejected call aborts the whole batch:
+      // the model fixes it and re-sends, rather than half a request going
+      // through under the user's single tap.
+      const action = steps.length === 1 ? steps[0] : this.mergeBatch(steps);
       const prompt = `${action.title} — ${action.summary} Review the details and confirm to save.`;
       this.appendAssistant(conversationId, content.trim() || prompt, action);
       this.pendingRound = {
         conversationId,
-        request: [...current, this.toolEcho(call, content)],
-        call,
+        request: [...current, this.toolEcho(content, toolCalls)],
+        calls: toolCalls,
         actionId: action.id,
       };
       void this.touchConversation(conversationId);
@@ -708,17 +738,43 @@ export class AiFinancialAssistantService {
   }
 
   /**
+   * One confirmation card for several prepared changes: the model sent
+   * them in a single response, so they are reviewed and confirmed together.
+   * The batch is presented as a whole (title/summary/fields) while each
+   * change stays a complete action in `steps` for `executor.execute()`.
+   */
+  private mergeBatch(steps: PendingChatAction[]): PendingChatAction {
+    const first = steps[0];
+    const sameTool = steps.every((s) => s.tool === first.tool);
+    return {
+      id: `action-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      tool: first.tool,
+      entity: first.entity,
+      verb: first.verb,
+      title: sameTool ? `${first.title} ×${steps.length}` : `${steps.length} changes`,
+      summary: steps.map((s) => s.summary).join(' · '),
+      fields: steps.flatMap((step, index) =>
+        step.fields.map((f) => ({ label: `${index + 1}. ${f.label}`, value: f.value })),
+      ),
+      args: {},
+      status: 'pending',
+      steps,
+    };
+  }
+
+  /**
    * Echoes the model's tool call back in the shape the provider can read:
    * native `tool_calls` while tools are on, plain JSON text when the session
    * fell back to JSON intents. Sending `role:'tool'` / `tool_calls` to a
    * provider that already rejected the `tools` array is what turns the next
    * reply into an empty response.
    */
-  private toolEcho(call: ChatToolCall, content: string): ProviderMessage {
-    if (this.toolsSupported) return assistantToolMessage(content, call);
+  private toolEcho(content: string, calls: ChatToolCall[]): ProviderMessage {
+    if (this.toolsSupported) return assistantToolMessage(content, calls);
+    const intents = calls.map((call) => ({ tool: call.name, arguments: call.arguments ?? {} }));
     return {
       role: 'assistant',
-      content: JSON.stringify({ tool: call.name, arguments: call.arguments ?? {} }),
+      content: JSON.stringify(intents.length === 1 ? intents[0] : intents),
     };
   }
 
@@ -1071,8 +1127,8 @@ export class AiFinancialAssistantService {
       typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
 
     if (toolCalls.length === 0 && wantTools && !useTools) {
-      const intent = intentFromJson(content);
-      if (intent) return { content: '', toolCalls: [intent] };
+      const intents = intentsFromJson(content);
+      if (intents.length) return { content: '', toolCalls: intents };
     }
 
     if (!content && toolCalls.length === 0 && wantTools && useTools) {
@@ -1189,24 +1245,69 @@ export class AiFinancialAssistantService {
 
 // ----------------------------------------------------------------- helpers
 
-/** Echoes the model's tool call back in the shape providers expect. */
-function assistantToolMessage(content: string, call: ChatToolCall): ProviderMessage {
+/** Echoes the model's tool call(s) back in the shape providers expect. */
+function assistantToolMessage(content: string, calls: ChatToolCall[]): ProviderMessage {
   return {
     role: 'assistant',
     content: content || null,
-    tool_calls: [
-      {
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
-      },
-    ],
+    tool_calls: calls.map((call) => ({
+      id: call.id,
+      type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
+    })),
   };
 }
 
 /** The tool result the model reads after the user confirms or cancels. */
 function toolResultMessage(call: ChatToolCall, result: Record<string, unknown>): ProviderMessage {
   return { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) };
+}
+
+/**
+ * Extracts the first parseable JSON array from model output — the same
+ * tolerance as `extractJsonObject` (code fences, prose, brackets inside
+ * string values).
+ */
+function extractJsonArray(text: string): string | null {
+  if (!text) return null;
+
+  for (let start = text.indexOf('['); start !== -1; start = text.indexOf('[', start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          const candidate = text.slice(start, i + 1);
+          try {
+            JSON.parse(candidate);
+            return candidate;
+          } catch {
+            // Unbalanced or invalid candidate — try the next '['.
+          }
+          break;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /** Waits `ms` without blocking the UI thread. */
@@ -1343,7 +1444,11 @@ function intentFromJson(content: string): ChatToolCall | null {
   if (!content) return null;
   const parsed = extractJsonObject(content);
   if (!parsed) return null;
+  return intentFromObject(parsed);
+}
 
+/** One JSON-fallback intent object → a tool call. */
+function intentFromObject(parsed: Record<string, unknown>, index = 0): ChatToolCall | null {
   const rawName = parsed['tool'] ?? parsed['action'];
   if (typeof rawName !== 'string' || !rawName.trim()) return null;
 
@@ -1353,7 +1458,46 @@ function intentFromJson(content: string): ChatToolCall | null {
       ? (rawArgs as Record<string, unknown>)
       : {};
 
-  return { id: `json-${Date.now()}`, name: rawName.trim(), arguments: args };
+  // Index + random keep ids unique when one reply carries several intents
+  // in the same millisecond — every echoed call must reference its own id.
+  return {
+    id: `json-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+    name: rawName.trim(),
+    arguments: args,
+  };
+}
+
+/**
+ * Every intent in a JSON-fallback reply: a single object, or — when the
+ * model batches several changes — a top-level JSON ARRAY of objects, so
+ * they too arrive as one confirmation card. The array is tried first:
+ * `extractJsonObject` would otherwise return only its first element.
+ */
+function intentsFromJson(content: string): ChatToolCall[] {
+  const firstBracket = content.indexOf('[');
+  const firstBrace = content.indexOf('{');
+  if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+    const arrayText = extractJsonArray(content);
+    if (arrayText) {
+      try {
+        const parsed = JSON.parse(arrayText) as unknown;
+        if (Array.isArray(parsed)) {
+          const intents = parsed
+            .map((item, index) =>
+              item && typeof item === 'object' && !Array.isArray(item)
+                ? intentFromObject(item as Record<string, unknown>, index)
+                : null,
+            )
+            .filter((call): call is ChatToolCall => call !== null);
+          if (intents.length) return intents;
+        }
+      } catch {
+        // Not a usable array after all — fall through to the single object.
+      }
+    }
+  }
+  const single = intentFromJson(content);
+  return single ? [single] : [];
 }
 
 /** Appends the JSON-action instructions when the provider cannot take tools. */

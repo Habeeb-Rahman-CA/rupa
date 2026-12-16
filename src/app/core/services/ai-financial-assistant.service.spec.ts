@@ -290,6 +290,27 @@ function toolReply(name: string, args: Record<string, unknown>, content = 'On it
   });
 }
 
+/** A reply that asks the model to call several tools in ONE response. */
+function toolReplies(
+  calls: Array<{ name: string; args: Record<string, unknown> }>,
+  content = 'On it.',
+): Response {
+  return jsonResponse({
+    choices: [
+      {
+        message: {
+          content,
+          tool_calls: calls.map((call, index) => ({
+            id: `call-${index + 1}`,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
+          })),
+        },
+      },
+    ],
+  });
+}
+
 describe('AiFinancialAssistantService gating', () => {
   it('blocks every AI call when consent has not been granted', async () => {
     const { svc } = build({ granted: false });
@@ -899,5 +920,158 @@ describe('extractJsonObject', () => {
     expect(extractJsonObject('no json here')).toBeNull();
     expect(extractJsonObject('[1,2,3]')).toBeNull();
     expect(extractJsonObject('')).toBeNull();
+  });
+});
+
+describe('AiFinancialAssistantService batched tool calls', () => {
+  const FOUR_CATEGORIES = [
+    { name: 'create_category', args: { name: 'Utility', kind: 'expense' } },
+    { name: 'create_category', args: { name: 'Transport', kind: 'expense' } },
+    { name: 'create_category', args: { name: 'Health', kind: 'expense' } },
+    { name: 'create_category', args: { name: 'Housing', kind: 'expense' } },
+  ];
+
+  it('prepares four calls from one response as a single confirmation card', async () => {
+    const { svc, executor } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReplies(FOUR_CATEGORIES)),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'All four are in.' } }] })),
+    );
+
+    const reply = await svc.sendMessage('Add categories utility, transport, health and housing');
+
+    expect(reply).toContain('Create category ×4');
+    const card = svc.messages()[1].action;
+    expect(card).toBeDefined();
+    expect(card?.steps).toHaveSize(4);
+    expect(card?.fields).toHaveSize(4);
+    expect(card?.fields[0].label).toBe('1. Name');
+    expect(card?.fields[3].label).toBe('4. Name');
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(svc.pendingActionId()).toBe(card!.id);
+
+    await svc.confirmAction(card!.id);
+
+    // One write for the whole batch, carrying the four prepared steps…
+    expect(executor.execute).toHaveBeenCalledTimes(1);
+    const sent = executor.execute.calls.mostRecent().args[0] as { steps?: unknown[] };
+    expect(sent.steps).toHaveSize(4);
+
+    // …replayed as ONE assistant message with four tool results.
+    const body = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      messages: Array<{ role: string; tool_calls?: unknown[]; tool_call_id?: string }>;
+    };
+    const echo = body.messages.find((m) => m.role === 'assistant' && m.tool_calls);
+    expect(echo?.tool_calls).toHaveSize(4);
+    expect(body.messages.filter((m) => m.role === 'tool')).toHaveSize(4);
+    expect(svc.messages()[1].action?.status).toBe('done');
+    expect(svc.pendingActionId()).toBeNull();
+    expect(svc.error()).toBeNull();
+  });
+
+  it('tells every call in the batch when the user cancels', async () => {
+    const { svc, executor } = build();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReplies(FOUR_CATEGORIES)),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'Nothing was saved.' } }] })),
+    );
+
+    await svc.sendMessage('Add categories utility, transport, health and housing');
+    const card = svc.messages()[1].action;
+    await svc.cancelAction(card!.id);
+
+    expect(executor.execute).not.toHaveBeenCalled();
+    const body = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      messages: Array<{ role: string; tool_call_id?: string; content?: string }>;
+    };
+    const outcomes = body.messages.filter((m) => m.role === 'tool');
+    expect(outcomes).toHaveSize(4);
+    expect(outcomes.every((m) => String(m.content).includes('cancelled'))).toBeTrue();
+    expect(svc.messages()[1].action?.status).toBe('cancelled');
+    expect(svc.pendingActionId()).toBeNull();
+  });
+
+  it('aborts the whole batch when one call cannot be prepared', async () => {
+    const { svc, executor } = build();
+    executor.preview.and.callFake((call: { name: string; arguments: Record<string, unknown> }) => {
+      if (call.arguments['name'] === 'Health') throw new Error('Category name is blocked.');
+      return {
+        id: 'action-1',
+        tool: call.name,
+        entity: 'category',
+        verb: 'create',
+        title: 'Create category',
+        summary: `Create the category "${call.arguments['name']}".`,
+        fields: [{ label: 'Name', value: String(call.arguments['name']) }],
+        args: call.arguments,
+        status: 'pending',
+      };
+    });
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(toolReplies(FOUR_CATEGORIES));
+
+    const reply = await svc.sendMessage('Add categories utility, transport, health and housing');
+
+    // No card, no write: the failure went back to the model instead.
+    expect(svc.pendingActionId()).toBeNull();
+    expect(svc.messages().some((m) => m.action)).toBeFalse();
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(reply).not.toContain('confirm to save');
+    // Every bounded round retried the preview; none of them wrote.
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('AiFinancialAssistantService JSON fallback batching', () => {
+  it('turns a JSON array of intents into one confirmation card', async () => {
+    const { svc, executor } = build();
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'unknown parameter: tools' }, 400)),
+      Promise.resolve(
+        jsonResponse({
+          choices: [
+            {
+              message: {
+                content:
+                  'Here you go:\n```json\n' +
+                  '[{"tool":"create_category","arguments":{"name":"Utility","kind":"expense"}},' +
+                  '{"tool":"create_category","arguments":{"name":"Transport","kind":"expense"}}]\n```',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await svc.sendMessage('Add categories utility and transport');
+
+    const card = svc.messages()[1].action;
+    expect(card).toBeDefined();
+    expect(svc.pendingActionId()).toBe(card!.id);
+    expect(card?.steps).toHaveSize(2);
+    expect(card?.title).toBe('Create category ×2');
+    expect(executor.execute).not.toHaveBeenCalled();
+  });
+
+  it('still reads a lone intent object as a single call', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'unknown parameter: tools' }, 400)),
+      Promise.resolve(
+        jsonResponse({
+          choices: [
+            {
+              message: { content: 'Sure:\n{"tool":"create_wallet","arguments":{"name":"Travel"}}' },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await svc.sendMessage('Create a Travel wallet');
+
+    const card = svc.messages()[1].action;
+    expect(card?.steps).toBeUndefined();
+    expect(card?.tool).toBe('create_wallet');
+    expect(svc.pendingActionId()).toBe(card!.id);
   });
 });

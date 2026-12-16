@@ -57,15 +57,25 @@ export interface PendingChatAction {
   status: ChatActionStatus;
   /** Failure text when `status === 'failed'`. */
   error?: string;
+  /**
+   * Set when this card prepares several independent changes that were sent
+   * in one model response: each entry is a complete single-change action,
+   * run in order on confirm. `title`, `summary` and `fields` then describe
+   * the batch as a whole and `args` is unused — `execute()` dispatches on
+   * `steps` instead of `tool`.
+   */
+  steps?: PendingChatAction[];
 }
 
 // ------------------------------------------------------------------ schemas
 
 export interface JsonSchemaProperty {
-  type: 'string' | 'number' | 'integer' | 'boolean';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
   description: string;
   enum?: readonly string[];
   format?: string;
+  /** Element schema when `type` is `array`. */
+  items?: JsonSchemaProperty;
 }
 
 export interface ChatToolSpec {
@@ -98,6 +108,11 @@ const enumOf = (values: readonly string[], description: string): JsonSchemaPrope
   type: 'string',
   description,
   enum: values,
+});
+const arrayOf = (items: JsonSchemaProperty, description: string): JsonSchemaProperty => ({
+  type: 'array',
+  description,
+  items,
 });
 
 const DATE_HINT = 'Defaults to today when omitted.';
@@ -250,6 +265,23 @@ export const CHAT_TOOL_SPECS: ChatToolSpec[] = [
         kind: enumOf(['expense', 'income', 'savings'], 'What the category is for.'),
       },
       required: ['name', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_categories',
+    description:
+      'Create SEVERAL categories in one call — use this instead of multiple create_category calls whenever the user asks for more than one category.',
+    parameters: {
+      type: 'object',
+      properties: {
+        names: arrayOf(
+          str('One category name (max 40 characters).'),
+          'All the category names to create, in one list.',
+        ),
+        kind: enumOf(['expense', 'income', 'savings'], 'Applies to every name in the list.'),
+      },
+      required: ['names', 'kind'],
       additionalProperties: false,
     },
   },
@@ -514,6 +546,7 @@ export const CHAT_TOOL_META: Record<string, ChatToolMeta> = {
   record_debt_payment: { entity: 'debt', verb: 'create', title: 'Record debt payment' },
   delete_debt: { entity: 'debt', verb: 'delete', title: 'Delete debt' },
   create_category: { entity: 'category', verb: 'create', title: 'Create category' },
+  create_categories: { entity: 'category', verb: 'create', title: 'Create categories' },
   delete_category: { entity: 'category', verb: 'delete', title: 'Delete category' },
   create_person: { entity: 'person', verb: 'create', title: 'Create person' },
   delete_person: { entity: 'person', verb: 'delete', title: 'Delete person' },
@@ -545,6 +578,10 @@ export const FALLBACK_ACTION_INSTRUCTIONS: string = [
   'When the user asks to add, record, create, update or delete data, reply with ONLY a JSON',
   'object and nothing else (no prose, no code fences) in this shape:',
   '{"tool": "<tool name>", "arguments": { ... }}',
+  'When ONE request needs SEVERAL changes, reply with a JSON ARRAY of those objects instead:',
+  '[{"tool": "<tool name>", "arguments": { ... }}, {"tool": "<tool name>", "arguments": { ... }}}]',
+  '— they are shown to the user together and confirmed with a single tap.',
+  'For several categories at once prefer the create_categories tool with every name in "names".',
   'Available tools:',
   ...CHAT_TOOL_SPECS.map((spec) => `- ${spec.name}: ${spec.description}`),
   'Argument names and meanings are the ones listed in the tool descriptions above.',

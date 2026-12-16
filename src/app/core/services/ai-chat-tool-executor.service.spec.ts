@@ -627,3 +627,152 @@ describe('AiChatToolExecutorService wallet writes', () => {
     expect(sent['notes']).toBe('Groceries');
   });
 });
+
+describe('AiChatToolExecutorService batched cards', () => {
+  const batchCard = (steps: ReturnType<AiChatToolExecutorService['preview']>[]) => ({
+    id: 'action-batch',
+    tool: 'create_category',
+    entity: 'category' as const,
+    verb: 'create' as const,
+    title: `Create category ×${steps.length}`,
+    summary: steps.map((s) => s.summary).join(' · '),
+    fields: [],
+    args: {},
+    status: 'pending' as const,
+    steps,
+  });
+
+  it('runs every step of a batched card and returns all results', async () => {
+    const { svc, mocks } = configure({ categories: [] });
+
+    const steps = ['Utility', 'Transport'].map((name) =>
+      svc.preview({
+        id: `call-${name}`,
+        name: 'create_category',
+        arguments: { name, kind: 'expense' },
+      }),
+    );
+    const result = await svc.execute(batchCard(steps));
+
+    expect(mocks.categories.create).toHaveBeenCalledTimes(2);
+    expect(mocks.categories.create.calls.argsFor(0)[0]).toBe('Utility');
+    expect(mocks.categories.create.calls.argsFor(1)[0]).toBe('Transport');
+    expect(result).toContain('Created the category "Utility".');
+    expect(result).toContain('Created the category "Transport".');
+  });
+
+  it('keeps what already saved when a batch fails part-way', async () => {
+    const { svc, mocks } = configure({ categories: [] });
+    mocks.categories.create.and.callFake((name: string) =>
+      name === 'Health'
+        ? Promise.reject(new Error('Category name is blocked.'))
+        : Promise.resolve(category({ id: `cat-${name}`, name, kind: 'expense' })),
+    );
+
+    const steps = ['Utility', 'Health', 'Housing'].map((name) =>
+      svc.preview({
+        id: `call-${name}`,
+        name: 'create_category',
+        arguments: { name, kind: 'expense' },
+      }),
+    );
+
+    await expectAsync(svc.execute(batchCard(steps))).toBeRejectedWithError(
+      /Saved 1 of 3 changes, then failed at step 2 of 3 \(Create category\): Category name is blocked\./,
+    );
+    // Stops at the failure — "Housing" is never attempted.
+    expect(mocks.categories.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AiChatToolExecutorService create_categories', () => {
+  it('previews the whole list as one card', () => {
+    const { svc } = configure({
+      categories: [category({ id: 'c-0', name: 'Food', kind: 'expense' })],
+    });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'create_categories',
+      arguments: { names: ['Utility', 'Transport'], kind: 'expense' },
+    });
+
+    expect(action.title).toBe('Create categories');
+    expect(action.summary).toBe('Create 2 expense categories: Utility, Transport.');
+    expect(action.fields.map((f) => f.label)).toEqual(['1. Name', '2. Name', 'Type']);
+    expect(action.args['names']).toEqual(['Utility', 'Transport']);
+    expect(action.args['kind']).toBe('expense');
+  });
+
+  it('rejects empty lists, repeats and names that already exist', () => {
+    const { svc } = configure({
+      categories: [category({ id: 'c-0', name: 'Food', kind: 'expense' })],
+    });
+
+    expect(() =>
+      svc.preview({
+        id: 'c',
+        name: 'create_categories',
+        arguments: { names: [], kind: 'expense' },
+      }),
+    ).toThrowError(/list of category names/);
+    expect(() =>
+      svc.preview({
+        id: 'c',
+        name: 'create_categories',
+        arguments: { names: ['Utility', 'utility'], kind: 'expense' },
+      }),
+    ).toThrowError(/listed twice/);
+    expect(() =>
+      svc.preview({
+        id: 'c',
+        name: 'create_categories',
+        arguments: { names: ['Food'], kind: 'expense' },
+      }),
+    ).toThrowError(/already exists/);
+    expect(() =>
+      svc.preview({
+        id: 'c',
+        name: 'create_categories',
+        arguments: { names: ['A B'], kind: 'nope' },
+      }),
+    ).toThrowError(/kind/);
+  });
+
+  it('creates every name on confirm and reports each one', async () => {
+    const { svc, mocks } = configure({ categories: [] });
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'create_categories',
+      arguments: { names: ['Utility', 'Transport'], kind: 'expense' },
+    });
+    const result = await svc.execute(action);
+
+    expect(mocks.categories.create).toHaveBeenCalledTimes(2);
+    expect(mocks.categories.create.calls.argsFor(0)).toEqual(['Utility', 'expense']);
+    expect(mocks.categories.create.calls.argsFor(1)).toEqual(['Transport', 'expense']);
+    expect(result).toContain('Created the category "Utility".');
+    expect(result).toContain('Created the category "Transport".');
+  });
+
+  it('keeps the earlier names when one write fails', async () => {
+    const { svc, mocks } = configure({ categories: [] });
+    mocks.categories.create.and.callFake((name: string) =>
+      name === 'Transport'
+        ? Promise.reject(new Error('Name is blocked.'))
+        : Promise.resolve(category({ id: `cat-${name}`, name, kind: 'expense' })),
+    );
+
+    const action = svc.preview({
+      id: 'call-1',
+      name: 'create_categories',
+      arguments: { names: ['Utility', 'Transport', 'Housing'], kind: 'expense' },
+    });
+
+    await expectAsync(svc.execute(action)).toBeRejectedWithError(
+      /Saved 1 of 3 categories, then failed on "Transport" \(2 of 3\): Name is blocked\./,
+    );
+    expect(mocks.categories.create).toHaveBeenCalledTimes(2);
+  });
+});
