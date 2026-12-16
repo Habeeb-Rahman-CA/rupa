@@ -4,6 +4,16 @@ import { AiConsentService } from './ai-consent.service';
 import { Category } from '../../core/models/domain.models';
 import { DEFAULT_EXTRACTION_PROMPT, buildCategoryAwarePrompt } from './prompts';
 import { TIMEOUTS } from '../time/timeouts';
+import {
+  DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_GEMINI_MODEL,
+  GeminiResponsePayload,
+  extractGeminiText,
+  geminiEndpoint,
+  geminiHeaders,
+  isGeminiProvider,
+  toGeminiBillPayload,
+} from './gemini-api';
 
 export interface ExtractionResult {
   title: string | null;
@@ -124,50 +134,58 @@ export class BillScannerService {
         ? buildCategoryAwarePrompt(options.categories)
         : prompt;
 
-    const model = options.model || this.appSettings.aiModel() || DEFAULT_AI_MODEL;
+    const configuredBaseUrl = options.baseUrl || this.appSettings.aiBaseUrl();
+    const gemini = isGeminiProvider(this.appSettings.aiProvider?.(), configuredBaseUrl, apiKey);
+    const model =
+      options.model ||
+      this.appSettings.aiModel() ||
+      (gemini ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL);
     const baseUrl = (
-      options.baseUrl ||
-      this.appSettings.aiBaseUrl() ||
-      DEFAULT_AI_BASE_URL
+      configuredBaseUrl || (gemini ? DEFAULT_GEMINI_BASE_URL : DEFAULT_AI_BASE_URL)
     ).replace(/\/+$/, '');
 
     const image = await this.normalizeImage(file);
     const imageUrl = await this.toDataUrl(image);
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      // Provider-specific extras from app_settings.ai_headers win over the
-      // defaults, so a provider that authenticates differently (x-api-key,
-      // or no Authorization at all) works without a code change.
-      ...(this.appSettings.aiHeaders() ?? {}),
-    };
+    const endpoint = gemini ? geminiEndpoint(baseUrl, model) : `${baseUrl}/chat/completions`;
+    const headers: Record<string, string> = gemini
+      ? geminiHeaders(apiKey, this.appSettings.aiHeaders())
+      : {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          // Provider-specific extras from app_settings.ai_headers win over the
+          // defaults, so a provider that authenticates differently (x-api-key,
+          // or no Authorization at all) works without a code change.
+          ...(this.appSettings.aiHeaders() ?? {}),
+        };
 
-    const payload = {
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: [
+    const payload = gemini
+      ? toGeminiBillPayload(effectivePrompt, imageUrl)
+      : {
+          model,
+          messages: [
             {
-              type: 'image_url',
-              image_url: {
-                url: imageUrl,
-              },
-            },
-            {
-              type: 'text',
-              text: effectivePrompt,
+              role: 'user',
+              content: [
+                {
+                  type: 'image_url',
+                  image_url: {
+                    url: imageUrl,
+                  },
+                },
+                {
+                  type: 'text',
+                  text: effectivePrompt,
+                },
+              ],
             },
           ],
-        },
-      ],
-    };
+        };
 
     const startTime = performance.now();
     const body = JSON.stringify(payload);
 
-    const response = await this.postChat(`${baseUrl}/chat/completions`, headers, body);
+    const response = await this.postChat(endpoint, headers, body);
 
     if (!response.ok) {
       const errorBody = await response.text();
@@ -180,16 +198,24 @@ export class BillScannerService {
     }
 
     let data: any = await response.json();
-    let rawOutput = BillScannerService.replyText(data);
-    let finishReason = BillScannerService.finishReason(data);
+    let rawOutput: string;
+    let finishReason: string | null;
+    if (gemini) {
+      const extracted = extractGeminiText(data as GeminiResponsePayload);
+      rawOutput = extracted.text;
+      finishReason = extracted.finishReason ?? null;
+    } else {
+      rawOutput = BillScannerService.replyText(data);
+      finishReason = BillScannerService.finishReason(data);
+    }
 
     // A truncated completion (`finish_reason: "length"`) can leave the
     // visible content empty when the model burns its token budget on
     // reasoning — retry once with an explicit budget.
-    if (!rawOutput && finishReason === 'length') {
+    if (!gemini && !rawOutput && finishReason === 'length') {
       try {
         const retry = await this.postChat(
-          `${baseUrl}/chat/completions`,
+          endpoint,
           headers,
           JSON.stringify({ ...payload, max_tokens: 8192 }),
         );

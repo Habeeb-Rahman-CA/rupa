@@ -210,4 +210,38 @@ describe('AppSettingsService', () => {
 
     expect(queryCalls).toHaveSize(0);
   });
+
+  it('applies local .env overrides over Supabase AI config without touching DB', async () => {
+    tableResults['app_settings'] = [
+      {
+        data: {
+          ai_api_key: 'or-key',
+          ai_base_url: 'https://openrouter.ai/api/v1',
+          ai_model: 'nvidia/nemotron',
+          ai_headers: { 'HTTP-Referer': 'https://rupa.app' },
+        },
+        error: null,
+      },
+    ];
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(
+        JSON.stringify({
+          provider: 'gemini',
+          apiKey: 'AQ.local-key',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          model: 'gemini-2.5-flash',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await service.loadRemoteSettings();
+    await service.applyLocalAiOverride('/ai-env.json');
+
+    expect(service.aiProvider()).toBe('gemini');
+    expect(service.aiApiKey()).toBe('AQ.local-key');
+    expect(service.aiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
+    expect(service.aiModel()).toBe('gemini-2.5-flash');
+    expect(service.aiHeaders()).toBeNull();
+  });
 });

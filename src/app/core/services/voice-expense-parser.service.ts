@@ -1,6 +1,16 @@
 import { Injectable, inject } from '@angular/core';
 import { AppSettingsService } from './app-settings.service';
 import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './bill-scanner.service';
+import {
+  DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_GEMINI_MODEL,
+  GeminiResponsePayload,
+  extractGeminiText,
+  geminiEndpoint,
+  geminiHeaders,
+  isGeminiProvider,
+  toGeminiVoicePayload,
+} from './gemini-api';
 import { Category, PaymentMode } from '../../core/models/domain.models';
 import { matchCategoryName } from '../../shared/utils/category-utils';
 
@@ -65,33 +75,48 @@ export class VoiceExpenseParserService {
       return { entries: this.fallbackParse(trimmed, categories), rawText: trimmed };
     }
 
-    const model = this.settings.aiModel() || DEFAULT_AI_MODEL;
-    const baseUrl = (this.settings.aiBaseUrl() || DEFAULT_AI_BASE_URL).replace(/\/+$/, '');
+    const configuredBaseUrl = this.settings.aiBaseUrl();
+    const gemini = isGeminiProvider(this.settings.aiProvider?.(), configuredBaseUrl, apiKey);
+    const model = this.settings.aiModel() || (gemini ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL);
+    const baseUrl = (
+      configuredBaseUrl || (gemini ? DEFAULT_GEMINI_BASE_URL : DEFAULT_AI_BASE_URL)
+    ).replace(/\/+$/, '');
 
     try {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          ...(this.settings.aiHeaders() ?? {}),
+      const response = await fetch(
+        gemini ? geminiEndpoint(baseUrl, model) : `${baseUrl}/chat/completions`,
+        {
+          method: 'POST',
+          headers: gemini
+            ? geminiHeaders(apiKey, this.settings.aiHeaders())
+            : {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+                ...(this.settings.aiHeaders() ?? {}),
+              },
+          body: JSON.stringify(
+            gemini
+              ? toGeminiVoicePayload(this.buildSystemPrompt(categories), trimmed)
+              : {
+                  model,
+                  messages: [
+                    { role: 'system', content: this.buildSystemPrompt(categories) },
+                    { role: 'user', content: trimmed },
+                  ],
+                  temperature: 0.2,
+                },
+          ),
         },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: this.buildSystemPrompt(categories) },
-            { role: 'user', content: trimmed },
-          ],
-          temperature: 0.2,
-        }),
-      });
+      );
 
       if (!response.ok) {
         throw new Error(`AI provider error (${response.status})`);
       }
 
       const data = await response.json();
-      const content = data.choices?.[0]?.message?.content?.trim() ?? '';
+      const content = gemini
+        ? extractGeminiText(data as GeminiResponsePayload).text
+        : (data.choices?.[0]?.message?.content?.trim() ?? '');
       const entries = this.extractJsonArray(content, categories);
       return { entries, rawText: trimmed };
     } catch {

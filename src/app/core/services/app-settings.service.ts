@@ -1,4 +1,5 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
+import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { AiKeyVaultService } from './ai-key-vault.service';
@@ -16,6 +17,15 @@ import { AiKeyVaultService } from './ai-key-vault.service';
  * fall back to the built-in defaults in `bill-scanner.service.ts` /
  * `speech-to-text.service.ts`.
  */
+export type AiProviderKind = 'gemini' | 'openai';
+
+export interface LocalAiEnvOverride {
+  provider?: AiProviderKind;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}
+
 export interface AppSettings {
   id?: string;
   owner_id?: string;
@@ -65,6 +75,9 @@ export class AppSettingsService {
 
   private readonly _aiHeaders = signal<Record<string, string> | null>(null);
   readonly aiHeaders = this._aiHeaders.asReadonly();
+
+  private readonly _aiProvider = signal<AiProviderKind | null>(null);
+  readonly aiProvider = this._aiProvider.asReadonly();
 
   /** Null means "use built-in default". */
   private readonly _sttProvider = signal<string | null>(null);
@@ -121,6 +134,7 @@ export class AppSettingsService {
     }
 
     await this.applyAiConfig(data ?? null);
+    await this.applyLocalAiOverride();
     await this.applySttConfig(data ?? null);
     this._currency.set(data?.currency?.trim() || null);
     this._locale.set(data?.locale?.trim() || null);
@@ -148,6 +162,7 @@ export class AppSettingsService {
   private async applyAiConfig(
     row: Pick<AppSettings, 'ai_api_key' | 'ai_base_url' | 'ai_model' | 'ai_headers'> | null,
   ): Promise<void> {
+    this._aiProvider.set(null);
     this._aiBaseUrl.set(row?.ai_base_url?.trim() || null);
     this._aiModel.set(row?.ai_model?.trim() || null);
 
@@ -155,6 +170,38 @@ export class AppSettingsService {
     this._aiHeaders.set(headers && typeof headers === 'object' ? headers : null);
 
     this._aiApiKey.set(await this.readKey(row?.ai_api_key, 'AI'));
+  }
+
+  /**
+   * Applies local `.env` overrides (served at `environment.aiEnvUrl` in dev
+   * only) on top of the shared Supabase row so developers can switch to
+   * Gemini or another provider locally without touching the database.
+   */
+  async applyLocalAiOverride(envUrl: string | null = environment.aiEnvUrl): Promise<void> {
+    if (!envUrl || typeof fetch !== 'function') return;
+    try {
+      const response = await fetch(envUrl, { cache: 'no-store' });
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      if (!response.ok || !contentType.includes('application/json')) return;
+      const env = (await response.json()) as LocalAiEnvOverride | null;
+      if (!env || typeof env !== 'object') return;
+
+      if (env.provider === 'gemini' || env.provider === 'openai') {
+        this._aiProvider.set(env.provider);
+        this._aiHeaders.set(null);
+      }
+      if (typeof env.apiKey === 'string' && env.apiKey.trim()) {
+        this._aiApiKey.set(env.apiKey.trim());
+      }
+      if (typeof env.baseUrl === 'string' && env.baseUrl.trim()) {
+        this._aiBaseUrl.set(env.baseUrl.trim());
+      }
+      if (typeof env.model === 'string' && env.model.trim()) {
+        this._aiModel.set(env.model.trim());
+      }
+    } catch {
+      // Missing/unreadable local override simply keeps the Supabase row.
+    }
   }
 
   /**
@@ -192,6 +239,7 @@ export class AppSettingsService {
     this._aiBaseUrl.set(null);
     this._aiModel.set(null);
     this._aiHeaders.set(null);
+    this._aiProvider.set(null);
     this._sttProvider.set(null);
     this._sttModel.set(null);
     this._sttBaseUrl.set(null);

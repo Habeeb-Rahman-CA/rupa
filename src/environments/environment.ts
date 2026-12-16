@@ -4,6 +4,8 @@ export const environment = {
   /** Speech-to-text (voice input) is released as beta — usable but not complete.
    *  Set to false to hide the voice button entirely. */
   sttBeta: true,
+  /** Local-only `.env` override JSON (disabled in production & unit tests). */
+  aiEnvUrl: null as string | null,
   supabase: {
     url: 'https://kulwhzrhmpcdgwgamjzx.supabase.co',
     anonKey: 'sb_publishable_uHLSkc60rj86J-27EqoVpg_Ic1jPzpw',

@@ -43,6 +43,7 @@ Thumbs.db
 
 # Local env overrides
 .env
+/public/ai-env.json
 .env.local
 *.local
 
