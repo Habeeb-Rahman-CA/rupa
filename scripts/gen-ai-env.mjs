@@ -28,7 +28,7 @@ let model = (vars['AI_MODEL'] || '').trim();
 
 if (provider === 'gemini') {
   apiKey = apiKey || (vars['GEMINI_API_KEY'] || '').trim();
-  model = model || (vars['GEMINI_MODEL'] || '').trim() || 'gemini-2.5-flash';
+  model = model || (vars['GEMINI_MODEL'] || '').trim() || 'gemini-3.5-flash-lite';
   baseUrl = baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
 } else if (provider === 'openai') {
   apiKey = apiKey || (vars['OPENROUTER_API_KEY'] || '').trim();

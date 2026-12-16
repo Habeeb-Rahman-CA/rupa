@@ -29,13 +29,15 @@ export interface LocalAiEnvOverride {
 export interface AppSettings {
   id?: string;
   owner_id?: string;
-  /** AI provider key (bill scan / voice parsing). Plain text on the global
-   *  row — the vault's `decrypt()` passes plaintext through; ciphertext
-   *  written by another device is unreadable here and treated as missing. */
+  /** AI provider: 'openai' | 'gemini' | null (auto-detect). */
+  ai_provider?: string | null;
+  /** AI provider key (bill scan / voice parsing / assistant). Plain text on
+   *  the global row — the vault's `decrypt()` passes plaintext through;
+   *  ciphertext written by another device is unreadable here and treated as missing. */
   ai_api_key?: string | null;
   /** OpenAI-compatible base URL, e.g. 'https://api.openai.com/v1'. */
   ai_base_url?: string | null;
-  /** Provider model id, e.g. 'gemini-3.8-flash'. */
+  /** Provider model id, e.g. 'gemini-3.5-flash-lite', 'gpt-4o-mini'. */
   ai_model?: string | null;
   /** Extra request headers merged over the defaults (migration 0023). */
   ai_headers?: Record<string, string> | null;
@@ -119,14 +121,25 @@ export class AppSettingsService {
 
     // One query for everything: the shared config row (owner_id IS NULL,
     // migration 0028) that every user reads — AI (bill scan / voice
-    // parsing) and STT (voice input) alike. Per-user rows are ignored.
-    const { data, error } = await this.supabase.client
+    // parsing / assistant) and STT (voice input) alike. Per-user rows are ignored.
+    const baseColumns =
+      'ai_api_key, ai_base_url, ai_model, ai_headers, stt_provider, stt_model, stt_base_url, stt_api_key, currency, locale, dismiss_balance_banner';
+    let { data, error } = await this.supabase.client
       .from('app_settings')
-      .select(
-        'ai_api_key, ai_base_url, ai_model, ai_headers, stt_provider, stt_model, stt_base_url, stt_api_key, currency, locale, dismiss_balance_banner',
-      )
+      .select(`ai_provider, ${baseColumns}`)
       .is('owner_id', null)
       .maybeSingle();
+
+    // Tolerate databases that haven't applied migration 0055 (`ai_provider`) yet.
+    if (error && isMissingAiProviderColumn(error)) {
+      const fallback = await this.supabase.client
+        .from('app_settings')
+        .select(baseColumns)
+        .is('owner_id', null)
+        .maybeSingle();
+      data = fallback.data ? { ai_provider: null, ...fallback.data } : null;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error('Failed to load global app settings from Supabase', error);
@@ -160,9 +173,13 @@ export class AppSettingsService {
    * Push the shared AI provider config (global row) into the signals.
    */
   private async applyAiConfig(
-    row: Pick<AppSettings, 'ai_api_key' | 'ai_base_url' | 'ai_model' | 'ai_headers'> | null,
+    row: Pick<
+      AppSettings,
+      'ai_provider' | 'ai_api_key' | 'ai_base_url' | 'ai_model' | 'ai_headers'
+    > | null,
   ): Promise<void> {
-    this._aiProvider.set(null);
+    const provider = row?.ai_provider?.trim().toLowerCase();
+    this._aiProvider.set(provider === 'gemini' || provider === 'openai' ? provider : null);
     this._aiBaseUrl.set(row?.ai_base_url?.trim() || null);
     this._aiModel.set(row?.ai_model?.trim() || null);
 
@@ -248,4 +265,8 @@ export class AppSettingsService {
     this._locale.set(null);
     this._dismissBanner.set(null);
   }
+}
+
+function isMissingAiProviderColumn(error: { code?: string; message?: string }): boolean {
+  return error.code === '42703' || (error.message ?? '').toLowerCase().includes('ai_provider');
 }

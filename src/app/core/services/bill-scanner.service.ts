@@ -47,7 +47,7 @@ export interface ExtractOptions {
  * `{base_url}/chat/completions` with `Authorization: Bearer <key>`.
  */
 export const DEFAULT_AI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
-export const DEFAULT_AI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_AI_MODEL = 'gemini-3.5-flash-lite';
 
 const HEIC_MIME_TYPES = new Set([
   'image/heic',

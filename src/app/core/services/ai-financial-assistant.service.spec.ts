@@ -1147,7 +1147,7 @@ describe('AiFinancialAssistantService Gemini provider', () => {
       aiProvider: 'gemini',
       apiKey: 'AQ.test-gemini-key',
       aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      aiModel: 'gemini-2.5-flash',
+      aiModel: 'gemini-3.5-flash-lite',
     });
 
     const firstSse = sseStream();
@@ -1162,7 +1162,7 @@ describe('AiFinancialAssistantService Gemini provider', () => {
 
     const [firstUrl, firstInit] = fetchSpy.calls.argsFor(0) as [string, RequestInit];
     expect(firstUrl).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse',
     );
     const firstHeaders = firstInit.headers as Record<string, string>;
     expect(firstHeaders['x-goog-api-key']).toBe('AQ.test-gemini-key');

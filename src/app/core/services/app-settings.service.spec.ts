@@ -123,6 +123,7 @@ describe('AppSettingsService', () => {
     tableResults['app_settings'] = [
       {
         data: {
+          ai_provider: 'gemini',
           ai_base_url: 'https://ai.example/v1',
           ai_model: 'my-model',
           ai_headers: { 'x-custom': '1' },
@@ -136,12 +137,29 @@ describe('AppSettingsService', () => {
 
     await service.loadRemoteSettings();
 
+    expect(service.aiProvider()).toBe('gemini');
     expect(service.aiBaseUrl()).toBe('https://ai.example/v1');
     expect(service.aiModel()).toBe('my-model');
     expect(service.aiHeaders()).toEqual({ 'x-custom': '1' });
     expect(service.sttProvider()).toBe('whisper');
     expect(service.sttModel()).toBe('whisper-1');
     expect(service.sttBaseUrl()).toBe('https://stt.example/v1');
+  });
+
+  it('falls back cleanly when migration 0055 (ai_provider) is not applied yet', async () => {
+    tableResults['app_settings'] = [
+      {
+        data: null,
+        error: { code: '42703', message: 'column app_settings.ai_provider does not exist' },
+      },
+      { data: { ai_api_key: 'sk-fallback', ai_model: 'gpt-4o-mini' }, error: null },
+    ];
+
+    await service.loadRemoteSettings();
+
+    expect(service.aiProvider()).toBeNull();
+    expect(service.aiApiKey()).toBe('sk-fallback');
+    expect(service.aiModel()).toBe('gpt-4o-mini');
   });
 
   // ------------------------------------------------------ key handling
@@ -229,7 +247,7 @@ describe('AppSettingsService', () => {
           provider: 'gemini',
           apiKey: 'AQ.local-key',
           baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -241,7 +259,7 @@ describe('AppSettingsService', () => {
     expect(service.aiProvider()).toBe('gemini');
     expect(service.aiApiKey()).toBe('AQ.local-key');
     expect(service.aiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
-    expect(service.aiModel()).toBe('gemini-2.5-flash');
+    expect(service.aiModel()).toBe('gemini-3.5-flash-lite');
     expect(service.aiHeaders()).toBeNull();
   });
 });
