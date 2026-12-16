@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
-import { AppSettingsService } from './app-settings.service';
 import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './bill-scanner.service';
+import { AiFailoverService } from './ai-failover.service';
+import {
+  GeminiResponsePayload,
+  extractGeminiText,
+  geminiEndpoint,
+  geminiHeaders,
+  toGeminiVoicePayload,
+} from './gemini-api';
 import { Category, PaymentMode } from '../../core/models/domain.models';
 import { matchCategoryName } from '../../shared/utils/category-utils';
 
@@ -49,7 +56,7 @@ const IN_KEYWORDS = [
 
 @Injectable({ providedIn: 'root' })
 export class VoiceExpenseParserService {
-  private readonly settings = inject(AppSettingsService);
+  private readonly failover = inject(AiFailoverService);
 
   /**
    * Parses a voice transcript that may contain multiple expense/income entries
@@ -60,43 +67,75 @@ export class VoiceExpenseParserService {
     const trimmed = utterance.trim();
     if (!trimmed) return { entries: [], rawText: '' };
 
-    const apiKey = this.settings.aiApiKey();
-    if (!apiKey) {
+    const targets = this.failover.resolveTargets(DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL);
+    if (targets.length === 0) {
       return { entries: this.fallbackParse(trimmed, categories), rawText: trimmed };
     }
 
-    const model = this.settings.aiModel() || DEFAULT_AI_MODEL;
-    const baseUrl = (this.settings.aiBaseUrl() || DEFAULT_AI_BASE_URL).replace(/\/+$/, '');
+    const systemPrompt = this.buildSystemPrompt(categories);
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const hasFallback = i < targets.length - 1;
+      const gemini = target.kind === 'gemini';
 
-    try {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          ...(this.settings.aiHeaders() ?? {}),
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: this.buildSystemPrompt(categories) },
-            { role: 'user', content: trimmed },
-          ],
-          temperature: 0.2,
-        }),
-      });
+      try {
+        const response = await fetch(
+          gemini
+            ? geminiEndpoint(target.baseUrl, target.model)
+            : `${target.baseUrl}/chat/completions`,
+          {
+            method: 'POST',
+            headers: gemini
+              ? geminiHeaders(target.apiKey, target.headers)
+              : {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${target.apiKey}`,
+                  ...(target.headers ?? {}),
+                },
+            body: JSON.stringify(
+              gemini
+                ? toGeminiVoicePayload(systemPrompt, trimmed)
+                : {
+                    model: target.model,
+                    messages: [
+                      { role: 'system', content: systemPrompt },
+                      { role: 'user', content: trimmed },
+                    ],
+                    temperature: 0.2,
+                  },
+            ),
+          },
+        );
 
-      if (!response.ok) {
-        throw new Error(`AI provider error (${response.status})`);
+        if (!response.ok) {
+          if (this.failover.isFailoverStatus(response.status)) {
+            this.failover.markBusy(
+              target.kind,
+              response.status,
+              response.headers.get('retry-after'),
+            );
+            if (hasFallback) continue;
+          }
+          throw new Error(`AI provider error (${response.status})`);
+        }
+
+        this.failover.clearCooldown(target.kind);
+        const data = await response.json();
+        const content = gemini
+          ? extractGeminiText(data as GeminiResponsePayload).text
+          : (data.choices?.[0]?.message?.content?.trim() ?? '');
+        const entries = this.extractJsonArray(content, categories);
+        return { entries, rawText: trimmed };
+      } catch {
+        if (hasFallback) {
+          this.failover.markBusy(target.kind, 503);
+          continue;
+        }
+        return { entries: this.fallbackParse(trimmed, categories), rawText: trimmed };
       }
-
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content?.trim() ?? '';
-      const entries = this.extractJsonArray(content, categories);
-      return { entries, rawText: trimmed };
-    } catch {
-      return { entries: this.fallbackParse(trimmed, categories), rawText: trimmed };
     }
+
+    return { entries: this.fallbackParse(trimmed, categories), rawText: trimmed };
   }
 
   private buildSystemPrompt(categories: Category[]): string {

@@ -119,10 +119,14 @@ describe('AppSettingsService', () => {
     expect(service.sttApiKey()).toBe('stt-global');
   });
 
-  it('applies AI and STT provider config from the same row', async () => {
+  it('applies AI, Gemini and STT provider config from the same row', async () => {
     tableResults['app_settings'] = [
       {
         data: {
+          default_ai_provider: 1,
+          gemini_api_key: 'AQ.gemini-global',
+          gemini_model: 'gemini-3.5-flash-lite',
+          gemini_base_url: 'https://generativelanguage.googleapis.com/v1beta',
           ai_base_url: 'https://ai.example/v1',
           ai_model: 'my-model',
           ai_headers: { 'x-custom': '1' },
@@ -136,12 +140,33 @@ describe('AppSettingsService', () => {
 
     await service.loadRemoteSettings();
 
+    expect(service.defaultAiProvider()).toBe(1);
+    expect(service.geminiApiKey()).toBe('AQ.gemini-global');
+    expect(service.geminiModel()).toBe('gemini-3.5-flash-lite');
+    expect(service.geminiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
     expect(service.aiBaseUrl()).toBe('https://ai.example/v1');
     expect(service.aiModel()).toBe('my-model');
     expect(service.aiHeaders()).toEqual({ 'x-custom': '1' });
     expect(service.sttProvider()).toBe('whisper');
     expect(service.sttModel()).toBe('whisper-1');
     expect(service.sttBaseUrl()).toBe('https://stt.example/v1');
+  });
+
+  it('falls back cleanly when migration 0055 columns are not applied yet', async () => {
+    tableResults['app_settings'] = [
+      {
+        data: null,
+        error: { code: '42703', message: 'column app_settings.default_ai_provider does not exist' },
+      },
+      { data: { ai_api_key: 'sk-fallback', ai_model: 'gpt-4o-mini' }, error: null },
+    ];
+
+    await service.loadRemoteSettings();
+
+    expect(service.defaultAiProvider()).toBe(0);
+    expect(service.geminiApiKey()).toBe('');
+    expect(service.aiApiKey()).toBe('sk-fallback');
+    expect(service.aiModel()).toBe('gpt-4o-mini');
   });
 
   // ------------------------------------------------------ key handling
@@ -209,5 +234,42 @@ describe('AppSettingsService', () => {
     await signedOut.loadRemoteSettings();
 
     expect(queryCalls).toHaveSize(0);
+  });
+
+  it('applies local .env Gemini override while keeping Supabase OpenRouter fallback intact', async () => {
+    tableResults['app_settings'] = [
+      {
+        data: {
+          ai_api_key: 'or-key',
+          ai_base_url: 'https://openrouter.ai/api/v1',
+          ai_model: 'nvidia/nemotron',
+          ai_headers: { 'HTTP-Referer': 'https://rupa.app' },
+        },
+        error: null,
+      },
+    ];
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(
+        JSON.stringify({
+          defaultProvider: 0,
+          geminiApiKey: 'AQ.local-key',
+          geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          geminiModel: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await service.loadRemoteSettings();
+    await service.applyLocalAiOverride('/ai-env.json');
+
+    expect(service.defaultAiProvider()).toBe(0);
+    expect(service.geminiApiKey()).toBe('AQ.local-key');
+    expect(service.geminiBaseUrl()).toBe('https://generativelanguage.googleapis.com/v1beta');
+    expect(service.geminiModel()).toBe('gemini-3.5-flash-lite');
+    expect(service.aiApiKey()).toBe('or-key');
+    expect(service.aiBaseUrl()).toBe('https://openrouter.ai/api/v1');
+    expect(service.aiModel()).toBe('nvidia/nemotron');
+    expect(service.aiHeaders()).toEqual({ 'HTTP-Referer': 'https://rupa.app' });
   });
 });

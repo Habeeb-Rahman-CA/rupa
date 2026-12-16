@@ -161,7 +161,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         </aside>
 
         <section class="chat">
-          @if (svc.error()) {
+          @if (svc.error() && messages().length === 0) {
             <div class="error-banner" role="alert">
               <lucide-icon name="alert-circle" />
               <span>{{ svc.error() }}</span>
@@ -206,11 +206,24 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
                   }
                 }
                 @if (svc.isLoading()) {
-                  <div class="typing" role="status" aria-live="polite">
-                    <span class="dot"></span>
-                    <span class="dot"></span>
-                    <span class="dot"></span>
-                  </div>
+                  @if (svc.streamingContent(); as streamText) {
+                    <app-ai-chat-message
+                      [message]="{ role: 'assistant', content: streamText, createdAt: '' }"
+                      [isStreaming]="true"
+                    />
+                  } @else {
+                    <div class="typing" role="status" aria-live="polite">
+                      <span class="dot"></span>
+                      <span class="dot"></span>
+                      <span class="dot"></span>
+                    </div>
+                  }
+                } @else if (svc.error(); as chatError) {
+                  <app-ai-chat-message
+                    [message]="{ role: 'assistant', content: chatError, createdAt: '' }"
+                    [isError]="true"
+                    (dismiss)="svc.clearError()"
+                  />
                 }
               </div>
             }
@@ -842,7 +855,9 @@ export class AiAssistantPage {
   readonly activeId = this.svc.activeConversationId;
   readonly configured = this.svc.configured;
 
-  readonly hasKey = computed(() => !!this.settings.aiApiKey().trim());
+  readonly hasKey = computed(
+    () => !!(this.settings.aiApiKey().trim() || (this.settings.geminiApiKey?.() ?? '').trim()),
+  );
   readonly consentGranted = this.consent.granted;
 
   readonly voiceConfigured = computed(() => !!this.settings.sttApiKey().trim());
@@ -851,14 +866,18 @@ export class AiAssistantPage {
   private readonly scroller = viewChild<ElementRef<HTMLDivElement>>('scroller');
 
   constructor() {
-    // Keep the newest message in view while a reply streams in.
+    // Keep the newest message (streaming reply or inline error bubble) in view.
     effect(() => {
       const length = this.svc.messages().length;
       const busy = this.svc.isLoading();
+      const streaming = this.svc.streamingContent();
+      const err = this.svc.error();
       const element = this.scroller()?.nativeElement;
       if (!element) return;
       void length;
       void busy;
+      void streaming;
+      void err;
       queueMicrotask(() => {
         element.scrollTop = element.scrollHeight;
       });

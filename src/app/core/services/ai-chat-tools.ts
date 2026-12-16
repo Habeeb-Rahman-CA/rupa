@@ -89,6 +89,12 @@ export interface ChatToolSpec {
   };
 }
 
+/** OpenAI-compatible `tools` entry sent to `/chat/completions`. */
+export interface OpenAiToolSpec {
+  type: 'function';
+  function: ChatToolSpec;
+}
+
 /** Static metadata for every tool the assistant can call. */
 export interface ChatToolMeta {
   entity: ChatActionEntity;
@@ -569,6 +575,32 @@ export const CHAT_TOOL_META: Record<string, ChatToolMeta> = {
 
 export const CHAT_TOOL_NAMES: readonly string[] = Object.keys(CHAT_TOOL_META);
 
+/** Tool definitions wrapped in the `{ type: 'function', function }` shape expected by `/chat/completions`. */
+export const OPENAI_CHAT_TOOLS: readonly OpenAiToolSpec[] = CHAT_TOOL_SPECS.map((spec) => ({
+  type: 'function',
+  function: spec,
+}));
+
+function formatToolProperty(name: string, prop: JsonSchemaProperty, required: boolean): string {
+  const typeLabel = prop.enum?.length
+    ? prop.enum.map((v) => JSON.stringify(v)).join('|')
+    : prop.type === 'array'
+      ? `${prop.items?.type ?? 'string'}[]`
+      : prop.format
+        ? `${prop.type}:${prop.format}`
+        : prop.type;
+  const reqLabel = required ? ', required' : '';
+  return `  - ${name} (${typeLabel}${reqLabel}): ${prop.description}`;
+}
+
+function formatFallbackTool(spec: ChatToolSpec): string {
+  const required = new Set(spec.parameters.required ?? []);
+  const params = Object.entries(spec.parameters.properties).map(([name, prop]) =>
+    formatToolProperty(name, prop, required.has(name)),
+  );
+  return [`- ${spec.name}: ${spec.description}`, ...params].join('\n');
+}
+
 /**
  * Instructions appended to the system prompt when the provider rejects (or
  * silently ignores) the `tools` array: the model must answer with a strict
@@ -579,12 +611,12 @@ export const FALLBACK_ACTION_INSTRUCTIONS: string = [
   'object and nothing else (no prose, no code fences) in this shape:',
   '{"tool": "<tool name>", "arguments": { ... }}',
   'When ONE request needs SEVERAL changes, reply with a JSON ARRAY of those objects instead:',
-  '[{"tool": "<tool name>", "arguments": { ... }}, {"tool": "<tool name>", "arguments": { ... }}}]',
+  '[{"tool": "<tool name>", "arguments": { ... }}, {"tool": "<tool name>", "arguments": { ... }}]',
   '— they are shown to the user together and confirmed with a single tap.',
   'For several categories at once prefer the create_categories tool with every name in "names".',
-  'Available tools:',
-  ...CHAT_TOOL_SPECS.map((spec) => `- ${spec.name}: ${spec.description}`),
-  'Argument names and meanings are the ones listed in the tool descriptions above.',
+  'Available tools and their exact argument names:',
+  ...CHAT_TOOL_SPECS.map(formatFallbackTool),
+  'Use only the exact argument names listed under each tool above.',
   'If the user is only asking a question, reply normally in plain text.',
 ].join('\n');
 

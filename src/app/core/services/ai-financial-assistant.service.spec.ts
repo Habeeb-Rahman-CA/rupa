@@ -188,6 +188,13 @@ interface BuildOptions {
   apiKey?: string;
   granted?: boolean;
   handler?: TableHandler;
+  aiProvider?: 'gemini' | 'openai' | null;
+  aiBaseUrl?: string | null;
+  aiModel?: string | null;
+  defaultAiProvider?: 0 | 1;
+  geminiApiKey?: string;
+  geminiModel?: string | null;
+  geminiBaseUrl?: string | null;
 }
 
 function build(options: BuildOptions = {}) {
@@ -201,9 +208,15 @@ function build(options: BuildOptions = {}) {
         provide: AppSettingsService,
         useValue: {
           aiApiKey: () => options.apiKey ?? 'test-key',
-          aiModel: () => null,
-          aiBaseUrl: () => 'https://provider.test/v1',
+          aiModel: () => options.aiModel ?? null,
+          aiBaseUrl: () =>
+            options.aiBaseUrl !== undefined ? options.aiBaseUrl : 'https://provider.test/v1',
           aiHeaders: () => null,
+          aiProvider: () => options.aiProvider ?? null,
+          defaultAiProvider: () => options.defaultAiProvider ?? 0,
+          geminiApiKey: () => options.geminiApiKey ?? '',
+          geminiModel: () => options.geminiModel ?? null,
+          geminiBaseUrl: () => options.geminiBaseUrl ?? null,
         },
       },
       {
@@ -291,6 +304,28 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
     status,
     headers: { 'Content-Type': 'application/json', ...headers },
   });
+}
+
+function sseStream(): {
+  response: Response;
+  push: (chunk: string) => void;
+  close: () => void;
+} {
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  return {
+    response: new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }),
+    push: (chunk: string) => controller.enqueue(encoder.encode(chunk)),
+    close: () => controller.close(),
+  };
 }
 
 /** A reply that asks the model to call one tool with `args`. */
@@ -495,6 +530,26 @@ describe('AiFinancialAssistantService chat', () => {
 
     await expectAsync(svc.sendMessage('hi')).toBeRejected();
     expect(svc.error()).not.toContain('super-secret-key');
+  });
+
+  it('reports 503 service unavailable with a clear user-facing message', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.callFake(() =>
+      Promise.resolve(jsonResponse({ error: 'unavailable' }, 503, { 'Retry-After': '0' })),
+    );
+
+    await expectAsync(svc.sendMessage('hi')).toBeRejectedWithError(/not available right now/i);
+    expect(svc.error()).toMatch(/not available right now/i);
+    expect(svc.isLoading()).toBeFalse();
+  });
+
+  it('reports network failures as an unreachable AI service message', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.rejectWith(new TypeError('Failed to fetch'));
+
+    await expectAsync(svc.sendMessage('hi')).toBeRejectedWithError(/not reachable right now/i);
+    expect(svc.error()).toMatch(/not reachable right now/i);
+    expect(svc.isLoading()).toBeFalse();
   });
 });
 
@@ -709,11 +764,19 @@ describe('AiFinancialAssistantService tool calls', () => {
     expect(svc.messages()[1].action?.tool).toBe('create_category');
     expect(svc.messages()[1].action?.status).toBe('pending');
 
-    // The request carried the tool catalogue for the provider.
+    // The request carried the tool catalogue in OpenAI function-tool format.
     const firstBody = JSON.parse(String((fetchSpy.calls.argsFor(0)[1] as RequestInit).body)) as {
-      tools?: unknown[];
+      tools?: Array<{ type?: string; function?: { name?: string; parameters?: unknown } }>;
     };
     expect(firstBody.tools?.length).toBeGreaterThan(0);
+    expect(
+      firstBody.tools?.every(
+        (tool) =>
+          tool.type === 'function' &&
+          typeof tool.function?.name === 'string' &&
+          Boolean(tool.function?.parameters),
+      ),
+    ).toBeTrue();
 
     await svc.confirmAction('action-1');
 
@@ -766,6 +829,40 @@ describe('AiFinancialAssistantService tool calls', () => {
     expect(svc.messages()[1].action?.error).toContain('still in use');
     expect(svc.messages()).toHaveSize(3);
     expect(svc.pendingActionId()).toBeNull();
+    expect(svc.error()).toBeNull();
+  });
+
+  it('surfaces an AI service error when the write fails and the follow-up reply is rate-limited', async () => {
+    const { svc, executor } = build();
+    executor.execute.and.rejectWith(new Error('Linked entries must be managed separately.'));
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('delete_transaction', { transaction_id: 'tx-1' })),
+      Promise.resolve(jsonResponse({ error: 'rate limit' }, 429, { 'Retry-After': '120' })),
+    );
+
+    await svc.sendMessage('Delete that transaction');
+    await svc.confirmAction('action-1');
+
+    expect(svc.messages()[1].action?.status).toBe('failed');
+    expect(svc.messages()[1].action?.error).toContain('Linked entries');
+    expect(svc.error()).toMatch(/rate-limiting/i);
+  });
+
+  it('keeps the card done when saving succeeds but the follow-up AI reply hits a rate limit', async () => {
+    const { svc } = build();
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(toolReply('create_category', { name: 'Coffee', kind: 'expense' })),
+      Promise.resolve(jsonResponse({ error: 'rate limit' }, 429, { 'Retry-After': '120' })),
+    );
+
+    await svc.sendMessage('Add a Coffee category');
+    await svc.confirmAction('action-1');
+
+    expect(svc.messages()[1].action?.status).toBe('done');
+    expect(svc.pendingActionId()).toBeNull();
+    expect(svc.error()).toContain('Saved');
+    expect(svc.error()).toMatch(/rate-limiting/i);
+    expect(svc.isLoading()).toBeFalse();
   });
 
   it('falls back to a JSON intent when the provider rejects the tools array', async () => {
@@ -793,6 +890,9 @@ describe('AiFinancialAssistantService tool calls', () => {
     expect(firstBody.tools).toBeTruthy();
     expect(secondBody.tools).toBeUndefined();
     expect(secondBody.messages[0].content).toContain('JSON');
+    expect(secondBody.messages[0].content).toContain('wallet_recharge');
+    expect(secondBody.messages[0].content).toContain('wallet (string, required)');
+    expect(secondBody.messages[0].content).toContain('funding_mode ("cash"|"bank")');
 
     expect(svc.pendingActionId()).toBe('action-1');
     expect(svc.messages()[1].action?.tool).toBe('create_wallet');
@@ -925,6 +1025,288 @@ describe('AiFinancialAssistantService provider quirks', () => {
 
     expect(reply).toBe('You spent 1200.');
     expect(svc.error()).toBeNull();
+  });
+});
+
+describe('AiFinancialAssistantService streaming', () => {
+  it('streams prose tokens into streamingContent and finalizes into messages', async () => {
+    const { svc } = build();
+    const sse = sseStream();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(sse.response);
+
+    const pending = svc.sendMessage('How much did I spend?');
+    await flush();
+
+    const body = JSON.parse(String((fetchSpy.calls.argsFor(0)[1] as RequestInit).body)) as {
+      stream?: boolean;
+    };
+    expect(body.stream).toBeTrue();
+
+    sse.push(': OPENROUTER PROCESSING\n\n');
+    sse.push('data: {"choices":[{"delta":{"content":"You spent "}}]}\n\n');
+    await flush();
+    expect(svc.streamingContent()).toBe('You spent ');
+    expect(svc.isLoading()).toBeTrue();
+
+    sse.push('data: {"choices":[{"delta":{"content":"₹1200."}}]}\n\n');
+    await flush();
+    expect(svc.streamingContent()).toBe('You spent ₹1200.');
+
+    sse.push('data: [DONE]\n\n');
+    sse.close();
+
+    const reply = await pending;
+    expect(reply).toBe('You spent ₹1200.');
+    expect(svc.streamingContent()).toBe('');
+    expect(svc.isLoading()).toBeFalse();
+    expect(svc.messages()).toHaveSize(2);
+    expect(svc.messages()[1].content).toBe('You spent ₹1200.');
+  });
+
+  it('assembles streamed tool_calls fragments into a confirmation card', async () => {
+    const { svc, executor } = build();
+    const sse = sseStream();
+    spyOn(globalThis, 'fetch').and.resolveTo(sse.response);
+
+    const pending = svc.sendMessage('Recharge Game wallet with 200');
+    await flush();
+
+    sse.push(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-9","type":"function","function":{"name":"wallet_recharge","arguments":""}}]}}]}\n\n',
+    );
+    sse.push(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"wallet\\":\\"Game"}}]}}]}\n\n',
+    );
+    sse.push(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":" wallet\\",\\"amount\\":200}"}}]}}]}\n\n',
+    );
+    sse.push('data: [DONE]\n\n');
+    sse.close();
+
+    await pending;
+    expect(executor.preview).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        id: 'call-9',
+        name: 'wallet_recharge',
+        arguments: { wallet: 'Game wallet', amount: 200 },
+      }),
+    );
+    expect(svc.pendingActionId()).toBe('action-1');
+    expect(svc.streamingContent()).toBe('');
+  });
+
+  it('buffers JSON-fallback tool intents without flashing raw JSON to streamingContent', async () => {
+    const { svc, executor } = build();
+    const sse = sseStream();
+    spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'unknown parameter: tools' }, 400)),
+      Promise.resolve(sse.response),
+    );
+
+    const pending = svc.sendMessage('Create a Travel wallet');
+    await flush();
+
+    sse.push('data: {"choices":[{"delta":{"content":"{\\"tool\\":\\"create_wallet\\","}}]}\n\n');
+    await flush();
+    expect(svc.streamingContent()).toBe('');
+
+    sse.push(
+      'data: {"choices":[{"delta":{"content":"\\"arguments\\":{\\"name\\":\\"Travel\\"}}"}}]}\n\n',
+    );
+    sse.push('data: [DONE]\n\n');
+    sse.close();
+
+    await pending;
+    expect(executor.preview).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        name: 'create_wallet',
+        arguments: { name: 'Travel' },
+      }),
+    );
+    expect(svc.pendingActionId()).toBe('action-1');
+    expect(svc.streamingContent()).toBe('');
+  });
+
+  it('surfaces mid-stream rate-limit errors cleanly and clears streamingContent', async () => {
+    const { svc } = build();
+    const sse = sseStream();
+    spyOn(globalThis, 'fetch').and.resolveTo(sse.response);
+
+    const pending = svc.sendMessage('hi');
+    await flush();
+
+    sse.push('data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n');
+    await flush();
+    expect(svc.streamingContent()).toBe('Hello');
+
+    sse.push('data: {"error":{"code":429,"message":"Rate limit exceeded"}}}\n\n');
+    sse.close();
+
+    await expectAsync(pending).toBeRejectedWithError(/rate-limiting/);
+    expect(svc.streamingContent()).toBe('');
+    expect(svc.isLoading()).toBeFalse();
+    expect(svc.error()).toMatch(/rate-limiting/);
+  });
+});
+
+describe('AiFinancialAssistantService Gemini provider', () => {
+  it('uses x-goog-api-key, streams visible tokens, and preserves thoughtSignature across confirm', async () => {
+    const { svc, executor } = build({
+      aiProvider: 'gemini',
+      apiKey: 'AQ.test-gemini-key',
+      aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      aiModel: 'gemini-3.5-flash-lite',
+    });
+
+    const firstSse = sseStream();
+    const secondSse = sseStream();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(firstSse.response),
+      Promise.resolve(secondSse.response),
+    );
+
+    const pendingTurn = svc.sendMessage('Recharge Game wallet with 200');
+    await flush();
+
+    const [firstUrl, firstInit] = fetchSpy.calls.argsFor(0) as [string, RequestInit];
+    expect(firstUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse',
+    );
+    const firstHeaders = firstInit.headers as Record<string, string>;
+    expect(firstHeaders['x-goog-api-key']).toBe('AQ.test-gemini-key');
+    expect(firstHeaders['Authorization']).toBeUndefined();
+
+    const firstBody = JSON.parse(String(firstInit.body)) as {
+      systemInstruction?: { parts?: unknown[] };
+      tools?: Array<{ functionDeclarations?: Array<{ parameters?: Record<string, unknown> }> }>;
+    };
+    expect(firstBody.systemInstruction?.parts?.length).toBeGreaterThan(0);
+    expect(
+      firstBody.tools?.[0]?.functionDeclarations?.every(
+        (fn) => fn.parameters && !('additionalProperties' in fn.parameters),
+      ),
+    ).toBeTrue();
+
+    firstSse.push(
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"thinking..."}]}}]}\n\n',
+    );
+    await flush();
+    expect(svc.streamingContent()).toBe('');
+
+    firstSse.push(
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"wallet_recharge","args":{"wallet":"Game wallet","amount":200}},"thoughtSignature":"sig-123"}]},"finishReason":"STOP"}]}\n\n',
+    );
+    firstSse.close();
+    await pendingTurn;
+
+    expect(executor.preview).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        name: 'wallet_recharge',
+        arguments: { wallet: 'Game wallet', amount: 200 },
+      }),
+    );
+    expect(svc.pendingActionId()).toBe('action-1');
+
+    const confirmPending = svc.confirmAction('action-1');
+    await flush();
+
+    secondSse.push(
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Recharged "}]} }]}\n\n',
+    );
+    await flush();
+    expect(svc.streamingContent()).toBe('Recharged ');
+
+    secondSse.push(
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Game wallet."}]},"finishReason":"STOP"}]}\n\n',
+    );
+    secondSse.close();
+    await confirmPending;
+
+    const secondBody = JSON.parse(String((fetchSpy.calls.argsFor(1)[1] as RequestInit).body)) as {
+      contents: Array<{ role: string; parts: Array<Record<string, unknown>> }>;
+    };
+    const modelTurn = secondBody.contents.find((c) => c.role === 'model');
+    expect(modelTurn?.parts.some((p) => p['thoughtSignature'] === 'sig-123')).toBeTrue();
+    const fnRespTurn = secondBody.contents.find((c) =>
+      c.parts.some((p) => 'functionResponse' in p),
+    );
+    expect(fnRespTurn?.parts[0]['functionResponse']).toEqual(
+      jasmine.objectContaining({ name: 'wallet_recharge' }),
+    );
+    expect(svc.messages()[2].content).toBe('Recharged Game wallet.');
+  });
+
+  it('fails over immediately from Gemini (0) to OpenRouter on 429 and remembers cooldown', async () => {
+    const { svc } = build({
+      defaultAiProvider: 0,
+      geminiApiKey: 'AQ.gemini-key',
+      geminiModel: 'gemini-3.5-flash-lite',
+      apiKey: 'or-backup-key',
+      aiBaseUrl: 'https://openrouter.ai/api/v1',
+      aiModel: 'openai/gpt-4o-mini',
+    });
+
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: { code: 429, message: 'quota exhausted' } }, 429)),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'From OpenRouter.' } }] })),
+      Promise.resolve(jsonResponse({ choices: [{ message: { content: 'Second turn direct.' } }] })),
+    );
+
+    const firstReply = await svc.sendMessage('hello');
+    expect(firstReply).toBe('From OpenRouter.');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.calls.argsFor(0)[0])).toContain('generativelanguage.googleapis.com');
+    expect(String(fetchSpy.calls.argsFor(1)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+    expect(svc.error()).toBeNull();
+
+    // During Gemini's cooldown, the next turn starts on OpenRouter directly.
+    const secondReply = await svc.sendMessage('again');
+    expect(secondReply).toBe('Second turn direct.');
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(String(fetchSpy.calls.argsFor(2)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+  });
+
+  it('fails over from OpenRouter (1) to Gemini on 429 and keeps Gemini native tools enabled', async () => {
+    const { svc, executor } = build({
+      defaultAiProvider: 1,
+      apiKey: 'or-primary-key',
+      aiBaseUrl: 'https://openrouter.ai/api/v1',
+      aiModel: 'nvidia/nemotron',
+      geminiApiKey: 'AQ.gemini-backup',
+      geminiModel: 'gemini-3.5-flash-lite',
+    });
+
+    const fetchSpy = spyOn(globalThis, 'fetch').and.returnValues(
+      Promise.resolve(jsonResponse({ error: 'rate limit' }, 429)),
+      Promise.resolve(
+        jsonResponse({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'create_wallet', args: { name: 'Backup' } } }],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+      ),
+    );
+
+    await svc.sendMessage('Create Backup wallet');
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.calls.argsFor(0)[0])).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+    expect(String(fetchSpy.calls.argsFor(1)[0])).toContain('generativelanguage.googleapis.com');
+    expect(executor.preview).toHaveBeenCalledWith(
+      jasmine.objectContaining({ name: 'create_wallet', arguments: { name: 'Backup' } }),
+    );
   });
 });
 

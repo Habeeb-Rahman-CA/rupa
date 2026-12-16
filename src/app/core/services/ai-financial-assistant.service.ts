@@ -5,14 +5,22 @@ import {
   CHAT_TOOL_SPECS,
   ChatToolCall,
   FALLBACK_ACTION_INSTRUCTIONS,
+  OPENAI_CHAT_TOOLS,
   PendingChatAction,
   billToTransactionCall,
 } from './ai-chat-tools';
+import {
+  GeminiResponsePayload,
+  geminiEndpoint,
+  geminiHeaders,
+  parseGeminiCandidate,
+  toGeminiChatPayload,
+} from './gemini-api';
+import { AiFailoverService, AiTarget } from './ai-failover.service';
 import { AiChatToolExecutorService } from './ai-chat-tool-executor.service';
 import { AiConsentService } from './ai-consent.service';
 import { AiFinancialContextService, FinancialSnapshot } from './ai-financial-context.service';
-import { AiKeyVaultService } from './ai-key-vault.service';
-import { AppSettingsService } from './app-settings.service';
+import { AiProviderKind, AppSettingsService } from './app-settings.service';
 import { AuthService } from './auth.service';
 import { CategoriesService } from './categories.service';
 import { SupabaseService } from './supabase.service';
@@ -84,6 +92,7 @@ interface ProviderMessage {
   content: string | null;
   tool_calls?: ProviderToolCall[];
   tool_call_id?: string;
+  geminiParts?: unknown[];
 }
 
 interface ProviderToolCall {
@@ -96,6 +105,7 @@ interface ProviderToolCall {
 interface ModelReply {
   content: string;
   toolCalls: ChatToolCall[];
+  geminiParts?: unknown[];
 }
 
 /** State kept while a prepared change waits for the user's confirmation. */
@@ -134,13 +144,9 @@ const MAX_TOOL_ROUNDS = 5;
 /** Appended to the system prompt for the single empty-reply retry. */
 const EMPTY_REPLY_NUDGE =
   'Never reply with an empty message: always write a short plain-text answer, or a single JSON action object.';
-/** Backoff when the provider sends no `Retry-After` (doubles each attempt). */
-const RETRY_BASE_MS = 2000;
 const MAX_BACKOFF_MS = 8000;
 /** Longest we will wait silently behind a rate limit before failing fast. */
 const MAX_RATE_WAIT_MS = 20000;
-/** How long a single 429 holds back the following request. */
-const MAX_RATE_HOLD_MS = 60000;
 
 const SYSTEM_PROMPT = [
   "You are rūpa's financial assistant inside a personal expense tracker.",
@@ -296,7 +302,7 @@ const SAVINGS_TASK =
 export class AiFinancialAssistantService {
   private readonly appSettings = inject(AppSettingsService);
   private readonly consent = inject(AiConsentService);
-  private readonly vault = inject(AiKeyVaultService);
+  private readonly failover = inject(AiFailoverService);
   private readonly context = inject(AiFinancialContextService);
   private readonly auth = inject(AuthService);
   private readonly supabase = inject(SupabaseService);
@@ -309,18 +315,18 @@ export class AiFinancialAssistantService {
   private readonly _messages = signal<AiChatMessage[]>([]);
   private readonly _activeConversationId = signal<string | null>(null);
   private readonly _isLoading = signal(false);
+  private readonly _streamingContent = signal('');
   private readonly _error = signal<string | null>(null);
 
   readonly conversations = this._conversations.asReadonly();
   readonly messages = this._messages.asReadonly();
   readonly activeConversationId = this._activeConversationId.asReadonly();
   readonly isLoading = this._isLoading.asReadonly();
+  readonly streamingContent = this._streamingContent.asReadonly();
   readonly error = this._error.asReadonly();
 
-  /** True only when a provider key is available AND AI usage was consented to. */
-  readonly configured = computed(
-    () => !!this.appSettings.aiApiKey().trim() && this.consent.granted(),
-  );
+  /** True only when at least one provider key is available AND AI usage was consented to. */
+  readonly configured = computed(() => this.failover.hasConfiguredKey() && this.consent.granted());
 
   /**
    * Id of the change waiting on a confirmation card, or null. The composer
@@ -338,15 +344,14 @@ export class AiFinancialAssistantService {
   /** The in-flight tool round (conversation + request to replay on confirm). */
   private pendingRound: PendingToolRound | null = null;
   /**
-   * False once the provider rejected the `tools` array — the session then
-   * falls back to strict-JSON intents instead of native tool calling.
+   * False once a provider rejected the `tools` array — tracked per provider
+   * kind so an OpenRouter JSON fallback never disables native tools on Gemini.
    */
-  private toolsSupported = true;
-  /**
-   * Epoch ms until which requests are held back after a 429, so a multi-round
-   * tool turn never burns a quota that is already exhausted.
-   */
-  private rateLimitedUntil = 0;
+  private readonly toolsSupportedByKind: Record<AiProviderKind, boolean> = {
+    gemini: true,
+    openai: true,
+  };
+  private lastTargetKind: AiProviderKind = 'openai';
 
   /** Threads/messages that only exist on this device (failed or pending writes). */
   private readonly localMessages = new Map<string, AiChatMessage[]>();
@@ -437,6 +442,7 @@ export class AiFinancialAssistantService {
   async loadConversation(id: string): Promise<void> {
     this.dropPendingRound();
     this._activeConversationId.set(id);
+    this._streamingContent.set('');
     this._error.set(null);
     const localRows = this.localMessages.get(id);
     this._messages.set(localRows ?? []);
@@ -501,6 +507,7 @@ export class AiFinancialAssistantService {
     this.dropPendingRound();
     this._activeConversationId.set(null);
     this._messages.set([]);
+    this._streamingContent.set('');
     this._error.set(null);
   }
 
@@ -542,6 +549,7 @@ export class AiFinancialAssistantService {
       this._error.set(message);
       throw err instanceof Error ? err : new Error(message);
     } finally {
+      this._streamingContent.set('');
       this._isLoading.set(false);
     }
   }
@@ -670,19 +678,47 @@ export class AiFinancialAssistantService {
     if (!action || action.status !== 'pending') return;
 
     this._error.set(null);
+    this._streamingContent.set('');
     this._isLoading.set(true);
     this.updateAction(actionId, { status: 'executing' });
+    let resultText: string;
     try {
       this.requireConfigured();
       this.assertOnline();
 
-      const resultText = await this.executor.execute(action);
+      resultText = await this.executor.execute(action);
       this.updateAction(actionId, { status: 'done' });
       // The snapshot is cached — refresh it so the next question sees the
       // data this change just wrote.
       await this.context.build(true);
       this.pendingRound = null;
+    } catch (err) {
+      const message = errText(err, 'Could not save that change.');
+      this.updateAction(actionId, { status: 'failed', error: message });
+      this.pendingRound = null;
 
+      const request: ProviderMessage[] = [
+        ...round.request,
+        ...round.calls.map((call) =>
+          this.toolOutcome(call, {
+            ok: false,
+            error: message,
+            instruction:
+              'Explain this error to the user in plain text; do not repeat the failed action.',
+          }),
+        ),
+      ];
+      try {
+        await this.driveToolLoop(request, round.conversationId, 1);
+      } catch (replyErr) {
+        this._error.set(errText(replyErr, 'The AI service is not available right now.'));
+      }
+      this._streamingContent.set('');
+      this._isLoading.set(false);
+      return;
+    }
+
+    try {
       const request: ProviderMessage[] = [
         ...round.request,
         ...round.calls.map((call, index) =>
@@ -699,21 +735,11 @@ export class AiFinancialAssistantService {
       ];
       await this.driveToolLoop(request, round.conversationId, 1);
     } catch (err) {
-      const message = errText(err, 'Could not save that change.');
-      this.updateAction(actionId, { status: 'failed', error: message });
-      this._error.set(message);
-      this.pendingRound = null;
-
-      const request: ProviderMessage[] = [
-        ...round.request,
-        ...round.calls.map((call) => this.toolOutcome(call, { ok: false, error: message })),
-      ];
-      try {
-        await this.driveToolLoop(request, round.conversationId, 1);
-      } catch {
-        // The error banner already explains what went wrong.
-      }
+      this._error.set(
+        `Saved (${resultText}), but ${errText(err, 'the AI service is not available right now.')}`,
+      );
     } finally {
+      this._streamingContent.set('');
       this._isLoading.set(false);
     }
   }
@@ -727,6 +753,7 @@ export class AiFinancialAssistantService {
     if (!action || action.status !== 'pending') return;
 
     this._error.set(null);
+    this._streamingContent.set('');
     this._isLoading.set(true);
     this.updateAction(actionId, { status: 'cancelled' });
     this.pendingRound = null;
@@ -745,6 +772,7 @@ export class AiFinancialAssistantService {
     } catch {
       // Nothing was written; a failed follow-up reply is not worth a banner.
     } finally {
+      this._streamingContent.set('');
       this._isLoading.set(false);
     }
   }
@@ -763,7 +791,7 @@ export class AiFinancialAssistantService {
     request: ProviderMessage[],
     conversationId: string,
     startRound: number,
-    seed?: { content: string; toolCalls: ChatToolCall[] },
+    seed?: ModelReply,
   ): Promise<string> {
     let current = request;
     /** Last preview rejection — shown to the user if the loop runs out. */
@@ -771,16 +799,19 @@ export class AiFinancialAssistantService {
     const attempted: string[] = [];
 
     for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
-      const { content, toolCalls } =
-        round === startRound && seed ? seed : await this.callModel(current, true);
+      this._streamingContent.set('');
+      const { content, toolCalls, geminiParts } =
+        round === startRound && seed ? seed : await this.callModel(current, true, true, true);
 
       if (toolCalls.length === 0) {
         const text = content.trim();
+        this._streamingContent.set('');
         this.appendAssistant(conversationId, text);
         void this.touchConversation(conversationId);
         return text;
       }
 
+      this._streamingContent.set('');
       // Preview EVERY call in this response: the model often puts a whole
       // request ("add utility, transport, health and housing") in one
       // reply, and the user confirms the batch with a single card instead
@@ -810,7 +841,7 @@ export class AiFinancialAssistantService {
         });
         current = [
           ...current,
-          this.toolEcho(content, [call]),
+          this.toolEcho(content, [call], geminiParts),
           this.toolOutcome(call, {
             ok: false,
             error: message,
@@ -827,7 +858,7 @@ export class AiFinancialAssistantService {
       this.appendAssistant(conversationId, content.trim() || prompt, action);
       this.pendingRound = {
         conversationId,
-        request: [...current, this.toolEcho(content, toolCalls)],
+        request: [...current, this.toolEcho(content, toolCalls, geminiParts)],
         calls: toolCalls,
         actionId: action.id,
       };
@@ -881,8 +912,14 @@ export class AiFinancialAssistantService {
    * provider that already rejected the `tools` array is what turns the next
    * reply into an empty response.
    */
-  private toolEcho(content: string, calls: ChatToolCall[]): ProviderMessage {
-    if (this.toolsSupported) return assistantToolMessage(content, calls);
+  private toolEcho(
+    content: string,
+    calls: ChatToolCall[],
+    geminiParts?: unknown[],
+  ): ProviderMessage {
+    if (this.toolsSupportedByKind[this.lastTargetKind]) {
+      return assistantToolMessage(content, calls, geminiParts);
+    }
     const intents = calls.map((call) => ({ tool: call.name, arguments: call.arguments ?? {} }));
     return {
       role: 'assistant',
@@ -892,7 +929,7 @@ export class AiFinancialAssistantService {
 
   /** The tool outcome the model reads after the user confirms or cancels. */
   private toolOutcome(call: ChatToolCall, result: Record<string, unknown>): ProviderMessage {
-    if (this.toolsSupported) return toolResultMessage(call, result);
+    if (this.toolsSupportedByKind[this.lastTargetKind]) return toolResultMessage(call, result);
     return { role: 'user', content: `Action result: ${JSON.stringify(result)}` };
   }
 
@@ -999,7 +1036,7 @@ export class AiFinancialAssistantService {
         'Allow rūpa to send your questions to the AI provider before using the assistant.',
       );
     }
-    if (!this.appSettings.aiApiKey().trim()) {
+    if (!this.failover.hasConfiguredKey()) {
       throw new Error(
         'The AI assistant is not configured yet. Add an AI provider key in Settings.',
       );
@@ -1173,70 +1210,169 @@ export class AiFinancialAssistantService {
     messages: ProviderMessage[],
     wantTools: boolean,
     allowNudge = true,
+    stream = false,
   ): Promise<ModelReply> {
     this.requireConfigured();
     this.assertOnline();
 
-    const useTools = wantTools && this.toolsSupported;
-    const payloadMessages = !useTools && wantTools ? withActionFallback(messages) : messages;
+    const targets = this.failover.resolveTargets(DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL);
+    if (targets.length === 0) {
+      throw new Error(
+        'The AI assistant is not configured yet. Add an AI provider key in Settings.',
+      );
+    }
 
-    const apiKey = this.appSettings.aiApiKey().trim();
-    const model = this.appSettings.aiModel() || DEFAULT_AI_MODEL;
-    const baseUrl = (this.appSettings.aiBaseUrl() || DEFAULT_AI_BASE_URL).replace(/\/+$/, '');
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const hasFallback = i < targets.length - 1;
+      try {
+        const reply = await this.callTarget(
+          target,
+          messages,
+          wantTools,
+          allowNudge,
+          stream,
+          hasFallback,
+        );
+        this.failover.clearCooldown(target.kind);
+        return reply;
+      } catch (err) {
+        if (err instanceof FailoverError && hasFallback) {
+          console.warn('AI provider unavailable — failing over to backup provider', {
+            from: target.kind,
+            to: targets[i + 1].kind,
+            reason: err.message,
+          });
+          this._streamingContent.set('');
+          continue;
+        }
+        throw err;
+      }
+    }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      ...(this.appSettings.aiHeaders() ?? {}),
-    };
-    const payload: Record<string, unknown> = { model, messages: payloadMessages };
-    if (useTools) payload['tools'] = CHAT_TOOL_SPECS;
+    throw new Error('The AI service is not available right now. Please try again in a minute.');
+  }
+
+  private async callTarget(
+    target: AiTarget,
+    messages: ProviderMessage[],
+    wantTools: boolean,
+    allowNudge: boolean,
+    stream: boolean,
+    hasFallback: boolean,
+  ): Promise<ModelReply> {
+    this.lastTargetKind = target.kind;
+    const gemini = target.kind === 'gemini';
+    const useTools = wantTools && this.toolsSupportedByKind[target.kind];
+    const baseMessages =
+      !useTools && wantTools ? normalizeMessagesForJsonFallback(messages) : messages;
+    const payloadMessages =
+      !useTools && wantTools ? withActionFallback(baseMessages) : baseMessages;
+
+    const endpoint = gemini
+      ? geminiEndpoint(target.baseUrl, target.model, stream)
+      : `${target.baseUrl}/chat/completions`;
+    const headers: Record<string, string> = gemini
+      ? geminiHeaders(target.apiKey, target.headers)
+      : {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${target.apiKey}`,
+          ...(target.headers ?? {}),
+        };
+    const payload: Record<string, unknown> = gemini
+      ? toGeminiChatPayload(payloadMessages, useTools ? CHAT_TOOL_SPECS : undefined, !wantTools)
+      : {
+          model: target.model,
+          messages: payloadMessages,
+          ...(useTools ? { tools: OPENAI_CHAT_TOOLS } : {}),
+          ...(stream ? { stream: true } : {}),
+        };
 
     const response = await this.postChat(
-      `${baseUrl}/chat/completions`,
+      target.kind,
+      endpoint,
       headers,
       JSON.stringify(payload),
+      hasFallback,
     );
 
     if (!response.ok) {
       if (response.status === 400 && useTools) {
-        // The provider does not accept the `tools` array (or our schema) —
-        // fall back for the rest of this session rather than failing the
-        // user's message. The body is logged (key redacted) so the reason is
-        // visible in the console.
         const body = this.redact(await response.text());
         console.warn('AI provider rejected the tools payload — using JSON fallback', {
-          model,
+          provider: target.kind,
+          model: target.model,
           body: body.slice(0, 600),
         });
-        this.toolsSupported = false;
-        return this.callModel(messages, wantTools);
+        this.toolsSupportedByKind[target.kind] = false;
+        return this.callTarget(target, messages, wantTools, allowNudge, stream, hasFallback);
+      }
+      if (response.status === 400 && stream) {
+        void response.body?.cancel();
+        return this.callTarget(target, messages, wantTools, allowNudge, false, hasFallback);
       }
       const body = this.redact(await response.text());
-      if (response.status === 429 || response.status === 503) {
-        console.warn('AI provider is rate-limiting or overloaded', {
-          model,
+      if (this.failover.isFailoverStatus(response.status)) {
+        this.failover.markBusy(target.kind, response.status, response.headers.get('retry-after'));
+        console.warn('AI provider is rate-limiting or unavailable', {
+          provider: target.kind,
+          model: target.model,
           status: response.status,
           body: body.slice(0, 300),
         });
-        throw new Error(providerBusyMessage(response.status));
+        const msg =
+          response.status === 402
+            ? 'The AI service quota has been reached. Please check your provider plan or try again later.'
+            : providerBusyMessage(response.status);
+        if (hasFallback) throw new FailoverError(msg);
+        throw new Error(msg);
       }
       throw new Error(`AI provider error (${response.status} ${response.statusText}): ${body}`);
     }
 
-    const data = (await response.json()) as {
-      choices?: Array<{
-        message?: Record<string, unknown>;
-        text?: unknown;
-        finish_reason?: unknown;
-      }>;
-    };
-    const choice = data?.choices?.[0];
-    const message = choice?.message ?? {};
-    const content = normalizeContent(message['content'] ?? choice?.['text']);
-    const toolCalls = parseToolCalls(message['tool_calls'] ?? message['function_call']);
-    const finishReason =
-      typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
+    let content: string;
+    let toolCalls: ChatToolCall[];
+    let finishReason: string | undefined;
+    let geminiParts: unknown[] | undefined;
+    let unexpectedShape = false;
+    let choiceCount = 0;
+    let messageKeys: string[] = [];
+
+    if (stream && isEventStream(response) && response.body) {
+      const streamed = gemini
+        ? await this.readGeminiStream(response.body, target.kind, hasFallback)
+        : await this.readStream(response.body, target.kind, hasFallback);
+      content = streamed.content;
+      toolCalls = streamed.toolCalls;
+      finishReason = streamed.finishReason;
+      geminiParts = streamed.geminiParts;
+    } else if (gemini) {
+      const data = (await response.json()) as GeminiResponsePayload;
+      if (data.error) {
+        this.throwStreamError(data.error.code, data.error.message, target.kind, hasFallback);
+      }
+      const parsed = parseGeminiCandidate(data);
+      content = parsed.rawText.trim();
+      toolCalls = parsed.toolCalls;
+      finishReason = parsed.finishReason;
+      geminiParts = parsed.rawParts;
+    } else {
+      const data = (await response.json()) as {
+        choices?: Array<{
+          message?: Record<string, unknown>;
+          text?: unknown;
+          finish_reason?: unknown;
+        }>;
+      };
+      choiceCount = Array.isArray(data?.choices) ? data.choices.length : 0;
+      const choice = data?.choices?.[0];
+      const message = choice?.message ?? {};
+      messageKeys = Object.keys(message);
+      content = normalizeContent(message['content'] ?? choice?.['text']);
+      toolCalls = parseToolCalls(message['tool_calls'] ?? message['function_call']);
+      finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
+      unexpectedShape = choiceCount === 0 || messageKeys.length === 0;
+    }
 
     if (toolCalls.length === 0 && wantTools && !useTools) {
       const intents = intentsFromJson(content);
@@ -1244,32 +1380,36 @@ export class AiFinancialAssistantService {
     }
 
     if (!content && toolCalls.length === 0 && wantTools && useTools) {
-      // The provider accepted the `tools` array but answered with neither
-      // text nor a tool call we could read (content in an unexpected shape,
-      // an empty choice, a blocked prompt, …). Rather than failing the user's
-      // message, drop to the strict-JSON path for the rest of this session —
-      // one retry, no loop, because the second pass runs with `useTools` false.
       console.warn(
         'AI provider returned no usable reply for a tools request — using JSON fallback',
         {
-          model,
-          choices: Array.isArray(data?.choices) ? data.choices.length : 0,
-          keys: Object.keys(message),
+          provider: target.kind,
+          model: target.model,
+          choices: choiceCount,
+          keys: unexpectedShape ? messageKeys : ['streamed'],
           finishReason,
         },
       );
-      this.toolsSupported = false;
-      return this.callModel(messages, wantTools);
+      this.toolsSupportedByKind[target.kind] = false;
+      this._streamingContent.set('');
+      return this.callTarget(target, messages, wantTools, allowNudge, stream, hasFallback);
     }
 
     if (!content && toolCalls.length === 0 && wantTools && allowNudge) {
-      // Still nothing: ask once, in the system prompt, for plain text. A
-      // single bounded nudge — never a loop.
       console.warn('AI provider returned an empty reply — retrying with a plain-text nudge', {
-        model,
+        provider: target.kind,
+        model: target.model,
         finishReason,
       });
-      return this.callModel(withSystemNote(messages, EMPTY_REPLY_NUDGE), wantTools, false);
+      this._streamingContent.set('');
+      return this.callTarget(
+        target,
+        withSystemNote(messages, EMPTY_REPLY_NUDGE),
+        wantTools,
+        false,
+        stream,
+        hasFallback,
+      );
     }
 
     if (!content && toolCalls.length === 0) {
@@ -1279,7 +1419,195 @@ export class AiFinancialAssistantService {
         }. Please try again, or check the model set in Settings.`,
       );
     }
-    return { content, toolCalls };
+    return { content, toolCalls, ...(geminiParts?.length ? { geminiParts } : {}) };
+  }
+
+  private pushStreamingPreview(rawText: string): void {
+    const visible = rawText.trimStart();
+    if (
+      visible &&
+      !visible.startsWith('{') &&
+      !visible.startsWith('[') &&
+      !visible.startsWith('```')
+    ) {
+      this._streamingContent.set(visible);
+    }
+  }
+
+  private throwStreamError(
+    code: unknown,
+    message: string | undefined,
+    kind: AiProviderKind,
+    hasFallback: boolean,
+  ): never {
+    const numeric = typeof code === 'number' ? code : 0;
+    if (this.failover.isFailoverStatus(numeric)) {
+      this.failover.markBusy(kind, numeric);
+      const errMsg =
+        numeric === 402
+          ? 'The AI service quota has been reached. Please check your provider plan or try again later.'
+          : providerBusyMessage(numeric);
+      if (hasFallback) throw new FailoverError(errMsg);
+      throw new Error(errMsg);
+    }
+    throw new Error(this.redact(message || 'The AI service returned an error while replying.'));
+  }
+
+  /**
+   * Consumes a native Gemini `streamGenerateContent?alt=sse` response,
+   * streaming visible text while preserving `rawParts` (`thoughtSignature`).
+   */
+  private async readGeminiStream(
+    body: ReadableStream<Uint8Array>,
+    kind: AiProviderKind,
+    hasFallback: boolean,
+  ): Promise<{
+    content: string;
+    toolCalls: ChatToolCall[];
+    finishReason?: string;
+    geminiParts?: unknown[];
+  }> {
+    let rawText = '';
+    const toolCalls: ChatToolCall[] = [];
+    const rawParts: unknown[] = [];
+    let finishReason: string | undefined;
+
+    await this.consumeSse(body, (payload) => {
+      let chunk: GeminiResponsePayload;
+      try {
+        chunk = JSON.parse(payload) as GeminiResponsePayload;
+      } catch {
+        return;
+      }
+      if (chunk.error) {
+        this.throwStreamError(chunk.error.code, chunk.error.message, kind, hasFallback);
+      }
+
+      const parsed = parseGeminiCandidate(chunk);
+      if (parsed.finishReason) finishReason = parsed.finishReason;
+      if (parsed.rawText) {
+        rawText += parsed.rawText;
+        this.pushStreamingPreview(rawText);
+      }
+      if (parsed.toolCalls.length) toolCalls.push(...parsed.toolCalls);
+      if (parsed.rawParts.length) rawParts.push(...parsed.rawParts);
+    });
+
+    return { content: rawText.trim(), toolCalls, finishReason, geminiParts: rawParts };
+  }
+
+  /**
+   * Consumes an OpenAI-compatible Server-Sent Events (`text/event-stream`)
+   * response body, updating `streamingContent` incrementally for prose replies
+   * while buffering potential JSON fallback tool intents until complete.
+   */
+  private async readStream(
+    body: ReadableStream<Uint8Array>,
+    kind: AiProviderKind,
+    hasFallback: boolean,
+  ): Promise<{
+    content: string;
+    toolCalls: ChatToolCall[];
+    finishReason?: string;
+    geminiParts?: unknown[];
+  }> {
+    const toolBuffers = new Map<number, StreamToolCallBuffer>();
+    let rawText = '';
+    let finishReason: string | undefined;
+
+    await this.consumeSse(body, (payload) => {
+      let chunk: StreamChunk;
+      try {
+        chunk = JSON.parse(payload) as StreamChunk;
+      } catch {
+        return;
+      }
+
+      if (chunk.error) {
+        this.throwStreamError(chunk.error.code, chunk.error.message, kind, hasFallback);
+      }
+
+      const choice = chunk.choices?.[0];
+      if (!choice) return;
+      if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+        finishReason = choice.finish_reason;
+      }
+
+      const delta = choice.delta ?? choice.message;
+      const textDelta = extractRawText(delta?.['content'] ?? choice.text);
+      if (textDelta) {
+        rawText += textDelta;
+        this.pushStreamingPreview(rawText);
+      }
+
+      if (delta?.['tool_calls'] !== undefined) {
+        accumulateToolCalls(toolBuffers, delta['tool_calls']);
+      } else if (delta?.['function_call'] !== undefined) {
+        accumulateToolCalls(toolBuffers, delta['function_call']);
+      }
+    });
+
+    return this.finishStream(rawText, toolBuffers, finishReason);
+  }
+
+  /** Reads `data:` SSE payloads until `[DONE]` or EOF. */
+  private async consumeSse(
+    body: ReadableStream<Uint8Array>,
+    onData: (payload: string) => void,
+  ): Promise<void> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    const handleLine = (rawLine: string): boolean => {
+      const line = rawLine.replace(/\r$/, '');
+      if (!line || line.startsWith(':') || !line.startsWith('data:')) return false;
+      const payload = line.slice(5).trim();
+      if (!payload) return false;
+      if (payload === '[DONE]') return true;
+      onData(payload);
+      return false;
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (handleLine(line)) return;
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer) {
+        for (const line of buffer.split('\n')) {
+          if (handleLine(line)) return;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  private finishStream(
+    rawText: string,
+    toolBuffers: Map<number, StreamToolCallBuffer>,
+    finishReason?: string,
+  ): { content: string; toolCalls: ChatToolCall[]; finishReason?: string } {
+    const rawToolCalls = [...toolBuffers.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, entry]) => ({
+        ...(entry.id ? { id: entry.id } : {}),
+        type: 'function',
+        function: { name: entry.name, arguments: entry.arguments },
+      }));
+    return {
+      content: rawText.trim(),
+      toolCalls: parseToolCalls(rawToolCalls),
+      finishReason,
+    };
   }
 
   /** Plain-prose call used by the quick actions (no tools involved). */
@@ -1300,29 +1628,39 @@ export class AiFinancialAssistantService {
    *    message saying how long to wait, rather than hanging the spinner.
    */
   private async postChat(
+    kind: AiProviderKind,
     url: string,
     headers: Record<string, string>,
     body: string,
+    hasFallback: boolean,
   ): Promise<Response> {
-    const maxAttempts = 4;
+    const maxAttempts = hasFallback ? 1 : 4;
     for (let attempt = 1; ; attempt++) {
-      const held = this.rateLimitedUntil - Date.now();
-      if (held > MAX_RATE_WAIT_MS) throw new Error(providerBusyMessage(429));
-      if (held > 0) await sleep(held);
+      if (!hasFallback) {
+        const held = this.failover.cooldownRemainingMs(kind);
+        if (held > MAX_RATE_WAIT_MS) throw new Error(providerBusyMessage(429));
+        if (held > 0) await sleep(held);
+      }
 
-      const response = await fetch(url, { method: 'POST', headers, body });
+      let response: Response;
+      try {
+        response = await fetch(url, { method: 'POST', headers, body });
+      } catch {
+        this.failover.markBusy(kind, 503);
+        const msg = 'The AI service is not reachable right now. Please try again in a moment.';
+        if (hasFallback) throw new FailoverError(msg);
+        throw new Error(msg);
+      }
       if (response.ok) {
-        this.rateLimitedUntil = 0;
+        this.failover.clearCooldown(kind);
         return response;
       }
-      if (response.status !== 429 && response.status !== 503) return response;
+      if (!this.failover.isBusyStatus(response.status)) return response;
 
-      const delayMs = retryDelayMs(response, attempt);
+      const delayMs = this.failover.retryDelayMs(response, attempt);
       if (response.status === 429) {
-        this.rateLimitedUntil = Date.now() + Math.min(delayMs, MAX_RATE_HOLD_MS);
-        if (delayMs > MAX_RATE_WAIT_MS) {
-          // The provider asked us to wait longer than we are willing to
-          // block for — say so now instead of hanging the chat.
+        this.failover.markBusy(kind, 429, response.headers.get('retry-after'));
+        if (!hasFallback && delayMs > MAX_RATE_WAIT_MS) {
           void response.body?.cancel();
           throw new Error(providerBusyMessage(429));
         }
@@ -1331,6 +1669,7 @@ export class AiFinancialAssistantService {
 
       const detail = this.redact(await response.text());
       console.warn('AI provider is busy — retrying', {
+        provider: kind,
         status: response.status,
         attempt,
         delayMs,
@@ -1340,19 +1679,31 @@ export class AiFinancialAssistantService {
     }
   }
 
-  /**
-   * Strips anything resembling the provider key from a provider response
-   * before it can reach the console or the UI. The key itself only ever
-   * lives in memory (decrypted by `AiKeyVaultService` on load).
-   */
+  /** Strips anything resembling a provider key from logs or error banners. */
   private redact(text: string): string {
-    if (!text) return text;
-    const apiKey = this.appSettings.aiApiKey().trim();
-    let out = apiKey ? text.split(apiKey).join('[redacted]') : text;
-    out = out.replace(/enc:v1:[^\s"'<>]+/g, '[redacted]');
-    if (this.vault.isEncrypted(out)) out = '[redacted]';
-    return out;
+    return this.failover.redact(text);
   }
+}
+
+class FailoverError extends Error {}
+
+function normalizeMessagesForJsonFallback(messages: ProviderMessage[]): ProviderMessage[] {
+  return messages.map((msg) => {
+    if (msg.role === 'tool') {
+      return { role: 'user', content: `Action result: ${msg.content ?? '{}'}` };
+    }
+    if (msg.role === 'assistant' && msg.tool_calls?.length) {
+      const intents = msg.tool_calls.map((tc) => ({
+        tool: tc.function.name,
+        arguments: parseToolArguments(tc.function.arguments),
+      }));
+      return {
+        role: 'assistant',
+        content: JSON.stringify(intents.length === 1 ? intents[0] : intents),
+      };
+    }
+    return msg;
+  });
 }
 
 // ----------------------------------------------------------------- helpers
@@ -1367,7 +1718,11 @@ function billScanSummary(extraction: ExtractionResult, category?: string): strin
 }
 
 /** Echoes the model's tool call(s) back in the shape providers expect. */
-function assistantToolMessage(content: string, calls: ChatToolCall[]): ProviderMessage {
+function assistantToolMessage(
+  content: string,
+  calls: ChatToolCall[],
+  geminiParts?: unknown[],
+): ProviderMessage {
   return {
     role: 'assistant',
     content: content || null,
@@ -1376,6 +1731,7 @@ function assistantToolMessage(content: string, calls: ChatToolCall[]): ProviderM
       type: 'function',
       function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
     })),
+    ...(geminiParts?.length ? { geminiParts } : {}),
   };
 }
 
@@ -1436,26 +1792,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** User-facing text for a rate-limited / overloaded provider. */
+/** User-facing text for a rate-limited / unavailable provider. */
 function providerBusyMessage(status: number): string {
-  return status === 503
-    ? 'The AI service is temporarily overloaded. Please try again in a minute.'
-    : 'The AI service is rate-limiting requests right now. Please wait a moment and try again.';
-}
-
-/**
- * How long to wait before the next attempt: the provider's `Retry-After`
- * (seconds or HTTP-date) when present, exponential backoff otherwise.
- */
-function retryDelayMs(response: Response, attempt: number): number {
-  const header = response.headers.get('retry-after');
-  if (header) {
-    const seconds = Number(header);
-    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
-    const date = Date.parse(header);
-    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
-  }
-  return RETRY_BASE_MS * 2 ** (attempt - 1);
+  return status === 429
+    ? 'The AI service is rate-limiting requests right now. Please wait a moment and try again.'
+    : 'The AI service is not available right now. Please try again in a minute.';
 }
 
 /** One line, word-bounded — keeps model-facing errors readable in the chat. */
@@ -1467,15 +1808,66 @@ function shorten(text: string, max = 200): string {
   return `${cut.slice(0, space > 60 ? space : max)}…`;
 }
 
+interface StreamToolCallBuffer {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+interface StreamChunk {
+  error?: { message?: string; code?: unknown };
+  choices?: Array<{
+    delta?: Record<string, unknown>;
+    message?: Record<string, unknown>;
+    text?: unknown;
+    finish_reason?: unknown;
+  }>;
+}
+
+function isEventStream(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
+}
+
+function accumulateToolCalls(buffers: Map<number, StreamToolCallBuffer>, raw: unknown): void {
+  const items = Array.isArray(raw) ? raw : [raw];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as {
+      index?: unknown;
+      id?: unknown;
+      name?: unknown;
+      arguments?: unknown;
+      function?: { name?: unknown; arguments?: unknown } | unknown;
+    };
+    const index =
+      typeof entry.index === 'number' && Number.isInteger(entry.index) ? entry.index : 0;
+    const buf = buffers.get(index) ?? { id: '', name: '', arguments: '' };
+
+    if (typeof entry.id === 'string' && entry.id) buf.id = entry.id;
+
+    const fn =
+      entry.function && typeof entry.function === 'object' && !Array.isArray(entry.function)
+        ? (entry.function as { name?: unknown; arguments?: unknown })
+        : null;
+    const namePart = fn?.name ?? entry.name;
+    if (typeof namePart === 'string') buf.name += namePart;
+
+    const argsPart = fn ? fn.arguments : entry.arguments;
+    if (typeof argsPart === 'string') buf.arguments += argsPart;
+    else if (argsPart && typeof argsPart === 'object') buf.arguments = JSON.stringify(argsPart);
+
+    buffers.set(index, buf);
+  }
+}
+
 /**
- * Reads the reply text out of `message.content`, tolerating the shapes
- * OpenAI-compatible gateways actually use: a plain string, an array of
- * content parts (`[{type:'text', text:'…'}]`), or nothing at all.
+ * Extracts raw text out of `message.content` / `delta.content`, preserving
+ * whitespace so streaming token concatenation never drops spaces.
  */
-function normalizeContent(raw: unknown): string {
-  if (typeof raw === 'string') return raw.trim();
+function extractRawText(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
   if (Array.isArray(raw)) {
-    const text = raw
+    return raw
       .map((part) => {
         if (typeof part === 'string') return part;
         if (part && typeof part === 'object') {
@@ -1485,11 +1877,18 @@ function normalizeContent(raw: unknown): string {
         }
         return '';
       })
-      .join('')
-      .trim();
-    return text;
+      .join('');
   }
   return '';
+}
+
+/**
+ * Reads the reply text out of `message.content`, tolerating the shapes
+ * OpenAI-compatible gateways actually use: a plain string, an array of
+ * content parts (`[{type:'text', text:'…'}]`), or nothing at all.
+ */
+function normalizeContent(raw: unknown): string {
+  return extractRawText(raw).trim();
 }
 
 /**
