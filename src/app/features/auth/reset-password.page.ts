@@ -129,7 +129,12 @@ import { TextFieldComponent } from '../../shared/components/text-field.component
               <div class="error" role="alert" aria-live="polite">{{ errorMessage() }}</div>
             }
 
-            <button type="button" class="submit" [disabled]="!canSubmit() || submitting()" (click)="submit()">
+            <button
+              type="button"
+              class="submit"
+              [disabled]="!canSubmit() || submitting()"
+              (click)="submit()"
+            >
               @if (submitting()) {
                 <div class="submit-loading">
                   <mat-spinner diameter="18" class="submit-spinner" />
@@ -389,8 +394,8 @@ export class ResetPasswordPage implements OnInit {
 
     // A fresh `?code=` link starts a new reset flow — ignore any stored
     // success state from a previous completed reset.
-    const hasFreshCode = typeof window !== 'undefined'
-      && new URL(window.location.href).searchParams.has('code');
+    const hasFreshCode =
+      typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('code');
 
     this.stripAuthParams();
 
@@ -524,7 +529,10 @@ export class ResetPasswordPage implements OnInit {
       url.searchParams.has('error') ||
       url.searchParams.has('error_code') ||
       url.searchParams.has('error_description');
-    const hadHash = url.hash.includes('error') || url.hash.includes('access_denied') || url.hash.includes('otp_expired');
+    const hadHash =
+      url.hash.includes('error') ||
+      url.hash.includes('access_denied') ||
+      url.hash.includes('otp_expired');
     if (!hadSearch && !hadError && !hadHash) return;
     url.searchParams.delete('code');
     url.searchParams.delete('sb_flow_id');
