@@ -480,10 +480,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         min-height: 0; /* scroll inside .body, never grow the page */
         max-height: calc(100vh - 210px); /* fallback bound for auto-height hosts */
         max-height: calc(100dvh - 210px); /* tracks the mobile URL bar */
-        padding: 14px;
-        border-radius: var(--app-radius-lg);
         background: var(--app-canvas);
-        border: 1px solid var(--app-hairline);
         margin-bottom: 16px;
       }
 
