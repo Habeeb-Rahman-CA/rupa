@@ -602,3 +602,47 @@ describe('QuickAddSheetComponent matchCategory', () => {
     expect(comp.newCategoryName()).toBe('');
   });
 });
+
+describe('BillScannerService scanFailureText', () => {
+  /** Pure method — called directly, no provider or network needed. */
+  const scan = (partial: Partial<ExtractionResult>): string | null =>
+    BillScannerService.prototype.scanFailureText.call(null, {
+      title: null,
+      total_amount: null,
+      category_name: null,
+      category_alternatives: [],
+      raw_output: '',
+      latency_ms: 0,
+      parsed_json: null,
+      ...partial,
+    });
+
+  it('returns null when the scan found an amount or a title', () => {
+    expect(scan({ total_amount: '500' })).toBeNull();
+    expect(scan({ title: 'Zomato' })).toBeNull();
+  });
+
+  it('quotes the model reply with its finish reason and image size', () => {
+    const text = scan({
+      raw_output: 'Sorry,  I cannot read this image.',
+      finish_reason: 'stop',
+      image_bytes: 2048,
+    });
+
+    expect(text).toContain('could not be parsed');
+    expect(text).toContain('Sorry, I cannot read this image.');
+    expect(text).toContain('finish_reason=stop');
+    expect(text).toContain('2 KB');
+  });
+
+  it('falls back to the empty-response note and keeps long replies phone-sized', () => {
+    const empty = scan({ raw_output: '', image_bytes: 500 });
+    expect(empty).toContain('(empty response)');
+    expect(empty).toContain('500 B');
+
+    const long = scan({ raw_output: 'x'.repeat(300), finish_reason: 'length' });
+    expect(long).toContain('x'.repeat(140) + '…');
+    expect(long).not.toContain('x'.repeat(141));
+    expect(long).toContain('finish_reason=length');
+  });
+});

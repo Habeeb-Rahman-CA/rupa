@@ -6,6 +6,7 @@ import {
   ChatToolCall,
   FALLBACK_ACTION_INSTRUCTIONS,
   PendingChatAction,
+  billToTransactionCall,
 } from './ai-chat-tools';
 import { AiChatToolExecutorService } from './ai-chat-tool-executor.service';
 import { AiConsentService } from './ai-consent.service';
@@ -13,10 +14,17 @@ import { AiFinancialContextService, FinancialSnapshot } from './ai-financial-con
 import { AiKeyVaultService } from './ai-key-vault.service';
 import { AppSettingsService } from './app-settings.service';
 import { AuthService } from './auth.service';
+import { CategoriesService } from './categories.service';
 import { SupabaseService } from './supabase.service';
-import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './bill-scanner.service';
+import {
+  BillScannerService,
+  DEFAULT_AI_BASE_URL,
+  DEFAULT_AI_MODEL,
+  ExtractionResult,
+} from './bill-scanner.service';
 import { openAiConsent } from '../../shared/components/ai-consent-dialog.component';
 import { errText } from '../../shared/utils/error-utils';
+import { generateUuid } from '../../shared/utils/uuid-utils';
 
 export type AiRole = 'user' | 'assistant' | 'system';
 
@@ -294,6 +302,8 @@ export class AiFinancialAssistantService {
   private readonly supabase = inject(SupabaseService);
   private readonly dialog = inject(MatDialog);
   private readonly executor = inject(AiChatToolExecutorService);
+  private readonly billScanning = inject(BillScannerService);
+  private readonly categories = inject(CategoriesService);
 
   private readonly _conversations = signal<AiConversation[]>([]);
   private readonly _messages = signal<AiChatMessage[]>([]);
@@ -521,24 +531,7 @@ export class AiFinancialAssistantService {
       this.requireConfigured();
       this.assertOnline();
 
-      const conversation = await this.ensureConversation(text);
-      const userMessage: AiChatMessage = {
-        id: `${LOCAL_PREFIX}msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        conversationId: conversation.id,
-        role: 'user',
-        content: text,
-        createdAt: new Date().toISOString(),
-        local: true,
-      };
-      this.appendMessage(userMessage);
-
-      const snapshot = await this.context.build();
-      const request: ProviderMessage[] = [
-        { role: 'system', content: this.systemPrompt() },
-        { role: 'user', content: this.snapshotUserMessage(snapshot) },
-        ...this.historyForAi(),
-      ];
-
+      const { conversation, request } = await this.buildRequest(text);
       const reply = await this.driveToolLoop(request, conversation.id, 0);
 
       // Best-effort bookkeeping: bump updated_at (and the seeded title).
@@ -551,6 +544,118 @@ export class AiFinancialAssistantService {
     } finally {
       this._isLoading.set(false);
     }
+  }
+
+  /**
+   * Starts a turn: ensures there is a conversation, records the user's
+   * message in the thread, and builds the provider request (system prompt +
+   * fresh snapshot + recent history). Shared by typed messages and bill
+   * uploads so both land in the conversation identically.
+   */
+  private async buildRequest(text: string): Promise<{
+    conversation: { id: string; title?: string };
+    request: ProviderMessage[];
+  }> {
+    const conversation = await this.ensureConversation(text);
+    const userMessage: AiChatMessage = {
+      id: `${LOCAL_PREFIX}msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      conversationId: conversation.id,
+      role: 'user',
+      content: text,
+      createdAt: new Date().toISOString(),
+      local: true,
+    };
+    this.appendMessage(userMessage);
+
+    const snapshot = await this.context.build();
+    const request: ProviderMessage[] = [
+      { role: 'system', content: this.systemPrompt() },
+      { role: 'user', content: this.snapshotUserMessage(snapshot) },
+      ...this.historyForAi(),
+    ];
+    return { conversation, request };
+  }
+
+  /**
+   * Scans an uploaded bill image and turns it straight into the standard
+   * confirmation card: the parsed fields become one `add_transaction` call
+   * that goes through the same preview → confirm → write path as any other
+   * change. The image itself never becomes part of the conversation — only
+   * the extracted text does — and nothing is written until the user taps
+   * Confirm, exactly like a typed request.
+   */
+  async scanBill(file: File): Promise<void> {
+    if (this._isLoading()) return;
+    if (this.pendingActionId()) {
+      this._error.set('Confirm or cancel the pending change before scanning another bill.');
+      return;
+    }
+
+    this._error.set(null);
+    // Same explicit consent gate as quick-add's bill scan: the dialog only
+    // appears when consent is still missing, and declining keeps the image
+    // on the device with nothing sent.
+    if (!this.consent.granted() && !(await this.requestConsent())) return;
+
+    this._isLoading.set(true);
+    try {
+      this.requireConfigured();
+      this.assertOnline();
+
+      const { conversation, request } = await this.buildRequest('Add a transaction from this bill');
+
+      const expenseCategories = this.categories.categories().filter((c) => c.kind === 'expense');
+      const extraction = await this.billScanning.extractBill(file, undefined, {
+        categories: expenseCategories.length > 0 ? expenseCategories : undefined,
+      });
+
+      const failure = this.billScanning.scanFailureText(extraction);
+      if (failure) {
+        this.appendAssistant(conversation.id, failure);
+        void this.touchConversation(conversation.id, conversation.title);
+        return;
+      }
+
+      const category = this.resolveBillCategory(extraction);
+      const call: ChatToolCall = {
+        id: generateUuid(),
+        name: 'add_transaction',
+        arguments: billToTransactionCall(extraction, category),
+      };
+
+      // No model round-trip for the proposal itself: the scan already did
+      // the reading, so the card appears immediately and the model is only
+      // spoken to again after the user confirms or cancels.
+      await this.driveToolLoop(request, conversation.id, 0, {
+        content: billScanSummary(extraction, category),
+        toolCalls: [call],
+      });
+      void this.touchConversation(conversation.id, conversation.title);
+    } catch (err) {
+      this._error.set(errText(err, 'Could not read that bill.'));
+    } finally {
+      this._isLoading.set(false);
+    }
+  }
+
+  /**
+   * Matches the scan's suggested category (then its alternatives) against
+   * the user's expense categories, case-insensitively — same rule quick-add
+   * uses. An unmatched suggestion is dropped: the card then offers the
+   * transaction as Uncategorized rather than failing to preview at all.
+   */
+  private resolveBillCategory(extraction: ExtractionResult): string | undefined {
+    const candidates = [extraction.category_name, ...extraction.category_alternatives]
+      .map((name) => name?.trim())
+      .filter((name): name is string => !!name);
+    if (candidates.length === 0) return undefined;
+
+    const expense = this.categories.categories().filter((c) => c.kind === 'expense');
+    for (const candidate of candidates) {
+      const match = expense.find((c) => c.name.trim().toLowerCase() === candidate.toLowerCase());
+      if (match) return match.name;
+    }
+    return undefined;
   }
 
   /**
@@ -648,11 +753,17 @@ export class AiFinancialAssistantService {
    * Drives the model until it either answers in prose (appended and returned)
    * or asks for a change (a confirmation card is appended and the turn ends,
    * storing the round to replay on confirm). Bounded by `MAX_TOOL_ROUNDS`.
+   *
+   * `seed` short-circuits the first round with tool calls that were produced
+   * locally instead of by the model — a scanned bill, for instance. They take
+   * the exact same preview → card path, and the model is only called again
+   * once the user confirms or cancels.
    */
   private async driveToolLoop(
     request: ProviderMessage[],
     conversationId: string,
     startRound: number,
+    seed?: { content: string; toolCalls: ChatToolCall[] },
   ): Promise<string> {
     let current = request;
     /** Last preview rejection — shown to the user if the loop runs out. */
@@ -660,7 +771,8 @@ export class AiFinancialAssistantService {
     const attempted: string[] = [];
 
     for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
-      const { content, toolCalls } = await this.callModel(current, true);
+      const { content, toolCalls } =
+        round === startRound && seed ? seed : await this.callModel(current, true);
 
       if (toolCalls.length === 0) {
         const text = content.trim();
@@ -1244,6 +1356,15 @@ export class AiFinancialAssistantService {
 }
 
 // ----------------------------------------------------------------- helpers
+
+/** One-line description of a scanned bill, shown with its confirmation card. */
+function billScanSummary(extraction: ExtractionResult, category?: string): string {
+  const bits: string[] = [];
+  if (extraction.title?.trim()) bits.push(extraction.title.trim());
+  if (extraction.total_amount) bits.push(`₹${extraction.total_amount}`);
+  if (category) bits.push(category);
+  return `Bill scanned: ${bits.join(' · ')}.`;
+}
 
 /** Echoes the model's tool call(s) back in the shape providers expect. */
 function assistantToolMessage(content: string, calls: ChatToolCall[]): ProviderMessage {

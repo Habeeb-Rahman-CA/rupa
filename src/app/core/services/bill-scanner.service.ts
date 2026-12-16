@@ -271,6 +271,31 @@ export class BillScannerService {
   }
 
   /**
+   * One diagnosable line for a scan that came back empty: the model's actual
+   * reply (truncated so it fits a phone screen), its finish_reason and the
+   * image size — everything needed to tell "bad photo" from "provider error"
+   * in a screenshot, with no devtools. Returns null when the result carries
+   * an amount or a title, i.e. the scan succeeded.
+   */
+  scanFailureText(result: ExtractionResult): string | null {
+    if (result.total_amount || result.title) return null;
+
+    // Nothing usable came back — show the model's actual reply inline. The
+    // line is always present (even for an empty reply) so an old cached
+    // build is unmistakable.
+    const reply = (result.raw_output ?? '').replace(/\s+/g, ' ').trim();
+    const emptyNote = `empty response${result.finish_reason ? `, finish_reason=${result.finish_reason}` : ''}`;
+    const excerpt = reply
+      ? reply.slice(0, 140) + (reply.length > 140 ? '…' : '')
+      : `(${emptyNote})`;
+    const kb =
+      result.image_bytes != null
+        ? ` · image ${result.image_bytes >= 1024 ? Math.round(result.image_bytes / 1024) + ' KB' : result.image_bytes + ' B'}`
+        : '';
+    return `Bill scanned, but details could not be parsed automatically.\nModel replied: "${excerpt}"${kb}`;
+  }
+
+  /**
    * Extracts the assistant's text from an OpenAI-compatible completion,
    * tolerating the shapes different providers use: a plain string `content`,
    * an array of content parts, or — for reasoning models that leave `content`

@@ -587,3 +587,35 @@ export const FALLBACK_ACTION_INSTRUCTIONS: string = [
   'Argument names and meanings are the ones listed in the tool descriptions above.',
   'If the user is only asking a question, reply normally in plain text.',
 ].join('\n');
+
+/**
+ * Turns a scanned bill into the arguments of one `add_transaction` call, so
+ * an uploaded receipt flows through the exact same preview → confirm → write
+ * path as any other change the assistant prepares.
+ *
+ * The amount is only set when the scan actually found a positive number —
+ * without it the executor rejects the call and the model comes back asking
+ * the user for the missing figure instead of guessing. The category name is
+ * resolved by the caller (it must exist in the user's categories or be left
+ * out entirely); the title becomes the transaction's notes.
+ */
+export function billToTransactionCall(
+  extraction: {
+    title: string | null;
+    total_amount: string | null;
+  },
+  categoryName?: string,
+): Record<string, unknown> {
+  const args: Record<string, unknown> = { direction: 'out' };
+
+  const cleaned = (extraction.total_amount ?? '').replace(/[^0-9.]/g, '');
+  const amount = Number.parseFloat(cleaned);
+  if (Number.isFinite(amount) && amount > 0) args['amount'] = amount;
+
+  if (categoryName) args['category'] = categoryName;
+
+  const title = extraction.title?.trim();
+  if (title) args['notes'] = title;
+
+  return args;
+}

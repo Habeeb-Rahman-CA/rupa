@@ -10,6 +10,8 @@ import { AiFinancialContextService, FinancialSnapshot } from './ai-financial-con
 import { AiKeyVaultService } from './ai-key-vault.service';
 import { AppSettingsService } from './app-settings.service';
 import { AuthService } from './auth.service';
+import { BillScannerService } from './bill-scanner.service';
+import { CategoriesService } from './categories.service';
 import { SupabaseService } from './supabase.service';
 
 const OWNER = 'owner-1';
@@ -245,6 +247,24 @@ function build(options: BuildOptions = {}) {
       },
       { provide: SupabaseService, useValue: { client } },
       { provide: MatDialog, useValue: { open: () => ({ afterClosed: () => of(false) }) } },
+      {
+        provide: BillScannerService,
+        useValue: {
+          extractBill: jasmine.createSpy('extractBill'),
+          // The real method is pure, so the mock stays truthful.
+          scanFailureText: BillScannerService.prototype.scanFailureText,
+        },
+      },
+      {
+        provide: CategoriesService,
+        useValue: {
+          categories: () => [
+            { id: 'c-food', name: 'Food', kind: 'expense' },
+            { id: 'c-travel', name: 'Travel', kind: 'expense' },
+            { id: 'c-salary', name: 'Salary', kind: 'income' },
+          ],
+        },
+      },
     ],
   });
 
@@ -254,6 +274,9 @@ function build(options: BuildOptions = {}) {
     executor: TestBed.inject(AiChatToolExecutorService) as unknown as {
       preview: jasmine.Spy;
       execute: jasmine.Spy;
+    },
+    billScanner: TestBed.inject(BillScannerService) as unknown as {
+      extractBill: jasmine.Spy;
     },
   };
 }
@@ -1073,5 +1096,110 @@ describe('AiFinancialAssistantService JSON fallback batching', () => {
     expect(card?.steps).toBeUndefined();
     expect(card?.tool).toBe('create_wallet');
     expect(svc.pendingActionId()).toBe(card!.id);
+  });
+});
+
+describe('AiFinancialAssistantService bill scans', () => {
+  const EXTRACTION = {
+    title: 'Zomato',
+    total_amount: '500',
+    // Lower-case on purpose: matching against the user's categories is
+    // case-insensitive, exactly like quick-add's auto-match.
+    category_name: 'food',
+    category_alternatives: [] as string[],
+    raw_output: '{"title":"Zomato"}',
+    finish_reason: 'stop',
+    image_bytes: 2048,
+    latency_ms: 120,
+    parsed_json: null,
+  };
+
+  it('turns a scanned bill into a confirmation card without asking the model', async () => {
+    const { svc, executor, billScanner } = build();
+    billScanner.extractBill.and.resolveTo(EXTRACTION);
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(
+      jsonResponse({ choices: [{ message: { content: 'Saved it.' } }] }),
+    );
+
+    await svc.scanBill(new File(['x'], 'bill.jpg', { type: 'image/jpeg' }));
+
+    // The image is read once; the proposal itself never hits the model.
+    expect(billScanner.extractBill).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // One standard card, built from the parsed fields…
+    expect(executor.preview).toHaveBeenCalledTimes(1);
+    const call = executor.preview.calls.mostRecent().args[0] as {
+      name: string;
+      arguments: Record<string, unknown>;
+    };
+    expect(call.name).toBe('add_transaction');
+    expect(call.arguments).toEqual({
+      direction: 'out',
+      amount: 500,
+      category: 'Food',
+      notes: 'Zomato',
+    });
+    expect(svc.messages()[0].content).toBe('Add a transaction from this bill');
+    expect(svc.messages()[1].content).toBe('Bill scanned: Zomato · ₹500 · Food.');
+
+    const card = svc.messages()[1].action;
+    expect(card).toBeDefined();
+    expect(svc.pendingActionId()).toBe(card!.id);
+
+    // …and nothing is written until the user confirms.
+    await svc.confirmAction(card!.id);
+    expect(executor.execute).toHaveBeenCalledTimes(1);
+    expect(svc.messages()[1].action?.status).toBe('done');
+    expect(svc.pendingActionId()).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1); // only the model's follow-up
+  });
+
+  it('surfaces a parse failure as a chat message instead of a card', async () => {
+    const { svc, executor, billScanner } = build();
+    billScanner.extractBill.and.resolveTo({
+      ...EXTRACTION,
+      title: null,
+      total_amount: null,
+      raw_output: 'I could not read this image.',
+    });
+    const fetchSpy = spyOn(globalThis, 'fetch');
+
+    await svc.scanBill(new File(['x'], 'bill.jpg', { type: 'image/jpeg' }));
+
+    expect(svc.pendingActionId()).toBeNull();
+    expect(executor.preview).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const last = svc.messages()[svc.messages().length - 1];
+    expect(last.role).toBe('assistant');
+    expect(last.content).toContain('could not be parsed');
+    expect(last.content).toContain('I could not read this image.');
+  });
+
+  it('drops a suggested category the user does not have', async () => {
+    const { svc, executor, billScanner } = build();
+    billScanner.extractBill.and.resolveTo({ ...EXTRACTION, category_name: 'Zomato Delivery' });
+
+    await svc.scanBill(new File(['x'], 'bill.jpg', { type: 'image/jpeg' }));
+
+    const call = executor.preview.calls.mostRecent().args[0] as {
+      arguments: Record<string, unknown>;
+    };
+    expect(call.arguments['category']).toBeUndefined();
+    expect(call.arguments['notes']).toBe('Zomato');
+    expect(svc.pendingActionId()).toBe('action-1');
+  });
+
+  it('sends nothing when the user declines the AI consent dialog', async () => {
+    const { svc, billScanner } = build({ granted: false });
+    const fetchSpy = spyOn(globalThis, 'fetch');
+
+    await svc.scanBill(new File(['x'], 'bill.jpg', { type: 'image/jpeg' }));
+
+    expect(billScanner.extractBill).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(svc.messages()).toHaveSize(0);
+    expect(svc.error()).toBeNull();
   });
 });

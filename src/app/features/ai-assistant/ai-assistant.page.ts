@@ -263,6 +263,23 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               aria-label="Message the financial assistant"
             ></textarea>
             <button
+              class="attach"
+              type="button"
+              (click)="billInput.click()"
+              [disabled]="svc.isLoading() || isListening() || !!svc.pendingActionId()"
+              aria-label="Upload a bill image"
+              title="Scan a bill"
+            >
+              <lucide-icon name="camera" />
+            </button>
+            <input
+              #billInput
+              type="file"
+              accept="image/*,image/heic,image/heif"
+              style="display: none"
+              (change)="onBillSelected($event)"
+            />
+            <button
               class="mic"
               [class.listening]="isListening()"
               (click)="toggleVoiceRecording()"
@@ -721,7 +738,8 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         width: 18px;
         height: 18px;
       }
-      .mic {
+      .mic,
+      .attach {
         width: 40px;
         height: 40px;
         flex: 0 0 auto;
@@ -736,7 +754,8 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
           background 0.15s ease,
           color 0.15s ease;
       }
-      .mic:disabled {
+      .mic:disabled,
+      .attach:disabled {
         opacity: 0.45;
         cursor: not-allowed;
       }
@@ -745,7 +764,8 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         color: var(--app-ink-inverse);
         animation: mic-pulse 1.2s ease-in-out infinite;
       }
-      .mic lucide-icon {
+      .mic lucide-icon,
+      .attach lucide-icon {
         width: 18px;
         height: 18px;
       }
@@ -903,6 +923,24 @@ export class AiAssistantPage {
     this.result.set(null);
     try {
       await this.svc.sendMessage(text);
+    } catch {
+      // The service already published a human-readable error banner.
+    }
+  }
+
+  /**
+   * Scans an attached bill image: the service asks for AI consent, reads
+   * the receipt and proposes the transaction as a normal confirmation card.
+   * The input resets immediately so re-attaching the same photo works.
+   */
+  async onBillSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    input.value = '';
+    if (!file) return;
+    this.result.set(null);
+    try {
+      await this.svc.scanBill(file);
     } catch {
       // The service already published a human-readable error banner.
     }
