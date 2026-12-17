@@ -70,12 +70,14 @@ describe('DataTransferService', () => {
     // Build a minimal workbook: Meta sheet + categories sheet
     const workbook = XLSX.utils.book_new();
 
-    const metaWs = XLSX.utils.json_to_sheet([{
-      schema_version: 1,
-      exported_at: '2024-01-15T10:30:00.000Z',
-      app_version: '1.2.5',
-      savings_category_ids: [],
-    }]);
+    const metaWs = XLSX.utils.json_to_sheet([
+      {
+        schema_version: 1,
+        exported_at: '2024-01-15T10:30:00.000Z',
+        app_version: '1.2.5',
+        savings_category_ids: [],
+      },
+    ]);
     XLSX.utils.book_append_sheet(workbook, metaWs, 'Meta');
 
     const catWs = XLSX.utils.json_to_sheet([
@@ -102,9 +104,7 @@ describe('DataTransferService', () => {
     expect(mockRpc).toHaveBeenCalledWith('import_user_data', {
       p_confirm: IMPORT_CONFIRM,
       p_payload: jasmine.objectContaining({
-        meta: jasmine.arrayContaining([
-          jasmine.objectContaining({ schema_version: 1 }),
-        ]),
+        meta: jasmine.arrayContaining([jasmine.objectContaining({ schema_version: 1 })]),
         categories: jasmine.arrayContaining([
           jasmine.objectContaining({ id: 'cat-1', name: 'Food' }),
         ]),
@@ -127,9 +127,7 @@ describe('DataTransferService', () => {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
 
-    await expectAsync(service.importXlsx(file)).toBeRejectedWithError(
-      /no Meta sheet/,
-    );
+    await expectAsync(service.importXlsx(file)).toBeRejectedWithError(/no Meta sheet/);
     expect(mockRpc).not.toHaveBeenCalledWith('import_user_data', jasmine.anything());
   });
 
@@ -148,9 +146,7 @@ describe('DataTransferService', () => {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
 
-    await expectAsync(service.importXlsx(file)).toBeRejectedWithError(
-      /Unsupported export file/,
-    );
+    await expectAsync(service.importXlsx(file)).toBeRejectedWithError(/Unsupported export file/);
   });
 
   it('throws when import_user_data RPC fails', async () => {
