@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, computed } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  computed,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -14,7 +22,14 @@ import { ProfileDialogComponent } from './profile-dialog.component';
 import { MpinService } from '../../core/services/mpin.service';
 import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
 import { ResetDataDialogComponent } from './reset-data-dialog.component';
+import { ImportDataDialogComponent } from './import-data-dialog.component';
 import { ResetDataService } from '../../core/services/reset-data.service';
+import { DataTransferService } from '../../core/services/data-transfer.service';
+import { CategoriesService } from '../../core/services/categories.service';
+import {
+  ApplicationFeaturesService,
+  ApplicationFeature,
+} from '../../core/services/application-features.service';
 import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
 
 const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
@@ -378,11 +393,46 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         >
           <lucide-icon name="trash-2" /> Reset data
         </button>
-        <button mat-flat-button type="button" class="pill-btn" (click)="exportData()">
-          <lucide-icon name="download" /> Export data
-        </button>
       </div>
     </section>
+
+    <!-- ------------------------------ Export & Import ------------------- -->
+    @if (showExportImportCard()) {
+      <section class="app-card settings-card export-card" aria-label="Export and import user data">
+        <div class="section-heading">
+          <div class="heading-text">
+            <h2>Export &amp; import</h2>
+          </div>
+          <span class="status-chip">Export</span>
+        </div>
+
+        <p class="status-hint">
+          Export all your data to an .xlsx workbook, or import a previously exported workbook to
+          fully restore an account. Import wipes and replaces all data in this account.
+        </p>
+
+        <div class="primary-actions">
+          @if (exportEnabled()) {
+            <button mat-flat-button type="button" class="pill-btn" (click)="exportData()">
+              <lucide-icon name="download" /> Export data
+            </button>
+          }
+          @if (importEnabled()) {
+            <button mat-flat-button type="button" class="pill-btn" (click)="openImportDialog()">
+              <lucide-icon name="upload" /> Import data
+            </button>
+          }
+        </div>
+
+        <input
+          type="file"
+          accept=".xlsx"
+          #importFileInput
+          (change)="onImportFile($event)"
+          class="hidden-input"
+        />
+      </section>
+    }
   `,
   styles: [
     `
@@ -606,6 +656,10 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         color: #fff !important;
       }
 
+      .hidden-input {
+        display: none;
+      }
+
       .auto-lock {
         display: flex;
         flex-direction: column;
@@ -653,12 +707,28 @@ export class SettingsPage {
   });
   readonly auth = inject(AuthService);
   private readonly resetData = inject(ResetDataService);
+  private readonly dataTransfer = inject(DataTransferService);
+  private readonly categories = inject(CategoriesService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
   readonly mpin = inject(MpinService);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly user = this.auth.user;
   readonly userEmail = computed(() => this.user()?.email ?? '');
+  readonly features = signal<ApplicationFeature[]>([]);
+  readonly featuresLoaded = signal(false);
+
+  constructor() {
+    effect(() => {
+      if (this.auth.isAuthenticated()) {
+        void this.loadFeatures();
+      } else {
+        this.features.set([]);
+        this.featuresLoaded.set(false);
+      }
+    });
+  }
   readonly meta = computed(() => (this.user()?.user_metadata ?? {}) as Record<string, unknown>);
   readonly displayName = computed(() => {
     const meta = this.meta();
@@ -709,19 +779,54 @@ export class SettingsPage {
 
   async exportData(): Promise<void> {
     try {
-      const blob = await this.resetData.exportUserData();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `rupa-data-export-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await this.dataTransfer.exportXlsx(this.categories.categories());
     } catch (err: unknown) {
       // eslint-disable-next-line no-console
       console.error('Export failed', err);
       alert('Could not export data. Please try again.');
+    }
+  }
+
+  private async loadFeatures(): Promise<void> {
+    try {
+      const features = await this.applicationFeatures.getFeatures();
+      this.features.set(features);
+      this.featuresLoaded.set(true);
+    } catch (err: unknown) {
+      // eslint-disable-next-line no-console
+      console.error('Failed to load application features', err);
+      this.featuresLoaded.set(true);
+    }
+  }
+
+  readonly importEnabled = computed(() =>
+    this.features().some((f: ApplicationFeature) => f.feature_key === 'IMPORT' && f.is_enabled),
+  );
+  readonly exportEnabled = computed(() =>
+    this.features().some((f: ApplicationFeature) => f.feature_key === 'EXPORT' && f.is_enabled),
+  );
+  readonly showExportImportCard = computed(() => this.importEnabled() || this.exportEnabled());
+
+  openImportDialog(): void {
+    this.dialog.open(ImportDataDialogComponent, { disableClose: true });
+  }
+
+  async onImportFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) return;
+    input.value = '';
+
+    try {
+      await this.dataTransfer.importXlsx(file);
+      // eslint-disable-next-line no-console
+      console.log('Import complete');
+      // Full reload so every service, cache and signal starts clean.
+      setTimeout(() => window.location.reload(), 1400);
+    } catch (err: unknown) {
+      // eslint-disable-next-line no-console
+      console.error('Import failed', err);
+      alert('Could not import data. Please try again.');
     }
   }
 

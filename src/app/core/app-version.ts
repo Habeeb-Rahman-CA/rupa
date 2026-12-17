@@ -39,4 +39,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     title: 'Password reset',
     body: 'Fixes the password reset link — it now opens a page to set a new password, then takes you to log in with it.',
   },
+  {
+    title: 'Export & import',
+    body: 'Export all your data to a single .xlsx workbook (one sheet per table plus a Meta sheet) and import it into a fresh account to fully restore the old account’s data. AI chat history, app settings, device-bound push data and audit logs are not included.',
+  },
 ];
