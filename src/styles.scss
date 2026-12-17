@@ -1223,6 +1223,33 @@ lucide-angular {
   color: var(--app-ink);
 }
 
+/* Title + origin badge share one line. The badge names how the entry got
+   into the ledger (TXN, DEBT, TRANSFER…), so a list read weeks later
+   never mistakes an entry created by another screen for a plain
+   transaction. Long tags wrap onto their own line rather than squeezing
+   the title. */
+.tx-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tx-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--app-input-bg);
+  color: var(--app-ink-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1.6;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .tx-sub {
   font-size: 12px;
   color: var(--app-ink-muted);

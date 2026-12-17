@@ -1,4 +1,5 @@
-import { Injectable, computed, inject, signal, DestroyRef } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, DestroyRef } from '@angular/core';
+import { Router } from '@angular/router';
 import { Session, User } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from './supabase.service';
@@ -8,9 +9,15 @@ import { STORAGE_PREFIX, USER_KEYS } from '../config/storage-keys';
  *  user to correct their device clock. */
 const MAX_CLOCK_SKEW_RETRIES = 3;
 
+/** Public routes where a dying session needs no redirect — those pages
+ *  own their navigation (login/reset/terms), so the auto-logout redirect
+ *  must not stomp them. */
+const PUBLIC_AUTH_PATHS = ['/login', '/reset-password', '/terms'];
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly supabase = inject(SupabaseService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly _session = signal<Session | null>(null);
@@ -38,6 +45,12 @@ export class AuthService {
   readonly whenReady: Promise<void>;
 
   constructor() {
+    // The Supabase fetch wrapper calls back when the server rejects a
+    // token a fresh one can fix (clock skew "issued at future", expired
+    // JWT) — refresh here, and sign out if the refresh token itself is
+    // dead. Optional call: tests inject bare { client } doubles.
+    this.supabase.registerRefreshHandler?.(() => this.refreshIfPossible());
+
     this.whenReady = this.restoreSessionWithRetry();
 
     // Keep the signal in sync as tokens refresh / user signs in or out.
@@ -66,6 +79,35 @@ export class AuthService {
         window.removeEventListener('focus', onVisible);
       });
     }
+
+    // ---- Auto-logout redirect -------------------------------------------
+    // When an active session dies (refresh token expired/revoked, remote
+    // sign-out, clock-skew refresh failures), go to /login straight away:
+    // signOut() clears every data signal, and without this the user would
+    // be left staring at an empty dashboard until the next navigation
+    // trips the guard. A fresh boot is excluded — there is no previous
+    // session to transition from, and authGuard owns unauthenticated boots.
+    let wasAuthenticated = this.isAuthenticated();
+    effect(() => {
+      const authenticated = this.isAuthenticated();
+      if (authenticated) {
+        wasAuthenticated = true;
+        return;
+      }
+      if (!wasAuthenticated) return;
+      wasAuthenticated = false;
+
+      // Current path, query/hash stripped: the login page validates a
+      // plain path in returnUrl. Public pages navigate on their own.
+      const current = (this.router.url || '/').split('?')[0].split('#')[0];
+      if (PUBLIC_AUTH_PATHS.some((p) => current === p || current.startsWith(`${p}/`))) return;
+
+      const target =
+        current && current !== '/'
+          ? `/login?returnUrl=${encodeURIComponent(current)}`
+          : '/login';
+      void this.router.navigateByUrl(target, { replaceUrl: true });
+    });
   }
 
   /** Restore the initial session from persistent storage. Invalid refresh
@@ -128,11 +170,14 @@ export class AuthService {
   /**
    * If `error` is a clock-skew 401, refresh the session to obtain a new access
    * token with a correct `iat`, then return true so the caller can retry.
-   * Returns false for non-clock-skew errors (caller should handle normally).
+   * Returns false for non-clock-skew errors (caller should handle normally),
+   * and also when the refresh itself fails — replaying the request with the
+   * same dead token would only fail again.
    *
    * Consecutive skew failures are counted; after MAX_CLOCK_SKEW_RETRIES the
    * client stops retrying and clockSkewPersistent() becomes true so the UI
-   * can warn the user to fix their device clock.
+   * can warn the user to fix their device clock. Any successful refresh
+   * clears the streak.
    */
   async refreshOnClockSkew(error: unknown): Promise<boolean> {
     if (!this.isClockSkewError(error)) return false;
@@ -143,27 +188,23 @@ export class AuthService {
     // Already given up on this skew — stop retrying.
     if (this.clockSkewPersistent()) return false;
 
-    try {
-      await this.refreshIfPossible();
-      // Successful refresh clears the skew streak.
-      this._clockSkewConsecutive.set(0);
-      return true;
-    } catch {
-      this._clockSkewConsecutive.update((n) => n + 1);
-      return false;
-    }
+    const token = await this.refreshIfPossible();
+    if (token) return true;
+    this._clockSkewConsecutive.update((n) => n + 1);
+    return false;
   }
 
   /**
    * Ask Supabase to refresh the access token using the persisted refresh
-   * token. If the refresh token itself has expired or is invalid (HTTP 400/401),
+   * token, returning the new access token on success (null otherwise).
+   * If the refresh token itself has expired or is invalid (HTTP 400/401),
    * sign out cleanly so the user can log in again. Transient mobile network
    * disconnects leave the existing session 100% intact.
    */
-  async refreshIfPossible(): Promise<void> {
+  async refreshIfPossible(): Promise<string | null> {
     const currentSession = this._session();
-    if (!currentSession) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (!currentSession) return null;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
 
     try {
       const { data, error } = await this.supabase.client.auth.refreshSession();
@@ -177,16 +218,22 @@ export class AuthService {
             error.message,
           );
           await this.signOut();
-          return;
+          return null;
         }
         // Any network, DNS, timeout, or server error leaves existing session intact
         console.warn('Transient session refresh issue, keeping session intact:', error.message);
-        return;
+        return null;
       } else if (data?.session) {
         this._session.set(data.session);
+        // A working refresh means the clocks agree again — the skew streak
+        // starts over.
+        this._clockSkewConsecutive.set(0);
+        return data.session.access_token;
       }
+      return null;
     } catch (err: unknown) {
       console.warn('Transient session refresh network error, keeping session intact:', err);
+      return null;
     }
   }
 

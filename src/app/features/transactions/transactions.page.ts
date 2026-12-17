@@ -41,6 +41,7 @@ import {
   isWalletSpendingCategory,
 } from '../../shared/utils/category-utils';
 import { errText } from '../../shared/utils/error-utils';
+import { txOriginBadge } from '../../shared/utils/transaction-utils';
 import {
   filterTransactions,
   relativeDayLabel,
@@ -55,6 +56,8 @@ export interface EnrichedTransaction extends Transaction {
   icon: string;
   color: string;
   isSavings: boolean;
+  /** Entry-type tag (TXN, DEBT, TRANSFER…) — what kind of row this is. */
+  originBadge: string;
 }
 
 export interface DayGroup {
@@ -211,7 +214,10 @@ export interface DayGroup {
                     }
                   </div>
                   <div class="tx-mid">
-                    <div class="tx-title">{{ t.label }}</div>
+                    <div class="tx-title-row">
+                      <div class="tx-title">{{ t.label }}</div>
+                      <span class="tx-badge">{{ t.originBadge }}</span>
+                    </div>
                     @if (t.subText) {
                       <div class="tx-sub">{{ t.subText }}</div>
                     }
@@ -595,6 +601,7 @@ export class TransactionsPage {
         icon,
         color,
         isSavings,
+        originBadge: txOriginBadge(t.source),
       };
 
       const key = t.occurred_on;

@@ -387,20 +387,65 @@ function generateUuid(): string {
 
       <!-- Category list is one scrolling line: chips swipe sideways instead
            of wrapping into rows, so a long list costs exactly the same
-           single row as a short one. -->
+           single row as a short one. The "+ New category" action lives on
+           its own second line — outside the scroll — so it is never buried
+           past a long list, and it swaps into an inline input in place
+           instead of opening a separate field below. -->
       <div>
         <div class="micro-label cat-label">Category</div>
-        <div class="cat-scroll" #catScroll>
-          <mat-chip-listbox
-            [ngModel]="selectedCategoryId()"
-            (ngModelChange)="selectedCategoryId.set($event)"
-            aria-label="Category"
-          >
-            @for (c of relevantCategories(); track c.id) {
-              <mat-chip-option [value]="c.id">{{ c.name }}</mat-chip-option>
-            }
-            <mat-chip-option [value]="NEW_CATEGORY"> + New category </mat-chip-option>
-          </mat-chip-listbox>
+        @if (relevantCategories().length > 0) {
+          <div class="cat-scroll" #catScroll>
+            <mat-chip-listbox
+              [ngModel]="selectedCategoryId()"
+              (ngModelChange)="selectedCategoryId.set($event)"
+              aria-label="Category"
+            >
+              @for (c of relevantCategories(); track c.id) {
+                <mat-chip-option [value]="c.id">{{ c.name }}</mat-chip-option>
+              }
+            </mat-chip-listbox>
+          </div>
+        }
+        <div class="cat-new-row">
+          @if (selectedCategoryId() === NEW_CATEGORY) {
+            <!-- The chip becomes this input, on the same line. Enter (or
+                 the ✓) confirms: the category is created and selected
+                 immediately, so Save then uses a real category id. -->
+            <div class="new-cat-entry">
+              <input
+                #newCatInput
+                class="new-cat-input"
+                type="text"
+                autocomplete="off"
+                maxlength="40"
+                [placeholder]="
+                  'New ' + txKind() + ' category — e.g. ' + (txKind() === 'savings' ? 'Gold Reserve' : 'Petrol')
+                "
+                aria-label="New category name"
+                [ngModel]="newCategoryName()"
+                (ngModelChange)="newCategoryName.set($event)"
+                (keydown.enter)="confirmNewCategory()"
+                (keydown.escape)="cancelNewCategory()"
+              />
+              <button
+                type="button"
+                class="new-cat-confirm"
+                aria-label="Create category"
+                [disabled]="creatingCategory()"
+                (click)="confirmNewCategory()"
+              >
+                {{ creatingCategory() ? '…' : '✓' }}
+              </button>
+            </div>
+          } @else {
+            <mat-chip-listbox
+              [ngModel]="selectedCategoryId()"
+              (ngModelChange)="selectedCategoryId.set($event)"
+              aria-label="Add category"
+            >
+              <mat-chip-option [value]="NEW_CATEGORY"> + New category </mat-chip-option>
+            </mat-chip-listbox>
+          }
         </div>
         @if (relevantCategories().length === 0) {
           <p class="hint" style="margin-top: 6px; font-size: 12px; color: var(--app-ink-muted);">
@@ -408,19 +453,6 @@ function generateUuid(): string {
           </p>
         }
       </div>
-
-      @if (selectedCategoryId() === NEW_CATEGORY) {
-        <app-text-field
-          #newCatField
-          [label]="'New ' + txKind() + ' category'"
-          [placeholder]="txKind() === 'savings' ? 'e.g. Gold Reserve' : 'e.g. Petrol'"
-          autocomplete="off"
-          [maxlength]="40"
-          [value]="newCategoryName()"
-          (valueChange)="newCategoryName.set($event ? String($event) : '')"
-          (enter)="save()"
-        />
-      }
 
       <app-text-field
         label="Note (optional)"
@@ -538,6 +570,63 @@ function generateUuid(): string {
       }
       .cat-scroll mat-chip-option {
         flex: 0 0 auto;
+      }
+      /* Second line under the scroll: the "+ New category" action always
+         stays visible here — never buried at the end of the horizontal
+         list — and swaps into an inline input in place, so naming the
+         category doesn't push the rest of the form around. */
+      .cat-new-row {
+        margin-top: 8px;
+      }
+      .cat-new-row mat-chip-listbox {
+        display: block;
+      }
+      .new-cat-entry {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .new-cat-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 999px;
+        background: var(--app-surface);
+        color: var(--app-ink);
+        font-family: inherit;
+        font-size: 13px;
+      }
+      .new-cat-input:focus {
+        outline: none;
+        border-color: var(--app-accent);
+      }
+      .new-cat-input::placeholder {
+        color: var(--app-ink-muted);
+      }
+      .new-cat-confirm {
+        flex: 0 0 auto;
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: 50%;
+        background: var(--app-accent);
+        color: var(--app-surface);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .new-cat-confirm:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .new-cat-confirm:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
       }
       .starting-balance-link {
         font-size: 12px;
@@ -1238,6 +1327,9 @@ export class QuickAddSheetComponent {
   readonly amount = signal<number | null>(null);
   readonly selectedCategoryId = signal<string | null>(null);
   readonly newCategoryName = signal('');
+  /** True while the inline new-category input is creating its category —
+   *  blocks a double-tap on Enter / ✓ from inserting the row twice. */
+  readonly creatingCategory = signal(false);
   readonly notes = signal('');
   readonly scanProgress = signal(0);
   readonly voicePhase = signal<VoicePhase>('idle');
@@ -1281,6 +1373,8 @@ export class QuickAddSheetComponent {
   /** The horizontally scrolling category row — read after each render to
    *  keep the selected chip inside its visible window. */
   private readonly catScroll = viewChild<ElementRef<HTMLDivElement>>('catScroll');
+  /** The inline input that replaces the "+ New category" chip. */
+  private readonly newCatInput = viewChild<ElementRef<HTMLInputElement>>('newCatInput');
   private readonly injector = inject(Injector);
 
   constructor() {
@@ -1305,6 +1399,23 @@ export class QuickAddSheetComponent {
           } else if (c.right > b.right - pad) {
             box.scrollBy({ left: c.right - b.right + pad, behavior: 'smooth' });
           }
+        },
+        { injector: this.injector },
+      );
+    });
+
+    // The "+ New category" chip swaps into an inline input — focus it as
+    // soon as it renders so the keyboard opens without a second tap, with
+    // the caret after any pre-filled suggestion (voice / AI picks).
+    effect(() => {
+      const pending = this.selectedCategoryId() === NEW_CATEGORY;
+      if (!pending) return;
+      afterNextRender(
+        () => {
+          const input = this.newCatInput()?.nativeElement;
+          if (!input) return;
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
         },
         { injector: this.injector },
       );
@@ -1562,6 +1673,71 @@ export class QuickAddSheetComponent {
     this.selectedCategoryId.set(NEW_CATEGORY);
     if (suggested && suggested.trim()) {
       this.newCategoryName.set(suggested.trim());
+    }
+  }
+
+  /**
+   * Confirm the inline new-category input (Enter or the ✓ button): create
+   * the category right away and select it, so the sheet holds a real
+   * category id instead of deferring creation to save(). A same-name
+   * category that already exists is selected rather than erroring.
+   */
+  async confirmNewCategory(): Promise<void> {
+    if (this.selectedCategoryId() !== NEW_CATEGORY || this.creatingCategory()) return;
+    const name = this.newCategoryName().trim();
+    if (!name) {
+      this.snack.open('Category name is required.', undefined, { duration: 3000 });
+      return;
+    }
+    if (name.length > MAX_CATEGORY_NAME_LENGTH) {
+      this.snack.open(
+        `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`,
+        undefined,
+        { duration: 3000 },
+      );
+      return;
+    }
+
+    this.creatingCategory.set(true);
+    try {
+      const created = await this.categoriesService.create(name, this.txKind());
+      // Never leave the input dangling without a selected category — a null
+      // id would silently fall back to "Expense"/"Income" on save.
+      if (!created?.id) throw new Error('Couldn’t create the category — please try again.');
+      this.newCategoryName.set('');
+      this.selectedCategoryId.set(created.id);
+    } catch (e: unknown) {
+      const message = (e instanceof Error ? e.message : String(e)).toLowerCase();
+      const duplicate =
+        message.includes('already exists')
+          ? this.categoriesService
+              .categories()
+              .find(
+                (c) =>
+                  c.name.trim().toLowerCase() === name.toLowerCase() &&
+                  c.kind === this.txKind(),
+              )
+          : undefined;
+      if (duplicate) {
+        this.newCategoryName.set('');
+        this.selectedCategoryId.set(duplicate.id);
+      } else {
+        this.snack.open(
+          errorText(e, 'Couldn’t create the category — please try again.'),
+          'Dismiss',
+          { duration: 4000 },
+        );
+      }
+    } finally {
+      this.creatingCategory.set(false);
+    }
+  }
+
+  /** Escape on the inline input: drop the pending new-category entry. */
+  cancelNewCategory(): void {
+    this.newCategoryName.set('');
+    if (this.selectedCategoryId() === NEW_CATEGORY) {
+      this.selectedCategoryId.set(null);
     }
   }
 

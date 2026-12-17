@@ -31,6 +31,7 @@ import {
 } from '../../core/models/domain.models';
 import { SetOpeningBalanceSheetComponent } from './set-opening-balance-sheet.component';
 import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-utils';
+import { txOriginBadge } from '../../shared/utils/transaction-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
 import { AppSettingsService } from '../../core/services/app-settings.service';
 
@@ -277,7 +278,10 @@ type Range = 'week' | 'month' | 'year';
               <lucide-icon [name]="t.icon" />
             </div>
             <div class="tx-mid">
-              <div class="tx-title">{{ t.label }}</div>
+              <div class="tx-title-row">
+                <div class="tx-title">{{ t.label }}</div>
+                <span class="tx-badge">{{ t.originBadge }}</span>
+              </div>
               <div class="tx-sub">
                 {{ t.occurred_on | date: 'MMM d' }}
                 @if (t.notes) {
@@ -833,6 +837,7 @@ export class DashboardPage {
           ...t,
           label,
           isSavings,
+          originBadge: txOriginBadge(t.source),
           icon: categoryDeleted
             ? 'archive'
             : isTransfer

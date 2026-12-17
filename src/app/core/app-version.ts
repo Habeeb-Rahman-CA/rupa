@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.1.4';
+export const APP_VERSION = '1.2.5';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -23,6 +23,18 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    title: 'Seamless session refresh',
+    body: 'Expired logins now renew silently in the background — any request that hits a stale token refreshes and retries automatically. If the session can no longer be renewed, you are taken straight to the login page instead of an empty dashboard.',
+  },
+  {
+    title: 'Transaction origin badges',
+    body: 'Every entry in the transaction list now shows a small tag naming what it is — TXN for regular entries, DEBT, TRANSFER, WALLET, SUBSCRIPTION or OPENING — so a list read weeks later is never confusing.',
+  },
+  {
+    title: 'Quick add: inline new category',
+    body: 'Adding a new category right from the quick-add sheet — type the name in place, confirm, and it is created and selected instantly.',
+  },
   {
     title: 'Password reset',
     body: 'Fixes the password reset link — it now opens a page to set a new password, then takes you to log in with it.',
