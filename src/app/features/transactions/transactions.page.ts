@@ -7,6 +7,7 @@ import {
   OnDestroy,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -49,6 +50,7 @@ import {
   summarizeTransactions,
   toIsoDate,
 } from './transaction-filters';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 
 export interface EnrichedTransaction extends Transaction {
   label: string;
@@ -83,163 +85,171 @@ export interface DayGroup {
     SelectFieldComponent,
   ],
   template: `
-    <app-page-header title="Transactions" subtitle="Every entry, newest first" />
+    @if (transactionsEnabled()) {
+      <app-page-header title="Transactions" subtitle="Every entry, newest first" />
 
-    @if (transactions().length > 0) {
-      <div class="filter-toolbar" [class.has-filters]="filtersActive()">
-        <button
-          type="button"
-          class="filter-toggle"
-          [attr.aria-expanded]="filtersOpen()"
-          (click)="toggleFilters()"
-        >
-          <lucide-icon name="filter" />
-          <span>Filters</span>
+      @if (transactions().length > 0) {
+        <div class="filter-toolbar" [class.has-filters]="filtersActive()">
+          <button
+            type="button"
+            class="filter-toggle"
+            [attr.aria-expanded]="filtersOpen()"
+            (click)="toggleFilters()"
+          >
+            <lucide-icon name="filter" />
+            <span>Filters</span>
+            @if (filtersActive()) {
+              <span class="active-filter-badge">Active</span>
+            }
+            <lucide-icon class="filter-chevron" [class.open]="filtersOpen()" name="chevron-down" />
+          </button>
           @if (filtersActive()) {
-            <span class="active-filter-badge">Active</span>
+            <button type="button" class="clear-filter-btn" (click)="clearFilters()">Clear</button>
           }
-          <lucide-icon class="filter-chevron" [class.open]="filtersOpen()" name="chevron-down" />
-        </button>
-        @if (filtersActive()) {
-          <button type="button" class="clear-filter-btn" (click)="clearFilters()">Clear</button>
-        }
-      </div>
+        </div>
 
-      @if (filtersOpen()) {
-        <section class="filter-panel app-card">
-          <div class="filter-grid">
-            <app-select-field
-              label="Category"
-              placeholder="All categories"
-              [options]="categoryOptions()"
-              [value]="selectedCategoryId()"
-              (valueChange)="selectedCategoryId.set($any($event))"
-            />
-            <app-date-field
-              label="From date"
-              placeholder="Any date"
-              [value]="fromDate()"
-              (valueChange)="fromDate.set($event)"
-            />
-            <app-date-field
-              label="To date"
-              placeholder="Any date"
-              [value]="toDate()"
-              (valueChange)="toDate.set($event)"
-            />
-          </div>
-
-          @if (invalidDateRange()) {
-            <div class="filter-error" role="alert">
-              The from date must be on or before the to date.
+        @if (filtersOpen()) {
+          <section class="filter-panel app-card">
+            <div class="filter-grid">
+              <app-select-field
+                label="Category"
+                placeholder="All categories"
+                [options]="categoryOptions()"
+                [value]="selectedCategoryId()"
+                (valueChange)="selectedCategoryId.set($any($event))"
+              />
+              <app-date-field
+                label="From date"
+                placeholder="Any date"
+                [value]="fromDate()"
+                (valueChange)="fromDate.set($event)"
+              />
+              <app-date-field
+                label="To date"
+                placeholder="Any date"
+                [value]="toDate()"
+                (valueChange)="toDate.set($event)"
+              />
             </div>
-          }
+
+            @if (invalidDateRange()) {
+              <div class="filter-error" role="alert">
+                The from date must be on or before the to date.
+              </div>
+            }
+          </section>
+        }
+      }
+
+      @if (filtersActive()) {
+        <section class="filter-summary app-card">
+          <div class="summary-stats">
+            <div class="summary-stat">
+              <span class="summary-label">Spend</span>
+              <span class="summary-value money-negative">
+                {{ filteredSummary().spend | signedMoney: 'out' }}
+              </span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Income</span>
+              <span class="summary-value money-positive">
+                {{ filteredSummary().income | signedMoney: 'in' }}
+              </span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Savings</span>
+              <span class="summary-value money-savings">
+                {{ filteredSummary().savings | signedMoney }}
+              </span>
+            </div>
+          </div>
+          <div class="summary-detail">
+            {{ filteredTransactions().length }} transaction{{
+              filteredTransactions().length === 1 ? '' : 's'
+            }}
+            shown
+          </div>
         </section>
       }
-    }
 
-    @if (filtersActive()) {
-      <section class="filter-summary app-card">
-        <div class="summary-stats">
-          <div class="summary-stat">
-            <span class="summary-label">Spend</span>
-            <span class="summary-value money-negative">
-              {{ filteredSummary().spend | signedMoney: 'out' }}
-            </span>
-          </div>
-          <div class="summary-stat">
-            <span class="summary-label">Income</span>
-            <span class="summary-value money-positive">
-              {{ filteredSummary().income | signedMoney: 'in' }}
-            </span>
-          </div>
-          <div class="summary-stat">
-            <span class="summary-label">Savings</span>
-            <span class="summary-value money-savings">
-              {{ filteredSummary().savings | signedMoney }}
-            </span>
-          </div>
-        </div>
-        <div class="summary-detail">
-          {{ filteredTransactions().length }} transaction{{
-            filteredTransactions().length === 1 ? '' : 's'
-          }}
-          shown
-        </div>
-      </section>
-    }
+      @if (isLoading()) {
+        <app-loading-state label="Loading transactions…" />
+      } @else if (groups().length === 0) {
+        <app-empty-state
+          icon="receipt"
+          [title]="filtersActive() ? 'No matching transactions' : 'No transactions yet'"
+          [message]="
+            filtersActive()
+              ? 'Try changing or clearing your filters.'
+              : 'Tap the + button to add your first one.'
+          "
+        />
+      } @else {
+        @for (g of groups(); track g.date) {
+          <section class="day">
+            <div class="day-head">
+              @if (dayLabel(g.date); as label) {
+                <span class="day-date relative">{{ label }}</span>
+              } @else {
+                <span class="day-date">{{ g.date | date: 'EEE, MMM d' }}</span>
+              }
+              <span
+                class="day-total"
+                [class.money-negative]="g.dayTotal < 0"
+                [class.money-positive]="g.dayTotal > 0"
+              >
+                {{ g.dayTotal | signedMoney }}
+              </span>
+            </div>
 
-    @if (isLoading()) {
-      <app-loading-state label="Loading transactions…" />
-    } @else if (groups().length === 0) {
+            <ul class="tx-list">
+              @for (t of g.items; track t.id) {
+                <app-swipeable-row
+                  (delete)="confirmRemove(t)"
+                  (tap)="onTxTap(t)"
+                  [disabled]="isLinked(t)"
+                >
+                  <div class="tx-row">
+                    <div class="tx-icon" [style.background]="t.color" style="position: relative;">
+                      <lucide-icon [name]="t.icon" />
+                      @if (isLinked(t)) {
+                        <lucide-icon name="lock" class="lock-icon" />
+                      }
+                    </div>
+                    <div class="tx-mid">
+                      <div class="tx-title-row">
+                        <div class="tx-title">{{ t.label }}</div>
+                        <span class="tx-badge">{{ t.originBadge }}</span>
+                      </div>
+                      @if (t.subText) {
+                        <div class="tx-sub">{{ t.subText }}</div>
+                      }
+                    </div>
+                    <div
+                      class="tx-amount"
+                      [class.money-negative]="t.direction === 'out' && !t.isSavings"
+                      [class.money-savings]="t.isSavings"
+                      [class.money-positive]="t.direction === 'in' && !t.isSavings"
+                    >
+                      {{ t.amount | signedMoney: (t.isSavings ? 'out' : t.direction) }}
+                    </div>
+                  </div>
+                </app-swipeable-row>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (hasMore() && !isLoading()) {
+          <div class="load-sentinel" #loadSentinel></div>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="receipt"
-        [title]="filtersActive() ? 'No matching transactions' : 'No transactions yet'"
-        [message]="
-          filtersActive()
-            ? 'Try changing or clearing your filters.'
-            : 'Tap the + button to add your first one.'
-        "
+        title="Transactions disabled"
+        message="Transactions have been turned off for your account. Contact support if you believe this is in error."
       />
-    } @else {
-      @for (g of groups(); track g.date) {
-        <section class="day">
-          <div class="day-head">
-            @if (dayLabel(g.date); as label) {
-              <span class="day-date relative">{{ label }}</span>
-            } @else {
-              <span class="day-date">{{ g.date | date: 'EEE, MMM d' }}</span>
-            }
-            <span
-              class="day-total"
-              [class.money-negative]="g.dayTotal < 0"
-              [class.money-positive]="g.dayTotal > 0"
-            >
-              {{ g.dayTotal | signedMoney }}
-            </span>
-          </div>
-
-          <ul class="tx-list">
-            @for (t of g.items; track t.id) {
-              <app-swipeable-row
-                (delete)="confirmRemove(t)"
-                (tap)="onTxTap(t)"
-                [disabled]="isLinked(t)"
-              >
-                <div class="tx-row">
-                  <div class="tx-icon" [style.background]="t.color" style="position: relative;">
-                    <lucide-icon [name]="t.icon" />
-                    @if (isLinked(t)) {
-                      <lucide-icon name="lock" class="lock-icon" />
-                    }
-                  </div>
-                  <div class="tx-mid">
-                    <div class="tx-title-row">
-                      <div class="tx-title">{{ t.label }}</div>
-                      <span class="tx-badge">{{ t.originBadge }}</span>
-                    </div>
-                    @if (t.subText) {
-                      <div class="tx-sub">{{ t.subText }}</div>
-                    }
-                  </div>
-                  <div
-                    class="tx-amount"
-                    [class.money-negative]="t.direction === 'out' && !t.isSavings"
-                    [class.money-savings]="t.isSavings"
-                    [class.money-positive]="t.direction === 'in' && !t.isSavings"
-                  >
-                    {{ t.amount | signedMoney: (t.isSavings ? 'out' : t.direction) }}
-                  </div>
-                </div>
-              </app-swipeable-row>
-            }
-          </ul>
-        </section>
-      }
-
-      @if (hasMore() && !isLoading()) {
-        <div class="load-sentinel" #loadSentinel></div>
-      }
     }
   `,
   styles: [
@@ -432,6 +442,18 @@ export class TransactionsPage {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly transactionsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('TRANSACTIONS'),
+  );
+  readonly quickAddEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('QUICK_ADD'),
+  );
 
   @ViewChild('loadSentinel') set loadSentinel(el: ElementRef | undefined) {
     this.sentinelEl = el;
@@ -470,6 +492,12 @@ export class TransactionsPage {
   readonly isLoading = this.service.isLoading;
   readonly hasMore = this.service.hasMore;
   readonly loadingMore = this.service.loadingMore;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   private setupScrollObserver(): void {
     if (typeof window === 'undefined' || !this.sentinelEl) return;

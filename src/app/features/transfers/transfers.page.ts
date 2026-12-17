@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
@@ -9,6 +16,7 @@ import { LucideAngularModule } from 'lucide-angular';
 import { AccountTransfer } from '../../core/models/domain.models';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { TransfersService } from '../../core/services/transfers.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
@@ -31,96 +39,105 @@ import { TransferSheetComponent, TransferSheetData } from './transfer-sheet.comp
     SignedMoneyPipe,
   ],
   template: `
-    <app-page-header title="Transfers" subtitle="Move money between your accounts">
-      <button
-        class="add-transfer-btn"
-        type="button"
-        (click)="openAdd()"
-        [disabled]="accounts().length < 2"
-      >
-        <lucide-icon name="plus" />
-        <span>Transfer</span>
-      </button>
-    </app-page-header>
-
-    @if (!isAvailable()) {
-      <app-empty-state
-        icon="arrow-left-right"
-        title="Transfers need setup"
-        message="Apply database migration 0009_account_transfers.sql, then reload the app."
-      />
-    } @else if (isLoading() && transfers().length === 0) {
-      <app-loading-state label="Loading transfers…" />
-    } @else if (accounts().length < 2) {
-      <app-empty-state
-        icon="landmark"
-        title="Add two accounts first"
-        message="Transfers need a source and destination account. Add another account to get started."
-      />
-    } @else if (transfers().length === 0) {
-      <app-empty-state
-        icon="arrow-left-right"
-        title="No transfers yet"
-        message="Move money between your accounts without affecting income or expense totals."
-      />
-      <div class="empty-actions">
-        <button mat-flat-button color="primary" (click)="openAdd()">
-          <lucide-icon name="arrow-left-right" />
-          Make a transfer
+    @if (transfersEnabled()) {
+      <app-page-header title="Transfers" subtitle="Move money between your accounts">
+        <button
+          class="add-transfer-btn"
+          type="button"
+          (click)="openAdd()"
+          [disabled]="accounts().length < 2"
+        >
+          <lucide-icon name="plus" />
+          <span>Transfer</span>
         </button>
-      </div>
-    } @else {
-      <section class="summary app-card">
-        <div class="summary-icon"><lucide-icon name="arrow-left-right" /></div>
-        <div>
-          <div class="micro-label">Transfer history</div>
-          <strong
-            >{{ transfers().length }} transfer{{ transfers().length === 1 ? '' : 's' }}</strong
-          >
+      </app-page-header>
+
+      @if (!isAvailable()) {
+        <app-empty-state
+          icon="arrow-left-right"
+          title="Transfers need setup"
+          message="Apply database migration 0009_account_transfers.sql, then reload the app."
+        />
+      } @else if (isLoading() && transfers().length === 0) {
+        <app-loading-state label="Loading transfers…" />
+      } @else if (accounts().length < 2) {
+        <app-empty-state
+          icon="landmark"
+          title="Add two accounts first"
+          message="Transfers need a source and destination account. Add another account to get started."
+        />
+      } @else if (transfers().length === 0) {
+        <app-empty-state
+          icon="arrow-left-right"
+          title="No transfers yet"
+          message="Move money between your accounts without affecting income or expense totals."
+        />
+        <div class="empty-actions">
+          <button mat-flat-button color="primary" (click)="openAdd()">
+            <lucide-icon name="arrow-left-right" />
+            Make a transfer
+          </button>
         </div>
-        <span class="summary-note">Excluded from income &amp; expenses</span>
-      </section>
+      } @else {
+        <section class="summary app-card">
+          <div class="summary-icon"><lucide-icon name="arrow-left-right" /></div>
+          <div>
+            <div class="micro-label">Transfer history</div>
+            <strong
+              >{{ transfers().length }} transfer{{ transfers().length === 1 ? '' : 's' }}</strong
+            >
+          </div>
+          <span class="summary-note">Excluded from income &amp; expenses</span>
+        </section>
 
-      <ul class="transfer-list">
-        @for (transfer of transfers(); track transfer.id) {
-          <li class="transfer-card app-card">
-            <div class="transfer-head">
-              <div class="transfer-route">
-                <div class="account-icon source"><lucide-icon name="arrow-up-right" /></div>
-                <div class="route-copy">
-                  <strong>{{ accountLabel(transfer.source_account_id) }}</strong>
-                  <span>To {{ accountLabel(transfer.destination_account_id) }}</span>
+        <ul class="transfer-list">
+          @for (transfer of transfers(); track transfer.id) {
+            <li class="transfer-card app-card">
+              <div class="transfer-head">
+                <div class="transfer-route">
+                  <div class="account-icon source"><lucide-icon name="arrow-up-right" /></div>
+                  <div class="route-copy">
+                    <strong>{{ accountLabel(transfer.source_account_id) }}</strong>
+                    <span>To {{ accountLabel(transfer.destination_account_id) }}</span>
+                  </div>
                 </div>
+                <div class="transfer-amount">{{ transfer.amount | signedMoney }}</div>
               </div>
-              <div class="transfer-amount">{{ transfer.amount | signedMoney }}</div>
-            </div>
 
-            <div class="transfer-meta">
-              <span
-                ><lucide-icon name="calendar" /> {{ transfer.occurred_on | date: 'MMM d, y' }}</span
-              >
-              @if (transfer.notes) {
-                <span class="note"><lucide-icon name="sticky-note" /> {{ transfer.notes }}</span>
-              }
-            </div>
+              <div class="transfer-meta">
+                <span
+                  ><lucide-icon name="calendar" />
+                  {{ transfer.occurred_on | date: 'MMM d, y' }}</span
+                >
+                @if (transfer.notes) {
+                  <span class="note"><lucide-icon name="sticky-note" /> {{ transfer.notes }}</span>
+                }
+              </div>
 
-            <div class="transfer-actions">
-              <button mat-stroked-button type="button" (click)="openEdit(transfer)">
-                <lucide-icon name="pencil" /> Edit
-              </button>
-              <button
-                mat-icon-button
-                type="button"
-                class="delete-btn"
-                aria-label="Delete transfer"
-                (click)="confirmDelete(transfer)"
-              >
-                <lucide-icon name="trash-2" />
-              </button>
-            </div>
-          </li>
-        }
-      </ul>
+              <div class="transfer-actions">
+                <button mat-stroked-button type="button" (click)="openEdit(transfer)">
+                  <lucide-icon name="pencil" /> Edit
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="delete-btn"
+                  aria-label="Delete transfer"
+                  (click)="confirmDelete(transfer)"
+                >
+                  <lucide-icon name="trash-2" />
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    } @else {
+      <app-empty-state
+        icon="git-merge"
+        title="Transfers disabled"
+        message="Transfers have been turned off for your account. Contact support if you believe this is in error."
+      />
     }
   `,
   styles: [
@@ -337,11 +354,24 @@ export class TransfersPage {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly transfersEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('TRANSFERS'),
+  );
 
   readonly transfers = this.transfersService.transfers;
   readonly isLoading = this.transfersService.isLoading;
   readonly isAvailable = this.transfersService.isAvailable;
   readonly accounts = this.bankAccountsService.bankAccounts;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   openAdd(): void {
     if (this.accounts().length < 2) {

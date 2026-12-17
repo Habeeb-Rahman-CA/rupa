@@ -1,5 +1,12 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -8,6 +15,7 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { Wallet, WalletTransaction } from '../../core/models/domain.models';
 import { WalletsService } from '../../core/services/wallets.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
@@ -36,183 +44,191 @@ import {
     CardsTabsComponent,
   ],
   template: `
-    <app-page-header title="Wallets" subtitle="Manage balances and transactions">
-      <button class="add-wallet-btn" type="button" (click)="openAddWallet()">
-        <lucide-icon name="plus" />
-        <span>Add wallet</span>
-      </button>
-    </app-page-header>
+    @if (walletsEnabled()) {
+      <app-page-header title="Wallets" subtitle="Manage balances and transactions">
+        <button class="add-wallet-btn" type="button" (click)="openAddWallet()">
+          <lucide-icon name="plus" />
+          <span>Add wallet</span>
+        </button>
+      </app-page-header>
 
-    <app-cards-tabs />
+      <app-cards-tabs />
 
-    @if (!isAvailable()) {
+      @if (!isAvailable()) {
+        <app-empty-state
+          icon="wallet"
+          title="Wallets need setup"
+          message="Apply database migration 0011_wallets.sql, then reload the app."
+        />
+      } @else if (isLoading() && wallets().length === 0) {
+        <app-loading-state label="Loading wallets…" />
+      } @else if (wallets().length === 0) {
+        <section class="intro-card app-card">
+          <div class="intro-icon"><lucide-icon name="wallet" /></div>
+          <div>
+            <h2>Keep every wallet in one place</h2>
+            <p>
+              Track Amazon Pay, Paytm, metro cards, and other prepaid balances without mixing
+              recharges with income.
+            </p>
+          </div>
+        </section>
+        <div class="empty-actions">
+          <button mat-flat-button color="primary" (click)="openAddWallet()">
+            <lucide-icon name="plus" /> Add your first wallet
+          </button>
+        </div>
+      } @else {
+        <section class="overview app-card">
+          <div class="overview-icon"><lucide-icon name="wallet" /></div>
+          <div>
+            <span class="micro-label">Wallet balance</span>
+            <strong>{{ totalBalance() | signedMoney }}</strong>
+          </div>
+          <span class="overview-count"
+            >{{ wallets().length }} wallet{{ wallets().length === 1 ? '' : 's' }}</span
+          >
+        </section>
+
+        <div class="wallet-list">
+          @for (wallet of wallets(); track wallet.id) {
+            <section class="wallet-card app-card" [class.low-balance]="isLow(wallet)">
+              <div class="wallet-face" [attr.data-theme]="wallet.theme">
+                <header class="wallet-face-head">
+                  <div class="wallet-identity">
+                    <div class="wallet-icon"><lucide-icon name="wallet" /></div>
+                    <div class="wallet-copy">
+                      <span class="wallet-eyebrow">Stored-value wallet</span>
+                      <h2>{{ wallet.name }}</h2>
+                    </div>
+                  </div>
+                  <button
+                    class="wallet-edit"
+                    mat-icon-button
+                    type="button"
+                    aria-label="Edit wallet"
+                    (click)="openEditWallet(wallet)"
+                  >
+                    <lucide-icon name="pencil" />
+                  </button>
+                </header>
+
+                <div class="wallet-face-balance">
+                  <span>Available balance</span>
+                  <strong>{{ wallet.balance | signedMoney }}</strong>
+                </div>
+
+                <div class="wallet-face-foot">
+                  <span class="wallet-status">
+                    <i [class.alert-dot]="isLow(wallet)"></i>
+                    {{ isLow(wallet) ? 'Low balance' : 'Ready to use' }}
+                  </span>
+                  @if (wallet.minimum_balance > 0) {
+                    <span class="wallet-threshold"
+                      >Alert at {{ wallet.minimum_balance | signedMoney }}</span
+                    >
+                  }
+                  <span class="wallet-entry-count">
+                    {{ walletTransactions(wallet.id).length }} entr{{
+                      walletTransactions(wallet.id).length === 1 ? 'y' : 'ies'
+                    }}
+                  </span>
+                </div>
+              </div>
+
+              @if (isLow(wallet)) {
+                <div class="low-alert" role="status">
+                  <lucide-icon name="alert-circle" />
+                  <span>Low balance — recharge this wallet soon.</span>
+                </div>
+              }
+
+              <div class="wallet-actions" aria-label="Wallet actions">
+                <button
+                  mat-stroked-button
+                  class="recharge-btn"
+                  type="button"
+                  (click)="openAddTransaction(wallet, 'recharge')"
+                >
+                  <lucide-icon name="arrow-down" /> Recharge
+                </button>
+                <button
+                  mat-stroked-button
+                  class="spend-btn"
+                  type="button"
+                  (click)="openAddTransaction(wallet, 'spend')"
+                >
+                  <lucide-icon name="arrow-up" /> Spending
+                </button>
+              </div>
+
+              <div class="history-heading">
+                <span>Recent activity</span>
+                <span>{{ walletTransactions(wallet.id).length }}</span>
+              </div>
+              @if (walletTransactions(wallet.id).length > 0) {
+                <ul class="history-list">
+                  @for (transaction of walletTransactions(wallet.id); track transaction.id) {
+                    <li class="history-row">
+                      <div class="history-icon" [class.spend]="transaction.kind === 'spend'">
+                        <lucide-icon
+                          [name]="transaction.kind === 'recharge' ? 'arrow-down' : 'arrow-up'"
+                        />
+                      </div>
+                      <div class="history-main">
+                        <strong>{{
+                          transaction.kind === 'recharge' ? 'Recharge' : 'Wallet spending'
+                        }}</strong>
+                        <span>
+                          {{ transaction.occurred_on | date: 'MMM d, y' }}
+                          @if (transaction.kind === 'recharge' && transaction.funding_mode) {
+                            · {{ transaction.funding_mode === 'bank' ? 'Bank' : 'Cash' }}
+                          }
+                          @if (transaction.notes) {
+                            · {{ transaction.notes }}
+                          }
+                        </span>
+                      </div>
+                      <strong class="history-amount" [class.spend]="transaction.kind === 'spend'">
+                        {{
+                          transaction.amount
+                            | signedMoney: (transaction.kind === 'recharge' ? 'in' : 'out')
+                        }}
+                      </strong>
+                      <div class="history-actions">
+                        <button
+                          mat-icon-button
+                          type="button"
+                          aria-label="Edit wallet transaction"
+                          (click)="openEditTransaction(wallet, transaction)"
+                        >
+                          <lucide-icon name="pencil" />
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          aria-label="Delete wallet transaction"
+                          (click)="confirmDelete(transaction)"
+                        >
+                          <lucide-icon name="trash-2" />
+                        </button>
+                      </div>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <div class="history-empty">No wallet activity yet.</div>
+              }
+            </section>
+          }
+        </div>
+      }
+    } @else {
       <app-empty-state
         icon="wallet"
-        title="Wallets need setup"
-        message="Apply database migration 0011_wallets.sql, then reload the app."
+        title="Wallets disabled"
+        message="Wallets have been turned off for your account. Contact support if you believe this is in error."
       />
-    } @else if (isLoading() && wallets().length === 0) {
-      <app-loading-state label="Loading wallets…" />
-    } @else if (wallets().length === 0) {
-      <section class="intro-card app-card">
-        <div class="intro-icon"><lucide-icon name="wallet" /></div>
-        <div>
-          <h2>Keep every wallet in one place</h2>
-          <p>
-            Track Amazon Pay, Paytm, metro cards, and other prepaid balances without mixing
-            recharges with income.
-          </p>
-        </div>
-      </section>
-      <div class="empty-actions">
-        <button mat-flat-button color="primary" (click)="openAddWallet()">
-          <lucide-icon name="plus" /> Add your first wallet
-        </button>
-      </div>
-    } @else {
-      <section class="overview app-card">
-        <div class="overview-icon"><lucide-icon name="wallet" /></div>
-        <div>
-          <span class="micro-label">Wallet balance</span>
-          <strong>{{ totalBalance() | signedMoney }}</strong>
-        </div>
-        <span class="overview-count"
-          >{{ wallets().length }} wallet{{ wallets().length === 1 ? '' : 's' }}</span
-        >
-      </section>
-
-      <div class="wallet-list">
-        @for (wallet of wallets(); track wallet.id) {
-          <section class="wallet-card app-card" [class.low-balance]="isLow(wallet)">
-            <div class="wallet-face" [attr.data-theme]="wallet.theme">
-              <header class="wallet-face-head">
-                <div class="wallet-identity">
-                  <div class="wallet-icon"><lucide-icon name="wallet" /></div>
-                  <div class="wallet-copy">
-                    <span class="wallet-eyebrow">Stored-value wallet</span>
-                    <h2>{{ wallet.name }}</h2>
-                  </div>
-                </div>
-                <button
-                  class="wallet-edit"
-                  mat-icon-button
-                  type="button"
-                  aria-label="Edit wallet"
-                  (click)="openEditWallet(wallet)"
-                >
-                  <lucide-icon name="pencil" />
-                </button>
-              </header>
-
-              <div class="wallet-face-balance">
-                <span>Available balance</span>
-                <strong>{{ wallet.balance | signedMoney }}</strong>
-              </div>
-
-              <div class="wallet-face-foot">
-                <span class="wallet-status">
-                  <i [class.alert-dot]="isLow(wallet)"></i>
-                  {{ isLow(wallet) ? 'Low balance' : 'Ready to use' }}
-                </span>
-                @if (wallet.minimum_balance > 0) {
-                  <span class="wallet-threshold"
-                    >Alert at {{ wallet.minimum_balance | signedMoney }}</span
-                  >
-                }
-                <span class="wallet-entry-count">
-                  {{ walletTransactions(wallet.id).length }} entr{{
-                    walletTransactions(wallet.id).length === 1 ? 'y' : 'ies'
-                  }}
-                </span>
-              </div>
-            </div>
-
-            @if (isLow(wallet)) {
-              <div class="low-alert" role="status">
-                <lucide-icon name="alert-circle" />
-                <span>Low balance — recharge this wallet soon.</span>
-              </div>
-            }
-
-            <div class="wallet-actions" aria-label="Wallet actions">
-              <button
-                mat-stroked-button
-                class="recharge-btn"
-                type="button"
-                (click)="openAddTransaction(wallet, 'recharge')"
-              >
-                <lucide-icon name="arrow-down" /> Recharge
-              </button>
-              <button
-                mat-stroked-button
-                class="spend-btn"
-                type="button"
-                (click)="openAddTransaction(wallet, 'spend')"
-              >
-                <lucide-icon name="arrow-up" /> Spending
-              </button>
-            </div>
-
-            <div class="history-heading">
-              <span>Recent activity</span>
-              <span>{{ walletTransactions(wallet.id).length }}</span>
-            </div>
-            @if (walletTransactions(wallet.id).length > 0) {
-              <ul class="history-list">
-                @for (transaction of walletTransactions(wallet.id); track transaction.id) {
-                  <li class="history-row">
-                    <div class="history-icon" [class.spend]="transaction.kind === 'spend'">
-                      <lucide-icon
-                        [name]="transaction.kind === 'recharge' ? 'arrow-down' : 'arrow-up'"
-                      />
-                    </div>
-                    <div class="history-main">
-                      <strong>{{
-                        transaction.kind === 'recharge' ? 'Recharge' : 'Wallet spending'
-                      }}</strong>
-                      <span>
-                        {{ transaction.occurred_on | date: 'MMM d, y' }}
-                        @if (transaction.kind === 'recharge' && transaction.funding_mode) {
-                          · {{ transaction.funding_mode === 'bank' ? 'Bank' : 'Cash' }}
-                        }
-                        @if (transaction.notes) {
-                          · {{ transaction.notes }}
-                        }
-                      </span>
-                    </div>
-                    <strong class="history-amount" [class.spend]="transaction.kind === 'spend'">
-                      {{
-                        transaction.amount
-                          | signedMoney: (transaction.kind === 'recharge' ? 'in' : 'out')
-                      }}
-                    </strong>
-                    <div class="history-actions">
-                      <button
-                        mat-icon-button
-                        type="button"
-                        aria-label="Edit wallet transaction"
-                        (click)="openEditTransaction(wallet, transaction)"
-                      >
-                        <lucide-icon name="pencil" />
-                      </button>
-                      <button
-                        mat-icon-button
-                        type="button"
-                        aria-label="Delete wallet transaction"
-                        (click)="confirmDelete(transaction)"
-                      >
-                        <lucide-icon name="trash-2" />
-                      </button>
-                    </div>
-                  </li>
-                }
-              </ul>
-            } @else {
-              <div class="history-empty">No wallet activity yet.</div>
-            }
-          </section>
-        }
-      </div>
     }
   `,
   styles: [
@@ -642,10 +658,23 @@ export class WalletsPage {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly walletsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('WALLETS'),
+  );
 
   readonly wallets = this.walletsService.wallets;
   readonly isLoading = this.walletsService.isLoading;
   readonly isAvailable = this.walletsService.isAvailable;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   totalBalance(): number {
     return this.wallets().reduce((sum, wallet) => sum + Number(wallet.balance), 0);

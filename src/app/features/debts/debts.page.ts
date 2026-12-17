@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 
 import { MatButtonModule } from '@angular/material/button';
@@ -22,6 +29,7 @@ import { PayDebtDialogComponent } from './pay-debt-dialog.component';
 import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
 import { errText } from '../../shared/utils/error-utils';
 import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 
 @Component({
   selector: 'app-debts-page',
@@ -38,132 +46,140 @@ import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
     OwedTabsComponent,
   ],
   template: `
-    <app-page-header title="Owed" subtitle="What people owe you and what you owe them">
-      <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add debt">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
+    @if (debtsEnabled()) {
+      <app-page-header title="Owed" subtitle="What people owe you and what you owe them">
+        <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add debt">
+          <lucide-icon name="plus" />
+        </button>
+      </app-page-header>
 
-    <app-owed-tabs />
+      <app-owed-tabs />
 
-    @if (isLoading() && debts().length === 0) {
-      <app-loading-state label="Loading debts…" />
-    } @else if (openDebts().length === 0) {
+      @if (isLoading() && debts().length === 0) {
+        <app-loading-state label="Loading debts…" />
+      } @else if (openDebts().length === 0) {
+        <app-empty-state
+          icon="handshake"
+          title="All settled up"
+          message="Tap + to record a loan you gave or one you received."
+        />
+      } @else {
+        @if (theyOwe().length > 0) {
+          <section class="group">
+            <div class="group-head">
+              <span class="group-label">They owe you</span>
+              <span class="group-total money-positive">
+                {{ theyOweTotal() | signedMoney: 'in' }}
+              </span>
+            </div>
+            <ul class="list">
+              @for (d of theyOwe(); track d.id) {
+                <li class="debt-card app-card">
+                  <div class="debt-head">
+                    <div class="person-info">
+                      <div class="avatar" [style.background]="avatarColor(nameFor(d))">
+                        {{ initial(nameFor(d)) }}
+                      </div>
+                      <div class="person-copy">
+                        <div class="title">{{ nameFor(d) }}</div>
+                        <div class="sub">
+                          @if (d.reason) {
+                            {{ d.reason }} ·
+                          }
+                          Opened {{ d.opened_on | date: 'MMM d' }}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="debt-balance money-positive">
+                      <span class="micro-label">Outstanding</span>
+                      <strong>{{ +d.outstanding | signedMoney: 'in' }}</strong>
+                    </div>
+                  </div>
+                  <div class="debt-actions">
+                    <button
+                      mat-stroked-button
+                      class="debt-action-btn they-owe-btn"
+                      (click)="openPay(d)"
+                    >
+                      <lucide-icon name="wallet" /> Record payment
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="debt-delete-btn"
+                      aria-label="Delete debt"
+                      (click)="confirmRemove(d)"
+                    >
+                      <lucide-icon name="trash-2" style="vertical-align: unset;" />
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (youOwe().length > 0) {
+          <section class="group">
+            <div class="group-head">
+              <span class="group-label">You owe</span>
+              <span class="group-total money-negative">
+                {{ youOweTotal() | signedMoney: 'out' }}
+              </span>
+            </div>
+            <ul class="list">
+              @for (d of youOwe(); track d.id) {
+                <li class="debt-card app-card">
+                  <div class="debt-head">
+                    <div class="person-info">
+                      <div class="avatar" [style.background]="avatarColor(nameFor(d))">
+                        {{ initial(nameFor(d)) }}
+                      </div>
+                      <div class="person-copy">
+                        <div class="title">{{ nameFor(d) }}</div>
+                        <div class="sub">
+                          @if (d.reason) {
+                            {{ d.reason }} ·
+                          }
+                          Opened {{ d.opened_on | date: 'MMM d' }}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="debt-balance money-negative">
+                      <span class="micro-label">Outstanding</span>
+                      <strong>{{ +d.outstanding | signedMoney: 'out' }}</strong>
+                    </div>
+                  </div>
+                  <div class="debt-actions">
+                    <button
+                      mat-stroked-button
+                      class="debt-action-btn you-owe-btn"
+                      (click)="openPay(d)"
+                    >
+                      <lucide-icon name="wallet" /> Record repayment
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="debt-delete-btn"
+                      aria-label="Delete debt"
+                      (click)="confirmRemove(d)"
+                    >
+                      <lucide-icon name="trash-2" style="vertical-align: unset;" />
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="handshake"
-        title="All settled up"
-        message="Tap + to record a loan you gave or one you received."
+        title="Debts disabled"
+        message="Debts have been turned off for your account. Contact support if you believe this is in error."
       />
-    } @else {
-      @if (theyOwe().length > 0) {
-        <section class="group">
-          <div class="group-head">
-            <span class="group-label">They owe you</span>
-            <span class="group-total money-positive">
-              {{ theyOweTotal() | signedMoney: 'in' }}
-            </span>
-          </div>
-          <ul class="list">
-            @for (d of theyOwe(); track d.id) {
-              <li class="debt-card app-card">
-                <div class="debt-head">
-                  <div class="person-info">
-                    <div class="avatar" [style.background]="avatarColor(nameFor(d))">
-                      {{ initial(nameFor(d)) }}
-                    </div>
-                    <div class="person-copy">
-                      <div class="title">{{ nameFor(d) }}</div>
-                      <div class="sub">
-                        @if (d.reason) {
-                          {{ d.reason }} ·
-                        }
-                        Opened {{ d.opened_on | date: 'MMM d' }}
-                      </div>
-                    </div>
-                  </div>
-                  <div class="debt-balance money-positive">
-                    <span class="micro-label">Outstanding</span>
-                    <strong>{{ +d.outstanding | signedMoney: 'in' }}</strong>
-                  </div>
-                </div>
-                <div class="debt-actions">
-                  <button
-                    mat-stroked-button
-                    class="debt-action-btn they-owe-btn"
-                    (click)="openPay(d)"
-                  >
-                    <lucide-icon name="wallet" /> Record payment
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="debt-delete-btn"
-                    aria-label="Delete debt"
-                    (click)="confirmRemove(d)"
-                  >
-                    <lucide-icon name="trash-2" style="vertical-align: unset;" />
-                  </button>
-                </div>
-              </li>
-            }
-          </ul>
-        </section>
-      }
-
-      @if (youOwe().length > 0) {
-        <section class="group">
-          <div class="group-head">
-            <span class="group-label">You owe</span>
-            <span class="group-total money-negative">
-              {{ youOweTotal() | signedMoney: 'out' }}
-            </span>
-          </div>
-          <ul class="list">
-            @for (d of youOwe(); track d.id) {
-              <li class="debt-card app-card">
-                <div class="debt-head">
-                  <div class="person-info">
-                    <div class="avatar" [style.background]="avatarColor(nameFor(d))">
-                      {{ initial(nameFor(d)) }}
-                    </div>
-                    <div class="person-copy">
-                      <div class="title">{{ nameFor(d) }}</div>
-                      <div class="sub">
-                        @if (d.reason) {
-                          {{ d.reason }} ·
-                        }
-                        Opened {{ d.opened_on | date: 'MMM d' }}
-                      </div>
-                    </div>
-                  </div>
-                  <div class="debt-balance money-negative">
-                    <span class="micro-label">Outstanding</span>
-                    <strong>{{ +d.outstanding | signedMoney: 'out' }}</strong>
-                  </div>
-                </div>
-                <div class="debt-actions">
-                  <button
-                    mat-stroked-button
-                    class="debt-action-btn you-owe-btn"
-                    (click)="openPay(d)"
-                  >
-                    <lucide-icon name="wallet" /> Record repayment
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="debt-delete-btn"
-                    aria-label="Delete debt"
-                    (click)="confirmRemove(d)"
-                  >
-                    <lucide-icon name="trash-2" style="vertical-align: unset;" />
-                  </button>
-                </div>
-              </li>
-            }
-          </ul>
-        </section>
-      }
     }
   `,
   styles: [
@@ -321,12 +337,25 @@ export class DebtsPage {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly debtsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('DEBTS'),
+  );
 
   readonly openDebts = this.debtsService.openDebts;
   readonly debts = this.debtsService.debts;
   readonly isLoading = this.debtsService.isLoading;
   readonly theyOweTotal = this.debtsService.theyOweYouTotal;
   readonly youOweTotal = this.debtsService.youOweTotal;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   readonly theyOwe = computed(() => this.openDebts().filter((d) => d.direction === 'they_owe'));
   readonly youOwe = computed(() => this.openDebts().filter((d) => d.direction === 'i_owe'));

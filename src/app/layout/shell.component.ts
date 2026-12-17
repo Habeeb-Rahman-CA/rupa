@@ -26,6 +26,7 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '../core/services/auth.service';
 import { MpinService } from '../core/services/mpin.service';
+import { ApplicationFeaturesService } from '../core/services/application-features.service';
 import { PwaUpdateService } from '../core/services/pwa-update.service';
 import { ThemeService } from '../core/services/theme.service';
 import { TIMEOUTS } from '../core/time/timeouts';
@@ -51,6 +52,8 @@ interface NavItem {
   icon: string;
   /** When true, the themed AI logo is rendered instead of the lucide icon. */
   logo?: boolean;
+  /** When set, the item is hidden unless this feature flag is enabled. */
+  featureKey?: string;
 }
 
 @Component({
@@ -91,6 +94,7 @@ export class ShellComponent implements AfterViewInit {
   private readonly budgetsService = inject(BudgetsService);
   private readonly pushService = inject(PushService);
   private readonly mpin = inject(MpinService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -109,37 +113,118 @@ export class ShellComponent implements AfterViewInit {
       }
       wasLocked = isLocked;
     });
+
+    effect(() => {
+      if (this.auth.isAuthenticated()) {
+        void this.applicationFeatures.loadFeatures();
+      } else {
+        this.applicationFeatures.features.set([]);
+        this.applicationFeatures.featuresLoaded.set(false);
+      }
+    });
   }
 
   readonly pillStyle = signal({ left: '0px', width: '0px', opacity: 0 });
   readonly pillAnimated = signal(false);
   readonly isSigningOut = signal(false);
 
+  readonly aiAssistantEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('AI_ASSISTANT'),
+  );
+  readonly pushNotificationsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('PUSH_NOTIFICATIONS'),
+  );
+  readonly quickAddEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('QUICK_ADD'),
+  );
+  readonly appLockEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('APP_LOCK'),
+  );
+  readonly dataResetEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('DATA_RESET'),
+  );
+  readonly budgetsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('BUDGETS'),
+  );
+  readonly categoriesEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('CATEGORIES'),
+  );
+
   readonly isHandset = toSignal(
     this.breakpoints.observe([Breakpoints.Handset, Breakpoints.Small]).pipe(map((r) => r.matches)),
     { initialValue: false },
   );
 
-  readonly navLeft: NavItem[] = [
+  private readonly rawNavLeft: NavItem[] = [
     { path: '/dashboard', label: 'Home', icon: 'home' },
-    { path: '/transactions', label: 'Txns', icon: 'receipt' },
+    { path: '/transactions', label: 'Txns', icon: 'receipt', featureKey: 'TRANSACTIONS' },
   ];
-  readonly navRight: NavItem[] = [
-    { path: '/debts', label: 'Owed', icon: 'handshake' },
-    { path: '/bank-accounts', label: 'Cards', icon: 'credit-card' },
+  private readonly rawNavRight: NavItem[] = [
+    { path: '/debts', label: 'Owed', icon: 'handshake', featureKey: 'DEBTS' },
+    { path: '/bank-accounts', label: 'Cards', icon: 'credit-card', featureKey: 'BANK_ACCOUNTS' },
   ];
 
-  readonly moreNav: NavItem[] = [
-    { path: '/reports', label: 'Reports', icon: 'trending-up' },
-    { path: '/ai-assistant', label: 'AI Assistant', icon: 'bot', logo: true },
-    { path: '/subscriptions', label: 'Subscriptions', icon: 'repeat' },
-    { path: '/budgets', label: 'Budgets', icon: 'gauge' },
-    { path: '/interest', label: 'Interest (Riba)', icon: 'percent' },
-    { path: '/categories', label: 'Categories', icon: 'tags' },
-    { path: '/people', label: 'People', icon: 'users' },
+  private readonly rawMoreNav: NavItem[] = [
+    { path: '/reports', label: 'Reports', icon: 'trending-up', featureKey: 'REPORTS' },
+    {
+      path: '/ai-assistant',
+      label: 'AI Assistant',
+      icon: 'bot',
+      logo: true,
+      featureKey: 'AI_ASSISTANT',
+    },
+    { path: '/subscriptions', label: 'Subscriptions', icon: 'repeat', featureKey: 'SUBSCRIPTIONS' },
+    { path: '/budgets', label: 'Budgets', icon: 'gauge', featureKey: 'BUDGETS' },
+    {
+      path: '/interest',
+      label: 'Interest (Riba)',
+      icon: 'percent',
+      featureKey: 'INTEREST_TRACKING',
+    },
+    { path: '/categories', label: 'Categories', icon: 'tags', featureKey: 'CATEGORIES' },
+    { path: '/people', label: 'People', icon: 'users', featureKey: 'PEOPLE' },
     { path: '/settings', label: 'Settings', icon: 'settings' },
-    { path: '/settings', label: 'App Lock', icon: 'lock' },
+    { path: '/settings', label: 'App Lock', icon: 'lock', featureKey: 'APP_LOCK' },
   ];
+
+  readonly navLeft = computed(() =>
+    this.rawNavLeft.filter(
+      (item) =>
+        !item.featureKey ||
+        (this.applicationFeatures.featuresLoaded() &&
+          this.applicationFeatures.isEnabledCached(item.featureKey)),
+    ),
+  );
+  readonly navRight = computed(() =>
+    this.rawNavRight.filter(
+      (item) =>
+        !item.featureKey ||
+        (this.applicationFeatures.featuresLoaded() &&
+          this.applicationFeatures.isEnabledCached(item.featureKey)),
+    ),
+  );
+  readonly moreNav = computed(() =>
+    this.rawMoreNav.filter(
+      (item) =>
+        !item.featureKey ||
+        (this.applicationFeatures.featuresLoaded() &&
+          this.applicationFeatures.isEnabledCached(item.featureKey)),
+    ),
+  );
 
   readonly appVersion = APP_VERSION;
   /**

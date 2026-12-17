@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -14,6 +22,7 @@ import { BudgetDialogComponent } from './budget-dialog.component';
 import { Budget, Category } from '../../core/models/domain.models';
 import { BudgetRow, BudgetsService } from '../../core/services/budgets.service';
 import { CategoriesService } from '../../core/services/categories.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { errorText } from '../../shared/utils/error-utils';
 import { colorFor, iconFor } from '../../shared/utils/category-utils';
 import { toIsoDate } from '../../shared/utils/budget-utils';
@@ -40,314 +49,322 @@ function monthRange(year: number, month: number): { start: string; end: string }
     SignedMoneyPipe,
   ],
   template: `
-    <app-page-header title="Budgets" subtitle="Spending limits for you and your categories">
-      <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add budget">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
+    @if (budgetsEnabled()) {
+      <app-page-header title="Budgets" subtitle="Spending limits for you and your categories">
+        <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add budget">
+          <lucide-icon name="plus" />
+        </button>
+      </app-page-header>
 
-    @if (isLoading() && rows().length === 0) {
-      <app-loading-state label="Loading budgets…" />
-    } @else if (rows().length === 0) {
+      @if (isLoading() && rows().length === 0) {
+        <app-loading-state label="Loading budgets…" />
+      } @else if (rows().length === 0) {
+        <app-empty-state
+          icon="gauge"
+          title="No budgets yet"
+          message="Set a spending limit overall or for one expense category, then track how much of it you use."
+        />
+        <div class="empty-action">
+          <button mat-flat-button color="primary" type="button" (click)="openAdd()">
+            <lucide-icon name="plus" /> Add Budget
+          </button>
+        </div>
+      } @else {
+        @if (overview().overCount > 0) {
+          <div class="over-banner" role="alert">
+            <lucide-icon name="alert-circle" />
+            <span>
+              {{ overview().overCount }}
+              {{ overview().overCount === 1 ? 'budget is' : 'budgets are' }} over the limit.
+            </span>
+          </div>
+        }
+
+        @if (activeRows().length > 0) {
+          <section class="app-card budget-card" aria-label="Budget overview">
+            <div class="section-heading">
+              <div>
+                <span class="micro-label">Current budgets</span>
+                <h2>Overall usage</h2>
+              </div>
+              <span class="figure-pct" [attr.data-tone]="overview().tone"
+                >{{ overview().percent }}%</span
+              >
+            </div>
+
+            <div class="overview-figures">
+              <span class="overview-spent">{{ overview().spent | signedMoney }}</span>
+              <span class="overview-limit">of {{ overview().limit | signedMoney }}</span>
+            </div>
+
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                [attr.data-tone]="overview().tone"
+                [style.width.%]="barWidth(overview().percent)"
+              ></div>
+            </div>
+
+            <p class="overview-foot">
+              @if (overview().remaining >= 0) {
+                {{ overview().remaining | signedMoney }} left to spend
+              } @else {
+                <span class="overspend-text">
+                  <lucide-icon name="alert-circle" />
+                  Overspent by {{ -overview().remaining | signedMoney }}
+                </span>
+              }
+            </p>
+          </section>
+        }
+
+        @if (activeRows().length > 0) {
+          <section class="app-card budget-card" aria-label="Current budgets">
+            <div class="section-heading">
+              <div>
+                <span class="micro-label">In progress</span>
+                <h2>Current budgets</h2>
+              </div>
+              <lucide-icon name="gauge" />
+            </div>
+
+            @for (row of activeRows(); track row.budget.id) {
+              <div class="budget-item" [class.over]="row.tone === 'over'">
+                <div class="item-head">
+                  <div
+                    class="item-icon"
+                    [style.color]="itemIcon(row).color"
+                    [style.background]="itemIcon(row).bg"
+                  >
+                    <lucide-icon [name]="itemIcon(row).name" />
+                  </div>
+                  <div class="item-title">
+                    <span class="item-name">{{ row.budget.name }}</span>
+                    <span class="item-meta">
+                      {{ row.budget.start_date | date: 'MMM d' }} –
+                      {{ row.budget.end_date | date: 'MMM d, y' }}
+                      @if (row.budget.recurring) {
+                        · repeats
+                      }
+                    </span>
+                  </div>
+                  <div class="item-actions">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="row-btn"
+                      aria-label="Edit budget"
+                      (click)="openEdit(row.budget)"
+                    >
+                      <lucide-icon name="pencil" />
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="row-btn danger"
+                      aria-label="Delete budget"
+                      (click)="confirmDelete(row.budget)"
+                    >
+                      <lucide-icon name="trash-2" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="item-figures">
+                  <span class="figure-spent">{{ row.spent | signedMoney }}</span>
+                  <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
+                  <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
+                </div>
+
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    [attr.data-tone]="row.tone"
+                    [style.width.%]="barWidth(row.percent)"
+                  ></div>
+                </div>
+
+                <div class="item-foot">
+                  @if (row.remaining >= 0) {
+                    <span>{{ row.remaining | signedMoney }} left</span>
+                  } @else {
+                    <span class="overspend-text">
+                      <lucide-icon name="alert-circle" />
+                      Overspent by {{ -row.remaining | signedMoney }}
+                    </span>
+                  }
+                  @if (row.tone === 'warning') {
+                    <span class="warn-text">Getting close to the limit</span>
+                  }
+                </div>
+              </div>
+            }
+          </section>
+        }
+
+        @if (upcomingRows().length > 0) {
+          <section class="app-card budget-card" aria-label="Upcoming budgets">
+            <div class="section-heading">
+              <div>
+                <span class="micro-label">Starting soon</span>
+                <h2>Upcoming</h2>
+              </div>
+              <lucide-icon name="calendar" />
+            </div>
+
+            @for (row of upcomingRows(); track row.budget.id) {
+              <div class="budget-item">
+                <div class="item-head">
+                  <div
+                    class="item-icon"
+                    [style.color]="itemIcon(row).color"
+                    [style.background]="itemIcon(row).bg"
+                  >
+                    <lucide-icon [name]="itemIcon(row).name" />
+                  </div>
+                  <div class="item-title">
+                    <span class="item-name">{{ row.budget.name }}</span>
+                    <span class="item-meta">
+                      {{ row.budget.start_date | date: 'MMM d' }} –
+                      {{ row.budget.end_date | date: 'MMM d, y' }}
+                      @if (row.budget.recurring) {
+                        · repeats
+                      }
+                    </span>
+                  </div>
+                  <div class="item-actions">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="row-btn"
+                      aria-label="Edit budget"
+                      (click)="openEdit(row.budget)"
+                    >
+                      <lucide-icon name="pencil" />
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="row-btn danger"
+                      aria-label="Delete budget"
+                      (click)="confirmDelete(row.budget)"
+                    >
+                      <lucide-icon name="trash-2" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="item-figures">
+                  <span class="figure-spent">{{ row.spent | signedMoney }}</span>
+                  <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
+                  <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
+                </div>
+
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    [attr.data-tone]="row.tone"
+                    [style.width.%]="barWidth(row.percent)"
+                  ></div>
+                </div>
+
+                <div class="item-foot">
+                  <span>{{ row.remaining | signedMoney }} left</span>
+                </div>
+              </div>
+            }
+          </section>
+        }
+
+        <!-- Monthly comparison -------------------------------------------- -->
+        <section class="app-card budget-card" aria-label="Monthly spending comparison">
+          <div class="section-heading">
+            <div>
+              <span class="micro-label">Comparison</span>
+              <h2>Monthly spending</h2>
+            </div>
+            <lucide-icon name="trending-up" />
+          </div>
+
+          @for (month of monthCompare().months; track month.label) {
+            <div class="cmp-row">
+              <span class="cmp-label">{{ month.label }}</span>
+              <div class="cmp-track">
+                <div class="cmp-fill" [style.width.%]="month.width"></div>
+              </div>
+              <span class="cmp-value">{{ month.spent | signedMoney }}</span>
+            </div>
+          }
+
+          @let delta = monthCompare().delta;
+          @if (delta !== null) {
+            <p class="cmp-delta" [class.up]="delta > 0" [class.down]="delta < 0">
+              {{ delta > 0 ? '+' : '' }}{{ delta }}% vs last month
+            </p>
+          } @else {
+            <p class="cmp-delta">No spending recorded last month.</p>
+          }
+        </section>
+
+        <!-- History --------------------------------------------------------- -->
+        @if (historyRows().length > 0) {
+          <section class="app-card budget-card" aria-label="Budget history">
+            <div class="section-heading">
+              <div>
+                <span class="micro-label">Past periods</span>
+                <h2>History</h2>
+              </div>
+              <lucide-icon name="clock" />
+            </div>
+
+            @for (row of historyRows(); track row.budget.id) {
+              <div class="history-row">
+                <div class="history-copy">
+                  <span class="history-name">{{ row.budget.name }}</span>
+                  @if (successorFor(row.budget) && row.budget.recurring) {
+                    <span class="history-rolled">
+                      <lucide-icon name="refresh-cw" size="14" />
+                      Rolled forward → {{ successorFor(row.budget)!.start_date | date: 'MMM d, y' }}
+                    </span>
+                  }
+                  <span class="history-meta">
+                    {{ row.budget.start_date | date: 'MMM d' }} –
+                    {{ row.budget.end_date | date: 'MMM d, y' }}
+                    · {{ row.spent | signedMoney }} of {{ row.budget.amount | signedMoney }}
+                  </span>
+                </div>
+                <div class="history-end">
+                  <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="row-btn"
+                    aria-label="Edit budget"
+                    (click)="openEdit(row.budget)"
+                  >
+                    <lucide-icon name="pencil" />
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="row-btn danger"
+                    aria-label="Delete budget"
+                    (click)="confirmDelete(row.budget)"
+                  >
+                    <lucide-icon name="trash-2" />
+                  </button>
+                </div>
+              </div>
+            }
+          </section>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="gauge"
-        title="No budgets yet"
-        message="Set a spending limit overall or for one expense category, then track how much of it you use."
+        title="Budgets disabled"
+        message="Budgets have been turned off for your account. Contact support if you believe this is in error."
       />
-      <div class="empty-action">
-        <button mat-flat-button color="primary" type="button" (click)="openAdd()">
-          <lucide-icon name="plus" /> Add Budget
-        </button>
-      </div>
-    } @else {
-      @if (overview().overCount > 0) {
-        <div class="over-banner" role="alert">
-          <lucide-icon name="alert-circle" />
-          <span>
-            {{ overview().overCount }}
-            {{ overview().overCount === 1 ? 'budget is' : 'budgets are' }} over the limit.
-          </span>
-        </div>
-      }
-
-      @if (activeRows().length > 0) {
-        <section class="app-card budget-card" aria-label="Budget overview">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">Current budgets</span>
-              <h2>Overall usage</h2>
-            </div>
-            <span class="figure-pct" [attr.data-tone]="overview().tone"
-              >{{ overview().percent }}%</span
-            >
-          </div>
-
-          <div class="overview-figures">
-            <span class="overview-spent">{{ overview().spent | signedMoney }}</span>
-            <span class="overview-limit">of {{ overview().limit | signedMoney }}</span>
-          </div>
-
-          <div class="progress-track">
-            <div
-              class="progress-fill"
-              [attr.data-tone]="overview().tone"
-              [style.width.%]="barWidth(overview().percent)"
-            ></div>
-          </div>
-
-          <p class="overview-foot">
-            @if (overview().remaining >= 0) {
-              {{ overview().remaining | signedMoney }} left to spend
-            } @else {
-              <span class="overspend-text">
-                <lucide-icon name="alert-circle" />
-                Overspent by {{ -overview().remaining | signedMoney }}
-              </span>
-            }
-          </p>
-        </section>
-      }
-
-      @if (activeRows().length > 0) {
-        <section class="app-card budget-card" aria-label="Current budgets">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">In progress</span>
-              <h2>Current budgets</h2>
-            </div>
-            <lucide-icon name="gauge" />
-          </div>
-
-          @for (row of activeRows(); track row.budget.id) {
-            <div class="budget-item" [class.over]="row.tone === 'over'">
-              <div class="item-head">
-                <div
-                  class="item-icon"
-                  [style.color]="itemIcon(row).color"
-                  [style.background]="itemIcon(row).bg"
-                >
-                  <lucide-icon [name]="itemIcon(row).name" />
-                </div>
-                <div class="item-title">
-                  <span class="item-name">{{ row.budget.name }}</span>
-                  <span class="item-meta">
-                    {{ row.budget.start_date | date: 'MMM d' }} –
-                    {{ row.budget.end_date | date: 'MMM d, y' }}
-                    @if (row.budget.recurring) {
-                      · repeats
-                    }
-                  </span>
-                </div>
-                <div class="item-actions">
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn"
-                    aria-label="Edit budget"
-                    (click)="openEdit(row.budget)"
-                  >
-                    <lucide-icon name="pencil" />
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn danger"
-                    aria-label="Delete budget"
-                    (click)="confirmDelete(row.budget)"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
-                </div>
-              </div>
-
-              <div class="item-figures">
-                <span class="figure-spent">{{ row.spent | signedMoney }}</span>
-                <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
-                <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
-              </div>
-
-              <div class="progress-track">
-                <div
-                  class="progress-fill"
-                  [attr.data-tone]="row.tone"
-                  [style.width.%]="barWidth(row.percent)"
-                ></div>
-              </div>
-
-              <div class="item-foot">
-                @if (row.remaining >= 0) {
-                  <span>{{ row.remaining | signedMoney }} left</span>
-                } @else {
-                  <span class="overspend-text">
-                    <lucide-icon name="alert-circle" />
-                    Overspent by {{ -row.remaining | signedMoney }}
-                  </span>
-                }
-                @if (row.tone === 'warning') {
-                  <span class="warn-text">Getting close to the limit</span>
-                }
-              </div>
-            </div>
-          }
-        </section>
-      }
-
-      @if (upcomingRows().length > 0) {
-        <section class="app-card budget-card" aria-label="Upcoming budgets">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">Starting soon</span>
-              <h2>Upcoming</h2>
-            </div>
-            <lucide-icon name="calendar" />
-          </div>
-
-          @for (row of upcomingRows(); track row.budget.id) {
-            <div class="budget-item">
-              <div class="item-head">
-                <div
-                  class="item-icon"
-                  [style.color]="itemIcon(row).color"
-                  [style.background]="itemIcon(row).bg"
-                >
-                  <lucide-icon [name]="itemIcon(row).name" />
-                </div>
-                <div class="item-title">
-                  <span class="item-name">{{ row.budget.name }}</span>
-                  <span class="item-meta">
-                    {{ row.budget.start_date | date: 'MMM d' }} –
-                    {{ row.budget.end_date | date: 'MMM d, y' }}
-                    @if (row.budget.recurring) {
-                      · repeats
-                    }
-                  </span>
-                </div>
-                <div class="item-actions">
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn"
-                    aria-label="Edit budget"
-                    (click)="openEdit(row.budget)"
-                  >
-                    <lucide-icon name="pencil" />
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn danger"
-                    aria-label="Delete budget"
-                    (click)="confirmDelete(row.budget)"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
-                </div>
-              </div>
-
-              <div class="item-figures">
-                <span class="figure-spent">{{ row.spent | signedMoney }}</span>
-                <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
-                <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
-              </div>
-
-              <div class="progress-track">
-                <div
-                  class="progress-fill"
-                  [attr.data-tone]="row.tone"
-                  [style.width.%]="barWidth(row.percent)"
-                ></div>
-              </div>
-
-              <div class="item-foot">
-                <span>{{ row.remaining | signedMoney }} left</span>
-              </div>
-            </div>
-          }
-        </section>
-      }
-
-      <!-- Monthly comparison -------------------------------------------- -->
-      <section class="app-card budget-card" aria-label="Monthly spending comparison">
-        <div class="section-heading">
-          <div>
-            <span class="micro-label">Comparison</span>
-            <h2>Monthly spending</h2>
-          </div>
-          <lucide-icon name="trending-up" />
-        </div>
-
-        @for (month of monthCompare().months; track month.label) {
-          <div class="cmp-row">
-            <span class="cmp-label">{{ month.label }}</span>
-            <div class="cmp-track">
-              <div class="cmp-fill" [style.width.%]="month.width"></div>
-            </div>
-            <span class="cmp-value">{{ month.spent | signedMoney }}</span>
-          </div>
-        }
-
-        @let delta = monthCompare().delta;
-        @if (delta !== null) {
-          <p class="cmp-delta" [class.up]="delta > 0" [class.down]="delta < 0">
-            {{ delta > 0 ? '+' : '' }}{{ delta }}% vs last month
-          </p>
-        } @else {
-          <p class="cmp-delta">No spending recorded last month.</p>
-        }
-      </section>
-
-      <!-- History --------------------------------------------------------- -->
-      @if (historyRows().length > 0) {
-        <section class="app-card budget-card" aria-label="Budget history">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">Past periods</span>
-              <h2>History</h2>
-            </div>
-            <lucide-icon name="clock" />
-          </div>
-
-          @for (row of historyRows(); track row.budget.id) {
-            <div class="history-row">
-              <div class="history-copy">
-                <span class="history-name">{{ row.budget.name }}</span>
-                @if (successorFor(row.budget) && row.budget.recurring) {
-                  <span class="history-rolled">
-                    <lucide-icon name="refresh-cw" size="14" />
-                    Rolled forward → {{ successorFor(row.budget)!.start_date | date: 'MMM d, y' }}
-                  </span>
-                }
-                <span class="history-meta">
-                  {{ row.budget.start_date | date: 'MMM d' }} –
-                  {{ row.budget.end_date | date: 'MMM d, y' }}
-                  · {{ row.spent | signedMoney }} of {{ row.budget.amount | signedMoney }}
-                </span>
-              </div>
-              <div class="history-end">
-                <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
-                <button
-                  mat-icon-button
-                  type="button"
-                  class="row-btn"
-                  aria-label="Edit budget"
-                  (click)="openEdit(row.budget)"
-                >
-                  <lucide-icon name="pencil" />
-                </button>
-                <button
-                  mat-icon-button
-                  type="button"
-                  class="row-btn danger"
-                  aria-label="Delete budget"
-                  (click)="confirmDelete(row.budget)"
-                >
-                  <lucide-icon name="trash-2" />
-                </button>
-              </div>
-            </div>
-          }
-        </section>
-      }
     }
   `,
   styles: [
@@ -705,6 +722,13 @@ export class BudgetsPage {
   private readonly categoriesService = inject(CategoriesService);
 
   private readonly budgetsService = inject(BudgetsService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly budgetsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('BUDGETS'),
+  );
 
   readonly rows = this.budgetsService.rows;
   readonly activeRows = this.budgetsService.activeRows;
@@ -712,6 +736,12 @@ export class BudgetsPage {
   readonly historyRows = this.budgetsService.historyRows;
   readonly overview = this.budgetsService.overview;
   readonly isLoading = this.budgetsService.isLoading;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   /** Spending this calendar month vs the previous one (same accounting rules). */
   readonly monthCompare = computed(() => {

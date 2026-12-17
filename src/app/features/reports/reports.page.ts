@@ -13,6 +13,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
+import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { LineChartComponent, ChartPoint } from '../../shared/components/line-chart.component';
 import {
@@ -34,6 +35,7 @@ import { WalletsService } from '../../core/services/wallets.service';
 import { MoneyHeldService, MoneyHeldBalance } from '../../core/services/money-held.service';
 import { PeopleService } from '../../core/services/people.service';
 import { AppSettingsService } from '../../core/services/app-settings.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import {
   Category,
   StatsTransaction,
@@ -70,429 +72,438 @@ interface BankReportRow extends BankAccount {
     UpperCasePipe,
     LucideAngularModule,
     PageHeaderComponent,
+    EmptyStateComponent,
     SignedMoneyPipe,
     LineChartComponent,
   ],
   template: `
-    <app-page-header title="Reports" subtitle="A clear look at where your money moves" />
+    @if (reportsEnabled()) {
+      <app-page-header title="Reports" subtitle="A clear look at where your money moves" />
 
-    <!-- Month navigator -->
-    <div class="month-nav">
-      <button type="button" class="nav-btn" (click)="shiftMonth(-1)" aria-label="Previous month">
-        <lucide-icon name="chevron-left" />
-      </button>
-      <div class="nav-label">{{ monthDate() | date: 'MMMM y' }}</div>
-      <button
-        type="button"
-        class="nav-btn"
-        (click)="shiftMonth(1)"
-        [disabled]="!canGoForward()"
-        aria-label="Next month"
-      >
-        <lucide-icon name="chevron-right" />
-      </button>
-    </div>
-
-    <!-- Monthly summary hero -->
-    <section class="hero app-card">
-      <div class="stats">
-        <button type="button" class="stat-card" (click)="openHeroDetail('spent')">
-          <span class="micro-label">Spent</span>
-          <span class="stat-value money-negative">
-            {{ monthly().spent | signedMoney: 'out' }}
-          </span>
+      <!-- Month navigator -->
+      <div class="month-nav">
+        <button type="button" class="nav-btn" (click)="shiftMonth(-1)" aria-label="Previous month">
+          <lucide-icon name="chevron-left" />
         </button>
-        <button type="button" class="stat-card" (click)="openHeroDetail('received')">
-          <span class="micro-label">Received</span>
-          <span class="stat-value money-positive">
-            {{ monthly().received | signedMoney: 'in' }}
-          </span>
-        </button>
-        <button type="button" class="stat-card" (click)="openHeroDetail('saved')">
-          <span class="micro-label">Saved</span>
-          <span class="stat-value money-savings">
-            {{ monthly().saved | signedMoney }}
-          </span>
-        </button>
-        <button type="button" class="stat-card" (click)="openHeroDetail('net')">
-          <span class="micro-label">Net Cash</span>
-          <span
-            class="stat-value"
-            [class.money-positive]="monthly().net >= 0"
-            [class.money-negative]="monthly().net < 0"
-          >
-            {{ monthly().net | signedMoney }}
-          </span>
+        <div class="nav-label">{{ monthDate() | date: 'MMMM y' }}</div>
+        <button
+          type="button"
+          class="nav-btn"
+          (click)="shiftMonth(1)"
+          [disabled]="!canGoForward()"
+          aria-label="Next month"
+        >
+          <lucide-icon name="chevron-right" />
         </button>
       </div>
 
-      @if (savingsRate() !== null) {
-        <div class="savings-row">
-          <span class="micro-label">Monthly Savings Rate</span>
-          <span
-            class="savings-value"
-            [class.money-savings]="savingsRate()! >= 0"
-            [class.money-negative]="savingsRate()! < 0"
-          >
-            {{ savingsRate() }}%{{ savingsRateOver100() ? '+' : '' }} of income saved
-          </span>
+      <!-- Monthly summary hero -->
+      <section class="hero app-card">
+        <div class="stats">
+          <button type="button" class="stat-card" (click)="openHeroDetail('spent')">
+            <span class="micro-label">Spent</span>
+            <span class="stat-value money-negative">
+              {{ monthly().spent | signedMoney: 'out' }}
+            </span>
+          </button>
+          <button type="button" class="stat-card" (click)="openHeroDetail('received')">
+            <span class="micro-label">Received</span>
+            <span class="stat-value money-positive">
+              {{ monthly().received | signedMoney: 'in' }}
+            </span>
+          </button>
+          <button type="button" class="stat-card" (click)="openHeroDetail('saved')">
+            <span class="micro-label">Saved</span>
+            <span class="stat-value money-savings">
+              {{ monthly().saved | signedMoney }}
+            </span>
+          </button>
+          <button type="button" class="stat-card" (click)="openHeroDetail('net')">
+            <span class="micro-label">Net Cash</span>
+            <span
+              class="stat-value"
+              [class.money-positive]="monthly().net >= 0"
+              [class.money-negative]="monthly().net < 0"
+            >
+              {{ monthly().net | signedMoney }}
+            </span>
+          </button>
         </div>
-      } @else if (savingsRateStatus() === 'no-income') {
-        <div class="savings-row">
-          <span class="micro-label">Monthly Savings Rate</span>
-          <span class="savings-value">No income recorded this month</span>
-        </div>
-      }
-    </section>
 
-    <!-- Bank & Payment Method Overview -->
-    <div class="section-head">
-      <h2>Payment Methods</h2>
-      <span class="section-hint">Usage breakdown</span>
-    </div>
-
-    <section class="bank-reports-section">
-      <!-- Cash vs Bank Breakdown Card -->
-      <div class="app-card bank-breakdown-card">
-        <div class="bank-card-header">
-          <div class="bank-header-title">
-            <lucide-icon name="wallet" class="head-icon" />
-            <span>Cash vs Bank Spend</span>
+        @if (savingsRate() !== null) {
+          <div class="savings-row">
+            <span class="micro-label">Monthly Savings Rate</span>
+            <span
+              class="savings-value"
+              [class.money-savings]="savingsRate()! >= 0"
+              [class.money-negative]="savingsRate()! < 0"
+            >
+              {{ savingsRate() }}%{{ savingsRateOver100() ? '+' : '' }} of income saved
+            </span>
           </div>
+        } @else if (savingsRateStatus() === 'no-income') {
+          <div class="savings-row">
+            <span class="micro-label">Monthly Savings Rate</span>
+            <span class="savings-value">No income recorded this month</span>
+          </div>
+        }
+      </section>
+
+      <!-- Bank & Payment Method Overview -->
+      <div class="section-head">
+        <h2>Payment Methods</h2>
+        <span class="section-hint">Usage breakdown</span>
+      </div>
+
+      <section class="bank-reports-section">
+        <!-- Cash vs Bank Breakdown Card -->
+        <div class="app-card bank-breakdown-card">
+          <div class="bank-card-header">
+            <div class="bank-header-title">
+              <lucide-icon name="wallet" class="head-icon" />
+              <span>Cash vs Bank Spend</span>
+            </div>
+            <span class="section-hint">{{ monthDate() | date: 'MMM y' }}</span>
+          </div>
+
+          <div class="payment-split-bars">
+            <div class="split-bar-track">
+              <div
+                class="split-bar-segment bank-seg"
+                [style.width.%]="bankVsCashMonthly().bankPct"
+                [title]="'Bank: ' + bankVsCashMonthly().bankPct + '%'"
+                (click)="openPaymentModeDetail('bank')"
+              ></div>
+              <div
+                class="split-bar-segment cash-seg"
+                [style.width.%]="bankVsCashMonthly().cashPct"
+                [title]="'Cash: ' + bankVsCashMonthly().cashPct + '%'"
+                (click)="openPaymentModeDetail('cash')"
+              ></div>
+            </div>
+            <div class="split-legend">
+              <button type="button" class="legend-item" (click)="openPaymentModeDetail('bank')">
+                <span class="dot bank-dot"></span>
+                <span class="legend-label">Bank Accounts</span>
+                <span class="legend-val">{{
+                  bankVsCashMonthly().bankSpent | signedMoney: 'out'
+                }}</span>
+                <span class="legend-pct">({{ bankVsCashMonthly().bankPct }}%)</span>
+              </button>
+              <button type="button" class="legend-item" (click)="openPaymentModeDetail('cash')">
+                <span class="dot cash-dot"></span>
+                <span class="legend-label">Cash</span>
+                <span class="legend-val">{{
+                  bankVsCashMonthly().cashSpent | signedMoney: 'out'
+                }}</span>
+                <span class="legend-pct">({{ bankVsCashMonthly().cashPct }}%)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bank Accounts Summary List -->
+        @if (bankAccountRows().length > 0) {
+          <div class="app-card-tight bank-list-card">
+            <div class="bank-card-header card-header-padded">
+              <div class="bank-header-title">
+                <lucide-icon name="building-2" class="head-icon" />
+                <span>Accounts Overview</span>
+              </div>
+              <a routerLink="/bank-accounts" class="manage-link">
+                <span>Manage</span>
+                <lucide-icon name="chevron-right" />
+              </a>
+            </div>
+
+            <ul class="bank-accounts-list">
+              @for (acc of bankAccountRows(); track acc.id; let last = $last) {
+                <li class="bank-acc-row" [class.last]="last" (click)="openBankAccountDetail(acc)">
+                  <div class="bank-acc-info">
+                    <div class="bank-icon-badge" [attr.data-theme]="acc.theme">
+                      <lucide-icon name="credit-card" />
+                    </div>
+                    <div class="bank-acc-meta">
+                      <div class="bank-name-row">
+                        <span class="bank-title">{{ acc.account_name || acc.bank_name }}</span>
+                        @if (acc.is_primary) {
+                          <span class="primary-badge">PRIMARY</span>
+                        }
+                      </div>
+                      <span class="bank-subtext">
+                        {{ acc.bank_name }} • {{ acc.card_type | uppercase }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="bank-acc-metrics">
+                    <div class="metric-group">
+                      <span class="metric-lbl">Monthly Spend</span>
+                      <span class="metric-val money-negative">
+                        {{ acc.monthlySpend | signedMoney: 'out' }}
+                      </span>
+                    </div>
+                    <div class="metric-group align-right">
+                      <span class="metric-lbl">Current Balance</span>
+                      <span class="metric-val font-semibold">
+                        {{ acc.balance | signedMoney }}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              }
+            </ul>
+          </div>
+        } @else {
+          <div class="app-card placeholder-bank">
+            <lucide-icon name="credit-card" class="placeholder-icon" />
+            <p>No bank accounts linked yet.</p>
+            <a routerLink="/bank-accounts" class="btn-primary-sm">
+              <lucide-icon name="plus" />
+              <span>Add Bank Card</span>
+            </a>
+          </div>
+        }
+      </section>
+
+      <!-- 12-month expense trend -->
+      <div class="section-head">
+        <h2>Expense trend</h2>
+        <span class="section-hint">Last 12 months</span>
+      </div>
+      <section class="app-card chart-card">
+        @if (trend().length >= 2) {
+          <app-line-chart
+            [points]="trend()"
+            [highlight]="trendHighlight()"
+            color="var(--app-ink-dark)"
+            [formatter]="chartFormatter"
+            (pointClick)="openTrendDetail($event)"
+          />
+        } @else {
+          <div class="empty">Add expenses over a few months to see the trend.</div>
+        }
+      </section>
+
+      <!-- Savings breakdown -->
+      @if (savingsCategoryRows().length > 0) {
+        <div class="section-head">
+          <h2>Savings Breakdown</h2>
           <span class="section-hint">{{ monthDate() | date: 'MMM y' }}</span>
         </div>
-
-        <div class="payment-split-bars">
-          <div class="split-bar-track">
-            <div
-              class="split-bar-segment bank-seg"
-              [style.width.%]="bankVsCashMonthly().bankPct"
-              [title]="'Bank: ' + bankVsCashMonthly().bankPct + '%'"
-              (click)="openPaymentModeDetail('bank')"
-            ></div>
-            <div
-              class="split-bar-segment cash-seg"
-              [style.width.%]="bankVsCashMonthly().cashPct"
-              [title]="'Cash: ' + bankVsCashMonthly().cashPct + '%'"
-              (click)="openPaymentModeDetail('cash')"
-            ></div>
-          </div>
-          <div class="split-legend">
-            <button type="button" class="legend-item" (click)="openPaymentModeDetail('bank')">
-              <span class="dot bank-dot"></span>
-              <span class="legend-label">Bank Accounts</span>
-              <span class="legend-val">{{
-                bankVsCashMonthly().bankSpent | signedMoney: 'out'
-              }}</span>
-              <span class="legend-pct">({{ bankVsCashMonthly().bankPct }}%)</span>
-            </button>
-            <button type="button" class="legend-item" (click)="openPaymentModeDetail('cash')">
-              <span class="dot cash-dot"></span>
-              <span class="legend-label">Cash</span>
-              <span class="legend-val">{{
-                bankVsCashMonthly().cashSpent | signedMoney: 'out'
-              }}</span>
-              <span class="legend-pct">({{ bankVsCashMonthly().cashPct }}%)</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Bank Accounts Summary List -->
-      @if (bankAccountRows().length > 0) {
-        <div class="app-card-tight bank-list-card">
-          <div class="bank-card-header card-header-padded">
-            <div class="bank-header-title">
-              <lucide-icon name="building-2" class="head-icon" />
-              <span>Accounts Overview</span>
-            </div>
-            <a routerLink="/bank-accounts" class="manage-link">
-              <span>Manage</span>
-              <lucide-icon name="chevron-right" />
-            </a>
-          </div>
-
-          <ul class="bank-accounts-list">
-            @for (acc of bankAccountRows(); track acc.id; let last = $last) {
-              <li class="bank-acc-row" [class.last]="last" (click)="openBankAccountDetail(acc)">
-                <div class="bank-acc-info">
-                  <div class="bank-icon-badge" [attr.data-theme]="acc.theme">
-                    <lucide-icon name="credit-card" />
-                  </div>
-                  <div class="bank-acc-meta">
-                    <div class="bank-name-row">
-                      <span class="bank-title">{{ acc.account_name || acc.bank_name }}</span>
-                      @if (acc.is_primary) {
-                        <span class="primary-badge">PRIMARY</span>
-                      }
-                    </div>
-                    <span class="bank-subtext">
-                      {{ acc.bank_name }} • {{ acc.card_type | uppercase }}
-                    </span>
-                  </div>
+        <section class="cat-card app-card-tight">
+          <ul class="cat-list">
+            @for (c of savingsCategoryRows(); track c.id; let last = $last) {
+              <li class="cat-row" [class.last]="last" (click)="openSavingsCategoryDetail(c)">
+                <div class="cat-icon" [style.background]="c.color">
+                  <lucide-icon [name]="c.icon" />
                 </div>
-
-                <div class="bank-acc-metrics">
-                  <div class="metric-group">
-                    <span class="metric-lbl">Monthly Spend</span>
-                    <span class="metric-val money-negative">
-                      {{ acc.monthlySpend | signedMoney: 'out' }}
+                <div class="cat-body">
+                  <div class="cat-head-row">
+                    <span class="cat-name">{{ c.name }}</span>
+                    <span class="cat-amount money-savings">
+                      {{ c.amount | signedMoney }}
                     </span>
                   </div>
-                  <div class="metric-group align-right">
-                    <span class="metric-lbl">Current Balance</span>
-                    <span class="metric-val font-semibold">
-                      {{ acc.balance | signedMoney }}
-                    </span>
+                  <div class="cat-bar-wrap">
+                    <div
+                      class="cat-bar"
+                      [style.width.%]="c.percent"
+                      [style.background]="c.color"
+                    ></div>
                   </div>
+                  <div class="cat-pct">{{ c.percent }}% of total monthly savings</div>
                 </div>
               </li>
             }
           </ul>
-        </div>
-      } @else {
-        <div class="app-card placeholder-bank">
-          <lucide-icon name="credit-card" class="placeholder-icon" />
-          <p>No bank accounts linked yet.</p>
-          <a routerLink="/bank-accounts" class="btn-primary-sm">
-            <lucide-icon name="plus" />
-            <span>Add Bank Card</span>
-          </a>
-        </div>
+        </section>
       }
-    </section>
 
-    <!-- 12-month expense trend -->
-    <div class="section-head">
-      <h2>Expense trend</h2>
-      <span class="section-hint">Last 12 months</span>
-    </div>
-    <section class="app-card chart-card">
-      @if (trend().length >= 2) {
-        <app-line-chart
-          [points]="trend()"
-          [highlight]="trendHighlight()"
-          color="var(--app-ink-dark)"
-          [formatter]="chartFormatter"
-          (pointClick)="openTrendDetail($event)"
-        />
-      } @else {
-        <div class="empty">Add expenses over a few months to see the trend.</div>
-      }
-    </section>
-
-    <!-- Savings breakdown -->
-    @if (savingsCategoryRows().length > 0) {
+      <!-- Expense Category breakdown -->
       <div class="section-head">
-        <h2>Savings Breakdown</h2>
+        <h2>Expenses by category</h2>
         <span class="section-hint">{{ monthDate() | date: 'MMM y' }}</span>
       </div>
-      <section class="cat-card app-card-tight">
-        <ul class="cat-list">
-          @for (c of savingsCategoryRows(); track c.id; let last = $last) {
-            <li class="cat-row" [class.last]="last" (click)="openSavingsCategoryDetail(c)">
-              <div class="cat-icon" [style.background]="c.color">
-                <lucide-icon [name]="c.icon" />
-              </div>
-              <div class="cat-body">
-                <div class="cat-head-row">
-                  <span class="cat-name">{{ c.name }}</span>
-                  <span class="cat-amount money-savings">
-                    {{ c.amount | signedMoney }}
-                  </span>
+      @if (categoryRows().length > 0) {
+        <section class="cat-card app-card-tight">
+          <ul class="cat-list">
+            @for (c of categoryRows(); track c.id; let last = $last) {
+              <li class="cat-row" [class.last]="last" (click)="openCategoryDetail(c)">
+                <div class="cat-icon" [style.background]="c.color">
+                  <lucide-icon [name]="c.icon" />
                 </div>
-                <div class="cat-bar-wrap">
-                  <div
-                    class="cat-bar"
-                    [style.width.%]="c.percent"
-                    [style.background]="c.color"
-                  ></div>
+                <div class="cat-body">
+                  <div class="cat-head-row">
+                    <span class="cat-name">{{ c.name }}</span>
+                    <span class="cat-amount money-negative">
+                      {{ c.amount | signedMoney: 'out' }}
+                    </span>
+                  </div>
+                  <div class="cat-bar-wrap">
+                    <div
+                      class="cat-bar"
+                      [style.width.%]="c.percent"
+                      [style.background]="c.color"
+                    ></div>
+                  </div>
+                  <div class="cat-pct">{{ c.percent }}% of expenses</div>
                 </div>
-                <div class="cat-pct">{{ c.percent }}% of total monthly savings</div>
-              </div>
-            </li>
-          }
-        </ul>
-      </section>
-    }
-
-    <!-- Expense Category breakdown -->
-    <div class="section-head">
-      <h2>Expenses by category</h2>
-      <span class="section-hint">{{ monthDate() | date: 'MMM y' }}</span>
-    </div>
-    @if (categoryRows().length > 0) {
-      <section class="cat-card app-card-tight">
-        <ul class="cat-list">
-          @for (c of categoryRows(); track c.id; let last = $last) {
-            <li class="cat-row" [class.last]="last" (click)="openCategoryDetail(c)">
-              <div class="cat-icon" [style.background]="c.color">
-                <lucide-icon [name]="c.icon" />
-              </div>
-              <div class="cat-body">
-                <div class="cat-head-row">
-                  <span class="cat-name">{{ c.name }}</span>
-                  <span class="cat-amount money-negative">
-                    {{ c.amount | signedMoney: 'out' }}
-                  </span>
-                </div>
-                <div class="cat-bar-wrap">
-                  <div
-                    class="cat-bar"
-                    [style.width.%]="c.percent"
-                    [style.background]="c.color"
-                  ></div>
-                </div>
-                <div class="cat-pct">{{ c.percent }}% of expenses</div>
-              </div>
-            </li>
-          }
-        </ul>
-      </section>
-    } @else {
-      <div class="app-card placeholder">No expenses this month.</div>
-    }
-
-    <!-- Biggest single days -->
-    @if (topDays().length > 0) {
-      <div class="section-head">
-        <h2>Biggest days</h2>
-        <span class="section-hint">Highest spending</span>
-      </div>
-      <section class="app-card-tight">
-        <ul class="day-list">
-          @for (d of topDays(); track d.date; let last = $last) {
-            <li class="day-row" [class.last]="last" (click)="openDayDetail(d)">
-              <div class="day-label">{{ d.date | date: 'EEE, MMM d' }}</div>
-              <div class="day-amount money-negative">
-                {{ d.amount | signedMoney: 'out' }}
-              </div>
-            </li>
-          }
-        </ul>
-      </section>
-    }
-
-    <!-- Outstanding balances -->
-    <div class="section-head">
-      <h2>Outstanding</h2>
-      <span class="section-hint">Right now</span>
-    </div>
-    <section class="outstanding-grid">
-      <button type="button" class="ob-card" (click)="openDebtDetail('they_owe')">
-        <span class="micro-label">They owe you</span>
-        <span class="ob-value money-positive">
-          {{ theyOweTotal() | signedMoney: 'in' }}
-        </span>
-        <span class="ob-hint">Money you're waiting on</span>
-      </button>
-      <button type="button" class="ob-card" (click)="openDebtDetail('i_owe')">
-        <span class="micro-label">You owe</span>
-        <span class="ob-value money-negative">
-          {{ youOweTotal() | signedMoney: 'out' }}
-        </span>
-        <span class="ob-hint">Money you need to pay back</span>
-      </button>
-    </section>
-
-    <!-- Subscriptions, wallets & money held -->
-    @if (hasHoldings()) {
-      <div class="section-head">
-        <h2>Recurring &amp; holdings</h2>
-        <span class="section-hint">Right now</span>
-      </div>
-      @if (hasGridCards()) {
-        <section class="outstanding-grid">
-          @if (activeSubscriptions().length > 0) {
-            <button type="button" class="ob-card" (click)="openSubscriptionsDetail()">
-              <span class="micro-label">Monthly recurring</span>
-              <span class="ob-value">{{ subscriptionMonthly() | signedMoney }}</span>
-              <span class="ob-hint">
-                {{ activeSubscriptions().length }} active ·
-                {{ subscriptionYearly() | signedMoney }}/yr
-              </span>
-            </button>
-          }
-          @if (pausedSubscriptions().length > 0) {
-            <button type="button" class="ob-card" (click)="openPausedSubscriptionsDetail()">
-              <span class="micro-label">Paused subscriptions</span>
-              <span class="ob-value money-muted">{{
-                pausedSubscriptionsMonthly() | signedMoney
-              }}</span>
-              <span class="ob-hint">
-                {{ pausedSubscriptions().length }} paused ·
-                {{ pausedSubscriptionsYearly() | signedMoney }}/yr
-              </span>
-            </button>
-          }
-          @if (renewalsThisMonth().count > 0) {
-            <button type="button" class="ob-card" (click)="openRenewalsDetail()">
-              <span class="micro-label">Renewed this month</span>
-              <span class="ob-value money-negative">
-                {{ renewalsThisMonth().amount | signedMoney: 'out' }}
-              </span>
-              <span class="ob-hint">
-                {{ renewalsThisMonth().count }} payment{{
-                  renewalsThisMonth().count === 1 ? '' : 's'
-                }}
-                · {{ monthDate() | date: 'MMM y' }}
-              </span>
-            </button>
-          }
-          @if (wallets().length > 0) {
-            <button type="button" class="ob-card" (click)="openWalletsDetail()">
-              <span class="micro-label">Wallet balance</span>
-              <span class="ob-value" [class.money-negative]="lowWalletCount() > 0">{{
-                walletTotal() | signedMoney
-              }}</span>
-              <span class="ob-hint">{{ walletHint() }}</span>
-              @if (lowWalletCount() > 0) {
-                <span class="low-badge">{{ lowWalletCount() }} low</span>
-              }
-            </button>
-          }
+              </li>
+            }
+          </ul>
         </section>
+      } @else {
+        <div class="app-card placeholder">No expenses this month.</div>
       }
 
-      @if (moneyHeldPeople() > 0) {
-        <section class="held-card app-card">
-          <div class="held-card-head">
-            <div class="held-title-wrap">
-              <div class="held-badge"><lucide-icon name="wallet" /></div>
-              <div>
-                <div class="section-kicker">Money held</div>
-                <h2>For other people</h2>
-              </div>
-            </div>
-            <a routerLink="/money-held" class="btn-primary-sm">
-              <span>Manage</span>
-              <lucide-icon name="chevron-right" />
-            </a>
-          </div>
-
-          <div class="held-summary" (click)="openMoneyHeldDetail()">
-            <div>
-              <div class="micro-label">Total held</div>
-              <div class="held-total">{{ moneyHeldTotal() | signedMoney }}</div>
-            </div>
-            <div class="held-people-count">
-              <strong>{{ moneyHeldPeople() }}</strong>
-              <span>{{ moneyHeldPeople() === 1 ? 'person' : 'people' }}</span>
-            </div>
-          </div>
-
-          <ul class="held-people-list">
-            @for (person of moneyHeldBalances(); track person.id) {
-              <li class="held-person-row" (click)="openHeldPersonDetail(person)">
-                <span class="held-person-name">{{ person.name }}</span>
-                <span class="held-person-balance" [class.settled]="person.outstanding <= 0">
-                  {{ person.outstanding | signedMoney }}
-                </span>
+      <!-- Biggest single days -->
+      @if (topDays().length > 0) {
+        <div class="section-head">
+          <h2>Biggest days</h2>
+          <span class="section-hint">Highest spending</span>
+        </div>
+        <section class="app-card-tight">
+          <ul class="day-list">
+            @for (d of topDays(); track d.date; let last = $last) {
+              <li class="day-row" [class.last]="last" (click)="openDayDetail(d)">
+                <div class="day-label">{{ d.date | date: 'EEE, MMM d' }}</div>
+                <div class="day-amount money-negative">
+                  {{ d.amount | signedMoney: 'out' }}
+                </div>
               </li>
             }
           </ul>
         </section>
       }
+
+      <!-- Outstanding balances -->
+      <div class="section-head">
+        <h2>Outstanding</h2>
+        <span class="section-hint">Right now</span>
+      </div>
+      <section class="outstanding-grid">
+        <button type="button" class="ob-card" (click)="openDebtDetail('they_owe')">
+          <span class="micro-label">They owe you</span>
+          <span class="ob-value money-positive">
+            {{ theyOweTotal() | signedMoney: 'in' }}
+          </span>
+          <span class="ob-hint">Money you're waiting on</span>
+        </button>
+        <button type="button" class="ob-card" (click)="openDebtDetail('i_owe')">
+          <span class="micro-label">You owe</span>
+          <span class="ob-value money-negative">
+            {{ youOweTotal() | signedMoney: 'out' }}
+          </span>
+          <span class="ob-hint">Money you need to pay back</span>
+        </button>
+      </section>
+
+      <!-- Subscriptions, wallets & money held -->
+      @if (hasHoldings()) {
+        <div class="section-head">
+          <h2>Recurring &amp; holdings</h2>
+          <span class="section-hint">Right now</span>
+        </div>
+        @if (hasGridCards()) {
+          <section class="outstanding-grid">
+            @if (activeSubscriptions().length > 0) {
+              <button type="button" class="ob-card" (click)="openSubscriptionsDetail()">
+                <span class="micro-label">Monthly recurring</span>
+                <span class="ob-value">{{ subscriptionMonthly() | signedMoney }}</span>
+                <span class="ob-hint">
+                  {{ activeSubscriptions().length }} active ·
+                  {{ subscriptionYearly() | signedMoney }}/yr
+                </span>
+              </button>
+            }
+            @if (pausedSubscriptions().length > 0) {
+              <button type="button" class="ob-card" (click)="openPausedSubscriptionsDetail()">
+                <span class="micro-label">Paused subscriptions</span>
+                <span class="ob-value money-muted">{{
+                  pausedSubscriptionsMonthly() | signedMoney
+                }}</span>
+                <span class="ob-hint">
+                  {{ pausedSubscriptions().length }} paused ·
+                  {{ pausedSubscriptionsYearly() | signedMoney }}/yr
+                </span>
+              </button>
+            }
+            @if (renewalsThisMonth().count > 0) {
+              <button type="button" class="ob-card" (click)="openRenewalsDetail()">
+                <span class="micro-label">Renewed this month</span>
+                <span class="ob-value money-negative">
+                  {{ renewalsThisMonth().amount | signedMoney: 'out' }}
+                </span>
+                <span class="ob-hint">
+                  {{ renewalsThisMonth().count }} payment{{
+                    renewalsThisMonth().count === 1 ? '' : 's'
+                  }}
+                  · {{ monthDate() | date: 'MMM y' }}
+                </span>
+              </button>
+            }
+            @if (wallets().length > 0) {
+              <button type="button" class="ob-card" (click)="openWalletsDetail()">
+                <span class="micro-label">Wallet balance</span>
+                <span class="ob-value" [class.money-negative]="lowWalletCount() > 0">{{
+                  walletTotal() | signedMoney
+                }}</span>
+                <span class="ob-hint">{{ walletHint() }}</span>
+                @if (lowWalletCount() > 0) {
+                  <span class="low-badge">{{ lowWalletCount() }} low</span>
+                }
+              </button>
+            }
+          </section>
+        }
+
+        @if (moneyHeldPeople() > 0) {
+          <section class="held-card app-card">
+            <div class="held-card-head">
+              <div class="held-title-wrap">
+                <div class="held-badge"><lucide-icon name="wallet" /></div>
+                <div>
+                  <div class="section-kicker">Money held</div>
+                  <h2>For other people</h2>
+                </div>
+              </div>
+              <a routerLink="/money-held" class="btn-primary-sm">
+                <span>Manage</span>
+                <lucide-icon name="chevron-right" />
+              </a>
+            </div>
+
+            <div class="held-summary" (click)="openMoneyHeldDetail()">
+              <div>
+                <div class="micro-label">Total held</div>
+                <div class="held-total">{{ moneyHeldTotal() | signedMoney }}</div>
+              </div>
+              <div class="held-people-count">
+                <strong>{{ moneyHeldPeople() }}</strong>
+                <span>{{ moneyHeldPeople() === 1 ? 'person' : 'people' }}</span>
+              </div>
+            </div>
+
+            <ul class="held-people-list">
+              @for (person of moneyHeldBalances(); track person.id) {
+                <li class="held-person-row" (click)="openHeldPersonDetail(person)">
+                  <span class="held-person-name">{{ person.name }}</span>
+                  <span class="held-person-balance" [class.settled]="person.outstanding <= 0">
+                    {{ person.outstanding | signedMoney }}
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    } @else {
+      <app-empty-state
+        icon="trending-up"
+        title="Reports disabled"
+        message="Reports have been turned off for your account. Contact support if you believe this is in error."
+      />
     }
   `,
   styles: [
@@ -1236,7 +1247,14 @@ export class ReportsPage {
   private readonly moneyHeldService = inject(MoneyHeldService);
   private readonly peopleService = inject(PeopleService);
   private readonly appSettings = inject(AppSettingsService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
   private readonly dialog = inject(MatDialog);
+
+  readonly reportsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('REPORTS'),
+  );
 
   // Selected month state — Date pinned to day 1
   readonly monthDate = signal<Date>(startOfMonth(new Date()));
@@ -1286,6 +1304,10 @@ export class ReportsPage {
           this.monthDate.set(latestMonth);
         }
       }
+    });
+
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
     });
   }
 

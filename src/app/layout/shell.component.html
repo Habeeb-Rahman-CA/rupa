@@ -7,16 +7,18 @@
         <div class="name">{{ displayName() || 'there' }}</div>
       </div>
       <div class="header-actions">
-        <a
-          mat-icon-button
-          class="header-btn"
-          routerLink="/ai-assistant"
-          routerLinkActive="active"
-          aria-label="AI Assistant"
-          title="AI Assistant"
-        >
-          <img class="ai-logo" [src]="theme.biletLogo()" alt="" aria-hidden="true" />
-        </a>
+        @if (aiAssistantEnabled()) {
+          <a
+            mat-icon-button
+            class="header-btn"
+            routerLink="/ai-assistant"
+            routerLinkActive="active"
+            aria-label="AI Assistant"
+            title="AI Assistant"
+          >
+            <img class="ai-logo" [src]="theme.biletLogo()" alt="" aria-hidden="true" />
+          </a>
+        }
         <button
           mat-icon-button
           class="header-btn"
@@ -42,14 +44,18 @@
           <lucide-icon name="user" />
           <span>User Settings</span>
         </a>
-        <a mat-menu-item routerLink="/budgets">
-          <lucide-icon name="gauge" />
-          <span>Budgets</span>
-        </a>
-        <a mat-menu-item routerLink="/categories">
-          <lucide-icon name="database" />
-          <span>Manage Data</span>
-        </a>
+        @if (budgetsEnabled()) {
+          <a mat-menu-item routerLink="/budgets">
+            <lucide-icon name="gauge" />
+            <span>Budgets</span>
+          </a>
+        }
+        @if (categoriesEnabled()) {
+          <a mat-menu-item routerLink="/categories">
+            <lucide-icon name="database" />
+            <span>Manage Data</span>
+          </a>
+        }
         <button mat-menu-item (click)="checkPwaUpdate()">
           <lucide-icon [name]="pwaUpdateAvailable() ? 'download' : 'refresh-cw'" />
           <span>{{ pwaUpdateAvailable() ? 'Update & Reload App' : 'Check for updates' }}</span>
@@ -102,7 +108,7 @@
           [style.width]="pillStyle().width"
           [style.opacity]="pillStyle().opacity"
         ></div>
-        @for (item of navLeft.concat(navRight); track item.path) {
+        @for (item of navLeft().concat(navRight()); track item.path) {
           <a
             [routerLink]="item.path"
             routerLinkActive="active"
@@ -114,9 +120,11 @@
           </a>
         }
       </div>
-      <button class="fab" (click)="openQuickAdd()" aria-label="Add transaction" type="button">
-        <lucide-icon name="plus" />
-      </button>
+      @if (quickAddEnabled()) {
+        <button class="fab" (click)="openQuickAdd()" aria-label="Add transaction" type="button">
+          <lucide-icon name="plus" />
+        </button>
+      }
     </nav>
   </div>
 } @else {
@@ -128,14 +136,14 @@
       </div>
 
       <mat-nav-list class="nav-list">
-        @for (item of navLeft.concat(navRight); track item.path) {
+        @for (item of navLeft().concat(navRight()); track item.path) {
           <a mat-list-item [routerLink]="item.path" routerLinkActive="active">
             <lucide-icon matListItemIcon [name]="item.icon" />
             <span matListItemTitle>{{ item.label }}</span>
           </a>
         }
         <div class="nav-divider"></div>
-        @for (item of moreNav; track item.path) {
+        @for (item of moreNav(); track item.path) {
           <a mat-list-item [routerLink]="item.path" routerLinkActive="active">
             @if (item.logo) {
               <img
@@ -211,14 +219,16 @@
         }
         <router-outlet />
       </div>
-      <button
-        class="fab desktop-fab"
-        (click)="openQuickAdd()"
-        aria-label="Add transaction"
-        type="button"
-      >
-        <lucide-icon name="plus" />
-      </button>
+      @if (quickAddEnabled()) {
+        <button
+          class="fab desktop-fab"
+          (click)="openQuickAdd()"
+          aria-label="Add transaction"
+          type="button"
+        >
+          <lucide-icon name="plus" />
+        </button>
+      }
     </mat-sidenav-content>
   </mat-sidenav-container>
 }

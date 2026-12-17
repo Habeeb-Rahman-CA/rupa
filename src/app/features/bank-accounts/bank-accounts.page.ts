@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -11,6 +19,7 @@ import { LucideAngularModule } from 'lucide-angular';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { TransactionsService } from '../../core/services/transactions.service';
 import { BankAccount } from '../../core/models/domain.models';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
@@ -36,164 +45,172 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
     CardsTabsComponent,
   ],
   template: `
-    <!-- Top Page Header matching system standards -->
-    <app-page-header title="Cards" subtitle="Manage your cards and accounts">
-      @if (cards().length > 1) {
-        <a class="transfer-link" routerLink="/transfers">
-          <lucide-icon name="arrow-left-right" />
-          <span>Transfer</span>
-        </a>
-      }
-      <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add card">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
-
-    <app-cards-tabs />
-
-    <!-- Cards Display Grid -->
-    @if (isLoading() && cards().length === 0) {
-      <app-loading-state label="Loading bank accounts…" />
-    } @else if (cards().length === 0) {
-      <app-empty-state
-        icon="credit-card"
-        title="No bank accounts or cards yet"
-        message="Add your first card to organize your bank accounts, debit, and credit cards."
-      />
-      <div class="empty-actions-wrap">
-        <button
-          mat-flat-button
-          color="primary"
-          (click)="openAddDialog()"
-          class="primary-action-btn"
-        >
+    @if (bankAccountsEnabled()) {
+      <!-- Top Page Header matching system standards -->
+      <app-page-header title="Cards" subtitle="Manage your cards and accounts">
+        @if (cards().length > 1) {
+          <a class="transfer-link" routerLink="/transfers">
+            <lucide-icon name="arrow-left-right" />
+            <span>Transfer</span>
+          </a>
+        }
+        <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add card">
           <lucide-icon name="plus" />
-          Add Your First Card
         </button>
-      </div>
-    } @else {
-      <section class="overview app-card">
-        <div class="overview-icon"><lucide-icon name="credit-card" /></div>
-        <div>
-          <span class="micro-label">Cards balance</span>
-          <strong>{{ totalBalance() | signedMoney }}</strong>
+      </app-page-header>
+
+      <app-cards-tabs />
+
+      <!-- Cards Display Grid -->
+      @if (isLoading() && cards().length === 0) {
+        <app-loading-state label="Loading bank accounts…" />
+      } @else if (cards().length === 0) {
+        <app-empty-state
+          icon="credit-card"
+          title="No bank accounts or cards yet"
+          message="Add your first card to organize your bank accounts, debit, and credit cards."
+        />
+        <div class="empty-actions-wrap">
+          <button
+            mat-flat-button
+            color="primary"
+            (click)="openAddDialog()"
+            class="primary-action-btn"
+          >
+            <lucide-icon name="plus" />
+            Add Your First Card
+          </button>
         </div>
-        <span class="overview-count"
-          >{{ cards().length }} card{{ cards().length === 1 ? '' : 's' }}</span
-        >
-      </section>
+      } @else {
+        <section class="overview app-card">
+          <div class="overview-icon"><lucide-icon name="credit-card" /></div>
+          <div>
+            <span class="micro-label">Cards balance</span>
+            <strong>{{ totalBalance() | signedMoney }}</strong>
+          </div>
+          <span class="overview-count"
+            >{{ cards().length }} card{{ cards().length === 1 ? '' : 's' }}</span
+          >
+        </section>
 
-      <div class="cards-grid">
-        @for (card of cards(); track card.id) {
-          <section class="card-wrapper app-card">
-            <!-- Physical Card Container -->
-            <div class="bank-card" [attr.data-theme]="card.theme || 'blue'">
-              <!-- Card Top Header -->
-              <div class="card-header">
-                <div class="bank-brand">
-                  <lucide-icon name="landmark" class="landmark-icon" />
-                  <span class="bank-name">{{ card.bank_name }}</span>
+        <div class="cards-grid">
+          @for (card of cards(); track card.id) {
+            <section class="card-wrapper app-card">
+              <!-- Physical Card Container -->
+              <div class="bank-card" [attr.data-theme]="card.theme || 'blue'">
+                <!-- Card Top Header -->
+                <div class="card-header">
+                  <div class="bank-brand">
+                    <lucide-icon name="landmark" class="landmark-icon" />
+                    <span class="bank-name">{{ card.bank_name }}</span>
+                  </div>
+
+                  <div class="header-right-badges">
+                    @if (card.is_primary) {
+                      <span class="primary-badge" matTooltip="Primary Payment Card">
+                        <lucide-icon name="star" /> Primary
+                      </span>
+                    }
+                    <lucide-icon name="wifi" class="contactless-icon" title="Contactless Enabled" />
+                  </div>
                 </div>
 
-                <div class="header-right-badges">
-                  @if (card.is_primary) {
-                    <span class="primary-badge" matTooltip="Primary Payment Card">
-                      <lucide-icon name="star" /> Primary
-                    </span>
+                <!-- Card Body (EMV Chip & Network Logo) -->
+                <div class="card-body">
+                  <div class="emv-chip">
+                    <div class="chip-line"></div>
+                    <div class="chip-line"></div>
+                  </div>
+
+                  <div class="network-logo">
+                    @if (card.payment_network === 'visa') {
+                      <span class="visa-text">VISA</span>
+                    } @else if (card.payment_network === 'mastercard') {
+                      <div class="mc-circles">
+                        <span class="mc-circle red"></span>
+                        <span class="mc-circle yellow"></span>
+                      </div>
+                    } @else if (card.payment_network === 'rupay') {
+                      <span class="rupay-text">RuPay</span>
+                    } @else if (card.payment_network === 'amex') {
+                      <span class="amex-text">AMEX</span>
+                    } @else {
+                      <span class="generic-network">{{ card.payment_network | uppercase }}</span>
+                    }
+                  </div>
+                </div>
+
+                <!-- Card Number -->
+                <div class="card-number">•••• •••• •••• {{ card.card_number_masked }}</div>
+
+                <!-- Card Bottom Meta -->
+                <div class="card-footer">
+                  <div class="cardholder">
+                    <div class="meta-label">CARD HOLDER</div>
+                    <div class="meta-value">{{ card.cardholder_name }}</div>
+                  </div>
+
+                  <div class="expiry">
+                    <div class="meta-label">EXPIRES</div>
+                    <div class="expiry-pill">{{ card.expiry_date }}</div>
+                  </div>
+
+                  <div class="card-type-tag" [attr.data-type]="card.card_type">
+                    {{ card.card_type | uppercase }}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card Control Actions Bar below card -->
+              <div class="card-actions-bar">
+                <div class="card-nickname">
+                  <span>{{ card.account_name }}</span>
+                  @if (card.balance !== undefined) {
+                    <span class="card-balance-tag"> ₹{{ card.balance | number: '1.0-0' }} </span>
                   }
-                  <lucide-icon name="wifi" class="contactless-icon" title="Contactless Enabled" />
-                </div>
-              </div>
-
-              <!-- Card Body (EMV Chip & Network Logo) -->
-              <div class="card-body">
-                <div class="emv-chip">
-                  <div class="chip-line"></div>
-                  <div class="chip-line"></div>
                 </div>
 
-                <div class="network-logo">
-                  @if (card.payment_network === 'visa') {
-                    <span class="visa-text">VISA</span>
-                  } @else if (card.payment_network === 'mastercard') {
-                    <div class="mc-circles">
-                      <span class="mc-circle red"></span>
-                      <span class="mc-circle yellow"></span>
-                    </div>
-                  } @else if (card.payment_network === 'rupay') {
-                    <span class="rupay-text">RuPay</span>
-                  } @else if (card.payment_network === 'amex') {
-                    <span class="amex-text">AMEX</span>
-                  } @else {
-                    <span class="generic-network">{{ card.payment_network | uppercase }}</span>
+                <div class="action-buttons">
+                  @if (!card.is_primary) {
+                    <button
+                      mat-icon-button
+                      class="action-btn"
+                      (click)="setPrimary(card)"
+                      matTooltip="Set as Primary"
+                    >
+                      <lucide-icon name="star" />
+                    </button>
                   }
-                </div>
-              </div>
 
-              <!-- Card Number -->
-              <div class="card-number">•••• •••• •••• {{ card.card_number_masked }}</div>
-
-              <!-- Card Bottom Meta -->
-              <div class="card-footer">
-                <div class="cardholder">
-                  <div class="meta-label">CARD HOLDER</div>
-                  <div class="meta-value">{{ card.cardholder_name }}</div>
-                </div>
-
-                <div class="expiry">
-                  <div class="meta-label">EXPIRES</div>
-                  <div class="expiry-pill">{{ card.expiry_date }}</div>
-                </div>
-
-                <div class="card-type-tag" [attr.data-type]="card.card_type">
-                  {{ card.card_type | uppercase }}
-                </div>
-              </div>
-            </div>
-
-            <!-- Card Control Actions Bar below card -->
-            <div class="card-actions-bar">
-              <div class="card-nickname">
-                <span>{{ card.account_name }}</span>
-                @if (card.balance !== undefined) {
-                  <span class="card-balance-tag"> ₹{{ card.balance | number: '1.0-0' }} </span>
-                }
-              </div>
-
-              <div class="action-buttons">
-                @if (!card.is_primary) {
                   <button
                     mat-icon-button
                     class="action-btn"
-                    (click)="setPrimary(card)"
-                    matTooltip="Set as Primary"
+                    (click)="openEditDialog(card)"
+                    matTooltip="Edit Card Details"
                   >
-                    <lucide-icon name="star" />
+                    <lucide-icon name="pencil" />
                   </button>
-                }
 
-                <button
-                  mat-icon-button
-                  class="action-btn"
-                  (click)="openEditDialog(card)"
-                  matTooltip="Edit Card Details"
-                >
-                  <lucide-icon name="pencil" />
-                </button>
-
-                <button
-                  mat-icon-button
-                  class="action-btn delete"
-                  (click)="confirmDelete(card)"
-                  matTooltip="Remove Card"
-                >
-                  <lucide-icon name="trash-2" />
-                </button>
+                  <button
+                    mat-icon-button
+                    class="action-btn delete"
+                    (click)="confirmDelete(card)"
+                    matTooltip="Remove Card"
+                  >
+                    <lucide-icon name="trash-2" />
+                  </button>
+                </div>
               </div>
-            </div>
-          </section>
-        }
-      </div>
+            </section>
+          }
+        </div>
+      }
+    } @else {
+      <app-empty-state
+        icon="credit-card"
+        title="Cards disabled"
+        message="Bank accounts and cards have been turned off for your account. Contact support if you believe this is in error."
+      />
     }
   `,
   styles: [
@@ -554,9 +571,22 @@ export class BankAccountsPage {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly bankAccountsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('BANK_ACCOUNTS'),
+  );
 
   readonly cards = this.bankAccountsService.bankAccounts;
   readonly isLoading = this.bankAccountsService.isLoading;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   totalBalance(): number {
     return this.cards().reduce((sum, card) => sum + Number(card.balance ?? 0), 0);

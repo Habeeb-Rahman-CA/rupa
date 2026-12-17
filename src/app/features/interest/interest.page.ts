@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -8,6 +15,7 @@ import { LucideAngularModule } from 'lucide-angular';
 import { InterestEntry } from '../../core/models/domain.models';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { InterestService } from '../../core/services/interest.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
@@ -36,109 +44,117 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
     SignedMoneyPipe,
   ],
   template: `
-    <app-page-header title="Interest" subtitle="Bank interest kept separate from income">
-      <button
-        class="guide-btn"
-        type="button"
-        (click)="openGuide()"
-        aria-label="Open Riba guide"
-        title="Riba guide"
-      >
-        <lucide-icon name="book-open" />
-      </button>
-      <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add interest">
-        <lucide-icon name="plus" />
-        <span>Add interest</span>
-      </button>
-    </app-page-header>
-
-    <app-owed-tabs />
-
-    @if (!isAvailable()) {
-      <app-empty-state
-        icon="info"
-        title="Interest tracker needs setup"
-        message="Apply database migration 0015_interest_tracker.sql, then reload the app."
-      />
-    } @else if (isLoading() && entries().length === 0) {
-      <app-loading-state label="Loading interest…" />
-    } @else if (entries().length === 0) {
-      <app-empty-state
-        icon="percent"
-        title="No interest recorded yet"
-        message="Log interest your bank actually credits, then dispose of it whenever you give it away. Nothing here is ever counted as income."
-      />
-      <div class="empty-actions">
-        <button mat-flat-button color="primary" (click)="openAdd()">
-          <lucide-icon name="plus" /> Add interest
-        </button>
-      </div>
-    } @else {
-      <!-- TOTAL INTEREST + REMAINING DISPOSAL BALANCE -->
-      <section class="balance-card app-card" aria-label="Interest totals">
-        <div class="balance-main">
-          <div class="balance-icon"><lucide-icon name="percent" /></div>
-          <div class="balance-copy">
-            <span class="micro-label">Total interest</span>
-            <strong class="balance-total">{{ totalReceived() | signedMoney }}</strong>
-          </div>
-        </div>
-        <div class="balance-side">
-          <span class="micro-label">To dispose</span>
-          <strong class="balance-pending" [class.is-zero]="pendingBalance() <= 0">{{
-            pendingBalance() | signedMoney
-          }}</strong>
-        </div>
-      </section>
-
-      <button
-        class="dispose-btn"
-        mat-flat-button
-        color="primary"
-        type="button"
-        [disabled]="pendingBalance() <= 0"
-        (click)="openDispose()"
-      >
-        <lucide-icon name="gift" />
-        Dispose balance
-      </button>
-
-      <!-- INTEREST ENTRIES -->
-      <section class="list-head" aria-label="Interest received">
-        <h2>Interest received</h2>
-        <span class="count"
-          >{{ entries().length }} entr{{ entries().length === 1 ? 'y' : 'ies' }}</span
+    @if (interestTrackingEnabled()) {
+      <app-page-header title="Interest" subtitle="Bank interest kept separate from income">
+        <button
+          class="guide-btn"
+          type="button"
+          (click)="openGuide()"
+          aria-label="Open Riba guide"
+          title="Riba guide"
         >
-      </section>
+          <lucide-icon name="book-open" />
+        </button>
+        <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add interest">
+          <lucide-icon name="plus" />
+          <span>Add interest</span>
+        </button>
+      </app-page-header>
 
-      <ul class="entry-list">
-        @for (entry of entries(); track entry.id) {
-          <app-swipeable-row (delete)="confirmDeleteEntry(entry)">
-            <div class="entry-row">
-              <div class="entry-icon"><lucide-icon name="percent" /></div>
-              <div class="entry-main">
-                <h3>{{ bankLabel(entry.bank_account_id) }}</h3>
-                <span class="entry-meta">
-                  {{ entry.occurred_on | date: 'MMM d, y' }}
-                  @if (entry.notes) {
-                    · {{ entry.notes }}
-                  }
-                </span>
-                @if (disposedFor(entry) > 0) {
-                  <span class="status-chip" [class.done]="remainingFor(entry) <= 0">
-                    @if (remainingFor(entry) <= 0) {
-                      <lucide-icon name="check" /> Disposed
-                    } @else {
-                      {{ remainingFor(entry) | signedMoney }} to dispose
+      <app-owed-tabs />
+
+      @if (!isAvailable()) {
+        <app-empty-state
+          icon="info"
+          title="Interest tracker needs setup"
+          message="Apply database migration 0015_interest_tracker.sql, then reload the app."
+        />
+      } @else if (isLoading() && entries().length === 0) {
+        <app-loading-state label="Loading interest…" />
+      } @else if (entries().length === 0) {
+        <app-empty-state
+          icon="percent"
+          title="No interest recorded yet"
+          message="Log interest your bank actually credits, then dispose of it whenever you give it away. Nothing here is ever counted as income."
+        />
+        <div class="empty-actions">
+          <button mat-flat-button color="primary" (click)="openAdd()">
+            <lucide-icon name="plus" /> Add interest
+          </button>
+        </div>
+      } @else {
+        <!-- TOTAL INTEREST + REMAINING DISPOSAL BALANCE -->
+        <section class="balance-card app-card" aria-label="Interest totals">
+          <div class="balance-main">
+            <div class="balance-icon"><lucide-icon name="percent" /></div>
+            <div class="balance-copy">
+              <span class="micro-label">Total interest</span>
+              <strong class="balance-total">{{ totalReceived() | signedMoney }}</strong>
+            </div>
+          </div>
+          <div class="balance-side">
+            <span class="micro-label">To dispose</span>
+            <strong class="balance-pending" [class.is-zero]="pendingBalance() <= 0">{{
+              pendingBalance() | signedMoney
+            }}</strong>
+          </div>
+        </section>
+
+        <button
+          class="dispose-btn"
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="pendingBalance() <= 0"
+          (click)="openDispose()"
+        >
+          <lucide-icon name="gift" />
+          Dispose balance
+        </button>
+
+        <!-- INTEREST ENTRIES -->
+        <section class="list-head" aria-label="Interest received">
+          <h2>Interest received</h2>
+          <span class="count"
+            >{{ entries().length }} entr{{ entries().length === 1 ? 'y' : 'ies' }}</span
+          >
+        </section>
+
+        <ul class="entry-list">
+          @for (entry of entries(); track entry.id) {
+            <app-swipeable-row (delete)="confirmDeleteEntry(entry)">
+              <div class="entry-row">
+                <div class="entry-icon"><lucide-icon name="percent" /></div>
+                <div class="entry-main">
+                  <h3>{{ bankLabel(entry.bank_account_id) }}</h3>
+                  <span class="entry-meta">
+                    {{ entry.occurred_on | date: 'MMM d, y' }}
+                    @if (entry.notes) {
+                      · {{ entry.notes }}
                     }
                   </span>
-                }
+                  @if (disposedFor(entry) > 0) {
+                    <span class="status-chip" [class.done]="remainingFor(entry) <= 0">
+                      @if (remainingFor(entry) <= 0) {
+                        <lucide-icon name="check" /> Disposed
+                      } @else {
+                        {{ remainingFor(entry) | signedMoney }} to dispose
+                      }
+                    </span>
+                  }
+                </div>
+                <strong class="entry-amount">{{ entry.amount | signedMoney }}</strong>
               </div>
-              <strong class="entry-amount">{{ entry.amount | signedMoney }}</strong>
-            </div>
-          </app-swipeable-row>
-        }
-      </ul>
+            </app-swipeable-row>
+          }
+        </ul>
+      }
+    } @else {
+      <app-empty-state
+        icon="percent"
+        title="Interest tracking disabled"
+        message="Interest tracking has been turned off for your account. Contact support if you believe this is in error."
+      />
     }
   `,
   styles: [
@@ -415,12 +431,25 @@ export class InterestPage {
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly interestTrackingEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('INTEREST_TRACKING'),
+  );
 
   readonly entries = this.interestService.entries;
   readonly isLoading = this.interestService.isLoading;
   readonly isAvailable = this.interestService.isAvailable;
   readonly totalReceived = this.interestService.totalReceived;
   readonly pendingBalance = this.interestService.pendingBalance;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   bankLabel(bankAccountId: string): string {
     const account = this.bankAccountsService

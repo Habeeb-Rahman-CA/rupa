@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -7,6 +14,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { CategoriesService } from '../../core/services/categories.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { ManageDataTabsComponent } from '../../shared/components/manage-data-tabs.component';
@@ -34,156 +42,164 @@ import { colorFor, iconFor } from '../../shared/utils/category-utils';
     SwipeableRowComponent,
   ],
   template: `
-    <app-page-header title="Categories" subtitle="Organize your expenses, income, and savings">
-      <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add category">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
+    @if (categoriesEnabled()) {
+      <app-page-header title="Categories" subtitle="Organize your expenses, income, and savings">
+        <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add category">
+          <lucide-icon name="plus" />
+        </button>
+      </app-page-header>
 
-    <app-manage-data-tabs />
+      <app-manage-data-tabs />
 
-    @if (isLoading() && categories().length === 0) {
-      <app-loading-state label="Loading categories…" />
-    } @else if (categories().length === 0) {
+      @if (isLoading() && categories().length === 0) {
+        <app-loading-state label="Loading categories…" />
+      } @else if (categories().length === 0) {
+        <app-empty-state
+          icon="tags"
+          title="Start with a few categories"
+          message="Add your own above, or seed the essentials with one tap."
+        />
+        <div class="seed-wrap">
+          <button mat-stroked-button (click)="seed()" [disabled]="submitting()">
+            <lucide-icon name="sparkles" />
+            Add the essentials
+          </button>
+        </div>
+      } @else {
+        <div class="filter-bar">
+          <mat-button-toggle-group
+            [value]="activeFilter()"
+            (change)="activeFilter.set($event.value)"
+            hideSingleSelectionIndicator
+            class="app-toggle-group"
+          >
+            <mat-button-toggle value="all">All ({{ categories().length }})</mat-button-toggle>
+            <mat-button-toggle value="savings">Savings ({{ savings().length }})</mat-button-toggle>
+            <mat-button-toggle value="expense">Expense ({{ expenses().length }})</mat-button-toggle>
+            <mat-button-toggle value="income">Income ({{ incomes().length }})</mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+
+        <!-- SAVINGS CATEGORIES -->
+        @if (activeFilter() === 'all' || activeFilter() === 'savings') {
+          <section class="group">
+            <div class="group-head">
+              <div class="kind-icon savings">
+                <lucide-icon name="piggy-bank" />
+              </div>
+              <div class="group-title">
+                <div class="group-label">Savings</div>
+                <div class="group-count">
+                  {{ savings().length }} {{ savings().length === 1 ? 'category' : 'categories' }}
+                </div>
+              </div>
+            </div>
+            @if (savings().length > 0) {
+              <ul class="list">
+                @for (c of savings(); track c.id) {
+                  <app-swipeable-row (delete)="confirmRemove(c)">
+                    <div class="row">
+                      <div class="icon-tile" [style.background]="colorFor(c.name)">
+                        <lucide-icon [name]="iconFor(c.name)" />
+                      </div>
+                      <div class="mid">
+                        <div class="title">{{ c.name }}</div>
+                        <div class="sub kind-tag savings">
+                          <lucide-icon name="piggy-bank" /> Savings
+                        </div>
+                      </div>
+                    </div>
+                  </app-swipeable-row>
+                }
+              </ul>
+            } @else {
+              <div class="app-card placeholder">No savings categories yet.</div>
+            }
+          </section>
+        }
+
+        <!-- EXPENSE CATEGORIES -->
+        @if (activeFilter() === 'all' || activeFilter() === 'expense') {
+          <section class="group">
+            <div class="group-head">
+              <div class="kind-icon negative">
+                <lucide-icon name="arrow-down" />
+              </div>
+              <div class="group-title">
+                <div class="group-label">Expense</div>
+                <div class="group-count">
+                  {{ expenses().length }} {{ expenses().length === 1 ? 'category' : 'categories' }}
+                </div>
+              </div>
+            </div>
+            @if (expenses().length > 0) {
+              <ul class="list">
+                @for (c of expenses(); track c.id) {
+                  <app-swipeable-row (delete)="confirmRemove(c)">
+                    <div class="row">
+                      <div class="icon-tile" [style.background]="colorFor(c.name)">
+                        <lucide-icon [name]="iconFor(c.name)" />
+                      </div>
+                      <div class="mid">
+                        <div class="title">{{ c.name }}</div>
+                        <div class="sub kind-tag negative">
+                          <lucide-icon name="arrow-down" /> Expense
+                        </div>
+                      </div>
+                    </div>
+                  </app-swipeable-row>
+                }
+              </ul>
+            } @else {
+              <div class="app-card placeholder">No expense categories yet.</div>
+            }
+          </section>
+        }
+
+        <!-- INCOME CATEGORIES -->
+        @if (activeFilter() === 'all' || activeFilter() === 'income') {
+          <section class="group">
+            <div class="group-head">
+              <div class="kind-icon positive">
+                <lucide-icon name="arrow-up" />
+              </div>
+              <div class="group-title">
+                <div class="group-label">Income</div>
+                <div class="group-count">
+                  {{ incomes().length }} {{ incomes().length === 1 ? 'category' : 'categories' }}
+                </div>
+              </div>
+            </div>
+            @if (incomes().length > 0) {
+              <ul class="list">
+                @for (c of incomes(); track c.id) {
+                  <app-swipeable-row (delete)="confirmRemove(c)">
+                    <div class="row">
+                      <div class="icon-tile" [style.background]="colorFor(c.name)">
+                        <lucide-icon [name]="iconFor(c.name)" />
+                      </div>
+                      <div class="mid">
+                        <div class="title">{{ c.name }}</div>
+                        <div class="sub kind-tag positive">
+                          <lucide-icon name="arrow-up" /> Income
+                        </div>
+                      </div>
+                    </div>
+                  </app-swipeable-row>
+                }
+              </ul>
+            } @else {
+              <div class="app-card placeholder">No income categories yet.</div>
+            }
+          </section>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="tags"
-        title="Start with a few categories"
-        message="Add your own above, or seed the essentials with one tap."
+        title="Categories disabled"
+        message="Categories have been turned off for your account. Contact support if you believe this is in error."
       />
-      <div class="seed-wrap">
-        <button mat-stroked-button (click)="seed()" [disabled]="submitting()">
-          <lucide-icon name="sparkles" />
-          Add the essentials
-        </button>
-      </div>
-    } @else {
-      <div class="filter-bar">
-        <mat-button-toggle-group
-          [value]="activeFilter()"
-          (change)="activeFilter.set($event.value)"
-          hideSingleSelectionIndicator
-          class="app-toggle-group"
-        >
-          <mat-button-toggle value="all">All ({{ categories().length }})</mat-button-toggle>
-          <mat-button-toggle value="savings">Savings ({{ savings().length }})</mat-button-toggle>
-          <mat-button-toggle value="expense">Expense ({{ expenses().length }})</mat-button-toggle>
-          <mat-button-toggle value="income">Income ({{ incomes().length }})</mat-button-toggle>
-        </mat-button-toggle-group>
-      </div>
-
-      <!-- SAVINGS CATEGORIES -->
-      @if (activeFilter() === 'all' || activeFilter() === 'savings') {
-        <section class="group">
-          <div class="group-head">
-            <div class="kind-icon savings">
-              <lucide-icon name="piggy-bank" />
-            </div>
-            <div class="group-title">
-              <div class="group-label">Savings</div>
-              <div class="group-count">
-                {{ savings().length }} {{ savings().length === 1 ? 'category' : 'categories' }}
-              </div>
-            </div>
-          </div>
-          @if (savings().length > 0) {
-            <ul class="list">
-              @for (c of savings(); track c.id) {
-                <app-swipeable-row (delete)="confirmRemove(c)">
-                  <div class="row">
-                    <div class="icon-tile" [style.background]="colorFor(c.name)">
-                      <lucide-icon [name]="iconFor(c.name)" />
-                    </div>
-                    <div class="mid">
-                      <div class="title">{{ c.name }}</div>
-                      <div class="sub kind-tag savings">
-                        <lucide-icon name="piggy-bank" /> Savings
-                      </div>
-                    </div>
-                  </div>
-                </app-swipeable-row>
-              }
-            </ul>
-          } @else {
-            <div class="app-card placeholder">No savings categories yet.</div>
-          }
-        </section>
-      }
-
-      <!-- EXPENSE CATEGORIES -->
-      @if (activeFilter() === 'all' || activeFilter() === 'expense') {
-        <section class="group">
-          <div class="group-head">
-            <div class="kind-icon negative">
-              <lucide-icon name="arrow-down" />
-            </div>
-            <div class="group-title">
-              <div class="group-label">Expense</div>
-              <div class="group-count">
-                {{ expenses().length }} {{ expenses().length === 1 ? 'category' : 'categories' }}
-              </div>
-            </div>
-          </div>
-          @if (expenses().length > 0) {
-            <ul class="list">
-              @for (c of expenses(); track c.id) {
-                <app-swipeable-row (delete)="confirmRemove(c)">
-                  <div class="row">
-                    <div class="icon-tile" [style.background]="colorFor(c.name)">
-                      <lucide-icon [name]="iconFor(c.name)" />
-                    </div>
-                    <div class="mid">
-                      <div class="title">{{ c.name }}</div>
-                      <div class="sub kind-tag negative">
-                        <lucide-icon name="arrow-down" /> Expense
-                      </div>
-                    </div>
-                  </div>
-                </app-swipeable-row>
-              }
-            </ul>
-          } @else {
-            <div class="app-card placeholder">No expense categories yet.</div>
-          }
-        </section>
-      }
-
-      <!-- INCOME CATEGORIES -->
-      @if (activeFilter() === 'all' || activeFilter() === 'income') {
-        <section class="group">
-          <div class="group-head">
-            <div class="kind-icon positive">
-              <lucide-icon name="arrow-up" />
-            </div>
-            <div class="group-title">
-              <div class="group-label">Income</div>
-              <div class="group-count">
-                {{ incomes().length }} {{ incomes().length === 1 ? 'category' : 'categories' }}
-              </div>
-            </div>
-          </div>
-          @if (incomes().length > 0) {
-            <ul class="list">
-              @for (c of incomes(); track c.id) {
-                <app-swipeable-row (delete)="confirmRemove(c)">
-                  <div class="row">
-                    <div class="icon-tile" [style.background]="colorFor(c.name)">
-                      <lucide-icon [name]="iconFor(c.name)" />
-                    </div>
-                    <div class="mid">
-                      <div class="title">{{ c.name }}</div>
-                      <div class="sub kind-tag positive">
-                        <lucide-icon name="arrow-up" /> Income
-                      </div>
-                    </div>
-                  </div>
-                </app-swipeable-row>
-              }
-            </ul>
-          } @else {
-            <div class="app-card placeholder">No income categories yet.</div>
-          }
-        </section>
-      }
     }
   `,
   styles: [
@@ -368,6 +384,13 @@ export class CategoriesPage {
   private readonly service = inject(CategoriesService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly categoriesEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('CATEGORIES'),
+  );
 
   readonly activeFilter = signal<'all' | 'savings' | 'expense' | 'income'>('all');
 
@@ -382,6 +405,12 @@ export class CategoriesPage {
   );
 
   readonly submitting = signal(false);
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   openAddDialog(): void {
     this.dialog.open(CategoryDialogComponent, {

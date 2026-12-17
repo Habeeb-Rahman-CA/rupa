@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -20,6 +21,7 @@ import { TextFieldComponent } from '../../shared/components/text-field.component
 import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { PeopleService } from '../../core/services/people.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { Person } from '../../core/models/domain.models';
 import { PersonDialogComponent } from './person-dialog.component';
 import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
@@ -40,69 +42,77 @@ import { errText } from '../../shared/utils/error-utils';
     SwipeableRowComponent,
   ],
   template: `
-    <app-page-header title="People" subtitle="Friends and family in your money circle">
-      <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add person">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
+    @if (peopleEnabled()) {
+      <app-page-header title="People" subtitle="Friends and family in your money circle">
+        <button class="add-btn" type="button" (click)="openAddDialog()" aria-label="Add person">
+          <lucide-icon name="plus" />
+        </button>
+      </app-page-header>
 
-    <app-manage-data-tabs />
+      <app-manage-data-tabs />
 
-    @if (isLoading() && people().length === 0) {
-      <app-loading-state label="Loading people…" />
-    } @else if (people().length === 0 && !searchQuery().trim()) {
+      @if (isLoading() && people().length === 0) {
+        <app-loading-state label="Loading people…" />
+      } @else if (people().length === 0 && !searchQuery().trim()) {
+        <app-empty-state
+          icon="users"
+          title="No one added yet"
+          message="Add someone before you record a loan or debt."
+        />
+      } @else {
+        <div class="toolbar">
+          <app-text-field
+            class="search-input"
+            placeholder="Search people…"
+            leadIcon="search"
+            [value]="rawSearchQuery()"
+            (valueChange)="onSearchChange($any($event))"
+          />
+
+          <button
+            type="button"
+            class="sort-btn"
+            [class.active]="sortOrder() === 'desc'"
+            (click)="toggleSort()"
+            [title]="
+              sortOrder() === 'asc'
+                ? 'Sorted A to Z (Click to sort Z to A)'
+                : 'Sorted Z to A (Click to sort A to Z)'
+            "
+            [attr.aria-label]="sortOrder() === 'asc' ? 'Sort descending' : 'Sort ascending'"
+          >
+            <lucide-icon [name]="sortOrder() === 'asc' ? 'arrow-down-a-z' : 'arrow-up-a-z'" />
+          </button>
+        </div>
+
+        @if (filteredPeople().length === 0) {
+          <div class="no-results">
+            <lucide-icon name="search" />
+            <span>No people matching "{{ searchQuery() }}"</span>
+          </div>
+        } @else {
+          <ul class="list">
+            @for (p of filteredPeople(); track p.id) {
+              <app-swipeable-row (delete)="confirmRemove(p)">
+                <div class="row">
+                  <div class="avatar" [style.background]="avatarColor(p.name)">
+                    {{ initial(p.name) }}
+                  </div>
+                  <div class="mid">
+                    <div class="title">{{ p.name }}</div>
+                  </div>
+                </div>
+              </app-swipeable-row>
+            }
+          </ul>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="users"
-        title="No one added yet"
-        message="Add someone before you record a loan or debt."
+        title="People disabled"
+        message="People have been turned off for your account. Contact support if you believe this is in error."
       />
-    } @else {
-      <div class="toolbar">
-        <app-text-field
-          class="search-input"
-          placeholder="Search people…"
-          leadIcon="search"
-          [value]="rawSearchQuery()"
-          (valueChange)="onSearchChange($any($event))"
-        />
-
-        <button
-          type="button"
-          class="sort-btn"
-          [class.active]="sortOrder() === 'desc'"
-          (click)="toggleSort()"
-          [title]="
-            sortOrder() === 'asc'
-              ? 'Sorted A to Z (Click to sort Z to A)'
-              : 'Sorted Z to A (Click to sort A to Z)'
-          "
-          [attr.aria-label]="sortOrder() === 'asc' ? 'Sort descending' : 'Sort ascending'"
-        >
-          <lucide-icon [name]="sortOrder() === 'asc' ? 'arrow-down-a-z' : 'arrow-up-a-z'" />
-        </button>
-      </div>
-
-      @if (filteredPeople().length === 0) {
-        <div class="no-results">
-          <lucide-icon name="search" />
-          <span>No people matching "{{ searchQuery() }}"</span>
-        </div>
-      } @else {
-        <ul class="list">
-          @for (p of filteredPeople(); track p.id) {
-            <app-swipeable-row (delete)="confirmRemove(p)">
-              <div class="row">
-                <div class="avatar" [style.background]="avatarColor(p.name)">
-                  {{ initial(p.name) }}
-                </div>
-                <div class="mid">
-                  <div class="title">{{ p.name }}</div>
-                </div>
-              </div>
-            </app-swipeable-row>
-          }
-        </ul>
-      }
     }
   `,
   styles: [
@@ -205,6 +215,13 @@ export class PeoplePage {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly peopleEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('PEOPLE'),
+  );
 
   readonly people = this.service.people;
   readonly isLoading = this.service.isLoading;
@@ -220,6 +237,7 @@ export class PeoplePage {
     this.destroyRef.onDestroy(() => {
       if (this.debounceTimer) clearTimeout(this.debounceTimer);
     });
+    void this.applicationFeatures.loadFeatures();
   }
 
   onSearchChange(val: string): void {

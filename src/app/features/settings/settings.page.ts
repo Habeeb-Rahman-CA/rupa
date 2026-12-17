@@ -26,10 +26,7 @@ import { ImportDataDialogComponent } from './import-data-dialog.component';
 import { ResetDataService } from '../../core/services/reset-data.service';
 import { DataTransferService } from '../../core/services/data-transfer.service';
 import { CategoriesService } from '../../core/services/categories.service';
-import {
-  ApplicationFeaturesService,
-  ApplicationFeature,
-} from '../../core/services/application-features.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
 
 const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
@@ -132,269 +129,275 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
     </section>
 
     <!-- ------------------------------ Push notifications ------------------- -->
-    <section class="app-card settings-card" aria-label="Push notifications">
-      <div class="section-heading">
-        <div class="heading-text">
-          <h2>Push notifications</h2>
+    @if (pushNotificationsEnabled()) {
+      <section class="app-card settings-card" aria-label="Push notifications">
+        <div class="section-heading">
+          <div class="heading-text">
+            <h2>Push notifications</h2>
+          </div>
+          <span class="status-chip" [attr.data-status]="push.status()">
+            {{ statusMeta().label }}
+          </span>
         </div>
-        <span class="status-chip" [attr.data-status]="push.status()">
-          {{ statusMeta().label }}
-        </span>
-      </div>
 
-      <p class="status-hint">{{ statusMeta().hint }}</p>
+        <p class="status-hint">{{ statusMeta().hint }}</p>
 
-      @if (push.message(); as msg) {
-        <p class="feedback" [class.error]="push.status() === 'denied'">{{ msg }}</p>
-      }
+        @if (push.message(); as msg) {
+          <p class="feedback" [class.error]="push.status() === 'denied'">{{ msg }}</p>
+        }
 
-      <div class="primary-actions">
-        @if (push.status() === 'off' || push.status() === 'denied') {
-          @if (push.checking() && push.permission() === 'granted') {
-            <!-- Already permitted: init() is still confirming the stored subscription. -->
-            <button mat-stroked-button type="button" class="pill-btn" disabled>
-              <mat-spinner diameter="16" class="btn-spinner" />
-              Checking this device…
+        <div class="primary-actions">
+          @if (push.status() === 'off' || push.status() === 'denied') {
+            @if (push.checking() && push.permission() === 'granted') {
+              <!-- Already permitted: init() is still confirming the stored subscription. -->
+              <button mat-stroked-button type="button" class="pill-btn" disabled>
+                <mat-spinner diameter="16" class="btn-spinner" />
+                Checking this device…
+              </button>
+            } @else {
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                class="pill-btn"
+                [disabled]="push.busy()"
+                (click)="push.enable()"
+              >
+                @if (push.busy()) {
+                  <mat-spinner diameter="16" class="btn-spinner" />
+                } @else {
+                  <lucide-icon name="bell" />
+                }
+                Turn on notifications
+              </button>
+            }
+          }
+          @if (push.status() === 'active') {
+            <button
+              mat-stroked-button
+              type="button"
+              class="pill-btn"
+              [disabled]="push.busy()"
+              (click)="push.disable()"
+            >
+              Turn off on this device
             </button>
-          } @else {
+          }
+        </div>
+
+        <ul class="category-list">
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Renewals</span>
+              <span class="category-desc">Remind me when a subscription is about to renew</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.renewalsEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('renewals')"
+              (change)="setCategory('renewals', $event.checked)"
+              aria-label="Renewal reminders"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Low balance</span>
+              <span class="category-desc">Alert me when a wallet drops to its alert level</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.lowBalanceEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('low_balance')"
+              (change)="setCategory('low_balance', $event.checked)"
+              aria-label="Low balance alerts"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Budget alerts</span>
+              <span class="category-desc">Warn me as spending approaches a budget limit</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.budgetEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('budget')"
+              (change)="setCategory('budget', $event.checked)"
+              aria-label="Budget alerts"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Daily expense summary</span>
+              <span class="category-desc">Remind me at 8 AM with yesterday’s total spending</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.dailyExpenseEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('daily_expense')"
+              (change)="setCategory('daily_expense', $event.checked)"
+              aria-label="Daily expense summary"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Daily confirm</span>
+              <span class="category-desc">Remind me at 10 PM to confirm today’s transactions</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.dailyConfirmEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('daily_confirm')"
+              (change)="setCategory('daily_confirm', $event.checked)"
+              aria-label="Daily transaction confirm"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Weekly expense summary</span>
+              <span class="category-desc">Every Monday, show last week’s total spending</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.weeklyExpenseEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('weekly_expense')"
+              (change)="setCategory('weekly_expense', $event.checked)"
+              aria-label="Weekly expense summary"
+            />
+          </li>
+          <li class="category-row">
+            <div class="category-text">
+              <span class="category-name">Monthly expense summary</span>
+              <span class="category-desc">On the 1st, show last month’s total spending</span>
+            </div>
+            <mat-slide-toggle
+              color="primary"
+              [checked]="push.monthlyExpenseEnabled()"
+              [disabled]="push.busy() || push.isCategoryBusy('monthly_expense')"
+              (change)="setCategory('monthly_expense', $event.checked)"
+              aria-label="Monthly expense summary"
+            />
+          </li>
+        </ul>
+
+        <ul class="notes">
+          <li>
+            <lucide-icon name="smartphone" />
+            <span
+              >Turn notifications on separately on each device — your phone and laptop each
+              subscribe on their own.</span
+            >
+          </li>
+          <li>
+            <lucide-icon name="apple" />
+            <span
+              >On iPhone/iPad, add rūpa to your Home Screen first (Share → Add to Home Screen), then
+              enable notifications.</span
+            >
+          </li>
+        </ul>
+      </section>
+    }
+
+    <!-- ------------------------------ App lock ------------------- -->
+    @if (appLockEnabled()) {
+      <section class="app-card settings-card lock-card" aria-label="App lock">
+        <div class="section-heading">
+          <div class="heading-text">
+            <h2>App lock (MPIN)</h2>
+          </div>
+          <span class="status-chip" [attr.data-status]="mpin.isConfigured() ? 'active' : 'off'">
+            {{ mpin.isConfigured() ? 'On' : 'Off' }}
+          </span>
+        </div>
+
+        @if (mpin.isConfigured()) {
+          <p class="status-hint">
+            Locked on launch and after {{ autoLockLabel() }} in the background.
+          </p>
+
+          <div class="auto-lock">
+            <span class="auto-lock-label">Auto-lock after</span>
+            <mat-button-toggle-group
+              [value]="mpin.autoLockSeconds()"
+              (change)="setAutoLock($event.value)"
+              aria-label="Auto-lock timeout"
+            >
+              <mat-button-toggle [value]="0">Immediately</mat-button-toggle>
+              <mat-button-toggle [value]="60">1 minute</mat-button-toggle>
+              <mat-button-toggle [value]="120">2 minutes</mat-button-toggle>
+              <mat-button-toggle [value]="300">5 minutes</mat-button-toggle>
+              <mat-button-toggle [value]="600">10 minutes</mat-button-toggle>
+            </mat-button-toggle-group>
+          </div>
+
+          <div class="primary-actions">
+            <button mat-stroked-button type="button" class="pill-btn" (click)="openMpin('change')">
+              <lucide-icon name="key-round" /> Change MPIN
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              class="pill-btn danger-btn"
+              (click)="openMpin('disable')"
+            >
+              <lucide-icon name="lock-open" /> Turn off
+            </button>
+          </div>
+        } @else {
+          <p class="status-hint">
+            Off by default. Set it up to require a PIN every time the app opens.
+          </p>
+
+          <div class="primary-actions">
             <button
               mat-flat-button
               color="primary"
               type="button"
               class="pill-btn"
-              [disabled]="push.busy()"
-              (click)="push.enable()"
+              (click)="openMpin('setup')"
             >
-              @if (push.busy()) {
-                <mat-spinner diameter="16" class="btn-spinner" />
-              } @else {
-                <lucide-icon name="bell" />
-              }
-              Turn on notifications
+              <lucide-icon name="lock" /> Set up App Lock
             </button>
-          }
+          </div>
         }
-        @if (push.status() === 'active') {
-          <button
-            mat-stroked-button
-            type="button"
-            class="pill-btn"
-            [disabled]="push.busy()"
-            (click)="push.disable()"
-          >
-            Turn off on this device
-          </button>
-        }
-      </div>
 
-      <ul class="category-list">
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Renewals</span>
-            <span class="category-desc">Remind me when a subscription is about to renew</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.renewalsEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('renewals')"
-            (change)="setCategory('renewals', $event.checked)"
-            aria-label="Renewal reminders"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Low balance</span>
-            <span class="category-desc">Alert me when a wallet drops to its alert level</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.lowBalanceEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('low_balance')"
-            (change)="setCategory('low_balance', $event.checked)"
-            aria-label="Low balance alerts"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Budget alerts</span>
-            <span class="category-desc">Warn me as spending approaches a budget limit</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.budgetEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('budget')"
-            (change)="setCategory('budget', $event.checked)"
-            aria-label="Budget alerts"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Daily expense summary</span>
-            <span class="category-desc">Remind me at 8 AM with yesterday’s total spending</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.dailyExpenseEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('daily_expense')"
-            (change)="setCategory('daily_expense', $event.checked)"
-            aria-label="Daily expense summary"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Daily confirm</span>
-            <span class="category-desc">Remind me at 10 PM to confirm today’s transactions</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.dailyConfirmEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('daily_confirm')"
-            (change)="setCategory('daily_confirm', $event.checked)"
-            aria-label="Daily transaction confirm"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Weekly expense summary</span>
-            <span class="category-desc">Every Monday, show last week’s total spending</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.weeklyExpenseEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('weekly_expense')"
-            (change)="setCategory('weekly_expense', $event.checked)"
-            aria-label="Weekly expense summary"
-          />
-        </li>
-        <li class="category-row">
-          <div class="category-text">
-            <span class="category-name">Monthly expense summary</span>
-            <span class="category-desc">On the 1st, show last month’s total spending</span>
-          </div>
-          <mat-slide-toggle
-            color="primary"
-            [checked]="push.monthlyExpenseEnabled()"
-            [disabled]="push.busy() || push.isCategoryBusy('monthly_expense')"
-            (change)="setCategory('monthly_expense', $event.checked)"
-            aria-label="Monthly expense summary"
-          />
-        </li>
-      </ul>
+        <ul class="notes">
+          <li>
+            <lucide-icon name="shield" />
+            <span>Forgot your PIN? Reset it from the lock screen while you're signed in.</span>
+          </li>
+        </ul>
+      </section>
+    }
 
-      <ul class="notes">
-        <li>
-          <lucide-icon name="smartphone" />
-          <span
-            >Turn notifications on separately on each device — your phone and laptop each subscribe
-            on their own.</span
-          >
-        </li>
-        <li>
-          <lucide-icon name="apple" />
-          <span
-            >On iPhone/iPad, add rūpa to your Home Screen first (Share → Add to Home Screen), then
-            enable notifications.</span
-          >
-        </li>
-      </ul>
-    </section>
-
-    <!-- ------------------------------ App lock ------------------- -->
-    <section class="app-card settings-card lock-card" aria-label="App lock">
-      <div class="section-heading">
-        <div class="heading-text">
-          <h2>App lock (MPIN)</h2>
+    <!-- ------------------------------ Reset user data ------------------- -->
+    @if (dataResetEnabled()) {
+      <section class="app-card settings-card reset-card" aria-label="Reset user data">
+        <div class="section-heading">
+          <div class="heading-text">
+            <h2>Reset user data</h2>
+          </div>
+          <span class="status-chip" data-status="denied">Danger</span>
         </div>
-        <span class="status-chip" [attr.data-status]="mpin.isConfigured() ? 'active' : 'off'">
-          {{ mpin.isConfigured() ? 'On' : 'Off' }}
-        </span>
-      </div>
 
-      @if (mpin.isConfigured()) {
         <p class="status-hint">
-          Locked on launch and after {{ autoLockLabel() }} in the background.
-        </p>
-
-        <div class="auto-lock">
-          <span class="auto-lock-label">Auto-lock after</span>
-          <mat-button-toggle-group
-            [value]="mpin.autoLockSeconds()"
-            (change)="setAutoLock($event.value)"
-            aria-label="Auto-lock timeout"
-          >
-            <mat-button-toggle [value]="0">Immediately</mat-button-toggle>
-            <mat-button-toggle [value]="60">1 minute</mat-button-toggle>
-            <mat-button-toggle [value]="120">2 minutes</mat-button-toggle>
-            <mat-button-toggle [value]="300">5 minutes</mat-button-toggle>
-            <mat-button-toggle [value]="600">10 minutes</mat-button-toggle>
-          </mat-button-toggle-group>
-        </div>
-
-        <div class="primary-actions">
-          <button mat-stroked-button type="button" class="pill-btn" (click)="openMpin('change')">
-            <lucide-icon name="key-round" /> Change MPIN
-          </button>
-          <button
-            mat-stroked-button
-            type="button"
-            class="pill-btn danger-btn"
-            (click)="openMpin('disable')"
-          >
-            <lucide-icon name="lock-open" /> Turn off
-          </button>
-        </div>
-      } @else {
-        <p class="status-hint">
-          Off by default. Set it up to require a PIN every time the app opens.
+          Start over by deleting selected data like transactions, debts, cards, wallets and more.
+          You choose what goes, confirm with your account password, and your session is refreshed.
+          Deletion can’t be undone.
         </p>
 
         <div class="primary-actions">
           <button
             mat-flat-button
-            color="primary"
             type="button"
-            class="pill-btn"
-            (click)="openMpin('setup')"
+            class="pill-btn danger-fill"
+            (click)="openResetDialog()"
           >
-            <lucide-icon name="lock" /> Set up App Lock
+            <lucide-icon name="trash-2" /> Reset data
           </button>
         </div>
-      }
-
-      <ul class="notes">
-        <li>
-          <lucide-icon name="shield" />
-          <span>Forgot your PIN? Reset it from the lock screen while you're signed in.</span>
-        </li>
-      </ul>
-    </section>
-
-    <!-- ------------------------------ Reset user data ------------------- -->
-    <section class="app-card settings-card reset-card" aria-label="Reset user data">
-      <div class="section-heading">
-        <div class="heading-text">
-          <h2>Reset user data</h2>
-        </div>
-        <span class="status-chip" data-status="denied">Danger</span>
-      </div>
-
-      <p class="status-hint">
-        Start over by deleting selected data like transactions, debts, cards, wallets and more. You
-        choose what goes, confirm with your account password, and your session is refreshed.
-        Deletion can’t be undone.
-      </p>
-
-      <div class="primary-actions">
-        <button
-          mat-flat-button
-          type="button"
-          class="pill-btn danger-fill"
-          (click)="openResetDialog()"
-        >
-          <lucide-icon name="trash-2" /> Reset data
-        </button>
-      </div>
-    </section>
+      </section>
+    }
 
     <!-- ------------------------------ Export & Import ------------------- -->
     @if (showExportImportCard()) {
@@ -716,16 +719,14 @@ export class SettingsPage {
 
   readonly user = this.auth.user;
   readonly userEmail = computed(() => this.user()?.email ?? '');
-  readonly features = signal<ApplicationFeature[]>([]);
-  readonly featuresLoaded = signal(false);
 
   constructor() {
     effect(() => {
       if (this.auth.isAuthenticated()) {
-        void this.loadFeatures();
+        void this.applicationFeatures.loadFeatures();
       } else {
-        this.features.set([]);
-        this.featuresLoaded.set(false);
+        this.applicationFeatures.features.set([]);
+        this.applicationFeatures.featuresLoaded.set(false);
       }
     });
   }
@@ -787,25 +788,32 @@ export class SettingsPage {
     }
   }
 
-  private async loadFeatures(): Promise<void> {
-    try {
-      const features = await this.applicationFeatures.getFeatures();
-      this.features.set(features);
-      this.featuresLoaded.set(true);
-    } catch (err: unknown) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to load application features', err);
-      this.featuresLoaded.set(true);
-    }
-  }
-
-  readonly importEnabled = computed(() =>
-    this.features().some((f: ApplicationFeature) => f.feature_key === 'IMPORT' && f.is_enabled),
+  readonly importEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('IMPORT'),
   );
-  readonly exportEnabled = computed(() =>
-    this.features().some((f: ApplicationFeature) => f.feature_key === 'EXPORT' && f.is_enabled),
+  readonly exportEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('EXPORT'),
   );
   readonly showExportImportCard = computed(() => this.importEnabled() || this.exportEnabled());
+  readonly pushNotificationsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('PUSH_NOTIFICATIONS'),
+  );
+  readonly appLockEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('APP_LOCK'),
+  );
+  readonly dataResetEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('DATA_RESET'),
+  );
 
   openImportDialog(): void {
     this.dialog.open(ImportDataDialogComponent, { disableClose: true });

@@ -34,6 +34,7 @@ import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-u
 import { txOriginBadge } from '../../shared/utils/transaction-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
 import { AppSettingsService } from '../../core/services/app-settings.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 
 interface CategorySpend {
   id: string;
@@ -74,14 +75,16 @@ type Range = 'week' | 'month' | 'year';
           </div>
         </div>
         <div class="banner-actions">
-          <button
-            mat-flat-button
-            color="primary"
-            data-testid="dashboard-balance-set"
-            (click)="openSetBalance()"
-          >
-            Set Balance
-          </button>
+          @if (openingBalanceEnabled()) {
+            <button
+              mat-flat-button
+              color="primary"
+              data-testid="dashboard-balance-set"
+              (click)="openSetBalance()"
+            >
+              Set Balance
+            </button>
+          }
           <button
             mat-button
             data-testid="dashboard-balance-dismiss"
@@ -99,16 +102,18 @@ type Range = 'week' | 'month' | 'year';
         <div class="hero-balance-wrap">
           <div class="balance-label-row">
             <span class="micro-label">Balance</span>
-            <button
-              type="button"
-              class="edit-balance-btn"
-              data-testid="dashboard-balance-edit"
-              (click)="openSetBalance()"
-              title="Set starting balance"
-            >
-              <lucide-icon name="pencil" />
-              <span>{{ openingBalance() === null ? 'Set starting balance' : 'Edit' }}</span>
-            </button>
+            @if (openingBalanceEnabled()) {
+              <button
+                type="button"
+                class="edit-balance-btn"
+                data-testid="dashboard-balance-edit"
+                (click)="openSetBalance()"
+                title="Set starting balance"
+              >
+                <lucide-icon name="pencil" />
+                <span>{{ openingBalance() === null ? 'Set starting balance' : 'Edit' }}</span>
+              </button>
+            }
           </div>
           <div
             class="hero-amount"
@@ -748,11 +753,18 @@ export class DashboardPage {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly auth = inject(AuthService);
   private readonly appSettings = inject(AppSettingsService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly refreshing = signal(false);
   private readonly _lastSynced = signal<Date | null>(null);
   readonly lastSynced = this._lastSynced.asReadonly();
   readonly isOffline = signal(typeof navigator !== 'undefined' && !navigator.onLine);
+
+  readonly openingBalanceEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('OPENING_BALANCE'),
+  );
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -771,6 +783,10 @@ export class DashboardPage {
       };
       tiles.addEventListener('scroll', updateHint, { passive: true });
       updateHint();
+    });
+
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
     });
   }
 

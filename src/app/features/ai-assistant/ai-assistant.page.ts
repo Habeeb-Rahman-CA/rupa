@@ -33,6 +33,7 @@ import {
 import { AppSettingsService } from '../../core/services/app-settings.service';
 import { AudioCaptureService } from '../../core/services/audio-capture.service';
 import { SpeechToTextService } from '../../core/services/speech-to-text.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { errText } from '../../shared/utils/error-utils';
 
 /** A quick-action answer flattened for rendering. */
@@ -275,16 +276,18 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               placeholder="Ask about your spending…"
               aria-label="Message the financial assistant"
             ></textarea>
-            <button
-              class="attach"
-              type="button"
-              (click)="billInput.click()"
-              [disabled]="svc.isLoading() || isListening() || !!svc.pendingActionId()"
-              aria-label="Upload a bill image"
-              title="Scan a bill"
-            >
-              <lucide-icon name="camera" />
-            </button>
+            @if (billScanningEnabled()) {
+              <button
+                class="attach"
+                type="button"
+                (click)="billInput.click()"
+                [disabled]="svc.isLoading() || isListening() || !!svc.pendingActionId()"
+                aria-label="Upload a bill image"
+                title="Scan a bill"
+              >
+                <lucide-icon name="camera" />
+              </button>
+            }
             <input
               #billInput
               type="file"
@@ -292,18 +295,20 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
               style="display: none"
               (change)="onBillSelected($event)"
             />
-            <button
-              class="mic"
-              [class.listening]="isListening()"
-              (click)="toggleVoiceRecording()"
-              [disabled]="
-                svc.isLoading() || isListening() || !voiceConfigured() || !!svc.pendingActionId()
-              "
-              [attr.aria-label]="isListening() ? 'Stop voice input' : 'Start voice input'"
-              [attr.title]="isListening() ? 'Stop listening' : 'Start voice input'"
-            >
-              <lucide-icon [name]="isListening() ? 'mic-off' : 'mic'" />
-            </button>
+            @if (voiceInputEnabled()) {
+              <button
+                class="mic"
+                [class.listening]="isListening()"
+                (click)="toggleVoiceRecording()"
+                [disabled]="
+                  svc.isLoading() || isListening() || !voiceConfigured() || !!svc.pendingActionId()
+                "
+                [attr.aria-label]="isListening() ? 'Stop voice input' : 'Start voice input'"
+                [attr.title]="isListening() ? 'Stop listening' : 'Start voice input'"
+              >
+                <lucide-icon [name]="isListening() ? 'mic-off' : 'mic'" />
+              </button>
+            }
             <button
               class="send"
               type="button"
@@ -845,6 +850,7 @@ export class AiAssistantPage {
   private readonly router = inject(Router);
   private readonly audioCapture = inject(AudioCaptureService);
   private readonly speechToText = inject(SpeechToTextService);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly draft = signal('');
   readonly showList = signal(false);
@@ -862,6 +868,22 @@ export class AiAssistantPage {
 
   readonly voiceConfigured = computed(() => !!this.settings.sttApiKey().trim());
   readonly isListening = signal(false);
+
+  readonly aiAssistantEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('AI_ASSISTANT'),
+  );
+  readonly voiceInputEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('VOICE_INPUT'),
+  );
+  readonly billScanningEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('BILL_SCANNING'),
+  );
 
   private readonly scroller = viewChild<ElementRef<HTMLDivElement>>('scroller');
 
@@ -881,6 +903,12 @@ export class AiAssistantPage {
       queueMicrotask(() => {
         element.scrollTop = element.scrollHeight;
       });
+    });
+
+    effect(() => {
+      // Features load lazily; the shell already requires authentication before
+      // rendering this page, so no auth check is needed here.
+      void this.applicationFeatures.loadFeatures();
     });
 
     void this.svc.listConversations();

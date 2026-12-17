@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -17,6 +24,7 @@ import {
   SubscriptionsService,
 } from '../../core/services/subscriptions.service';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { CardsTabsComponent } from '../../shared/components/cards-tabs.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
@@ -44,229 +52,242 @@ import { RecordSubscriptionPaymentDialogComponent } from './record-subscription-
     SignedMoneyPipe,
   ],
   template: `
-    <app-page-header title="Subscriptions" subtitle="Plan renewals, payments, and recurring costs">
-      <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add subscription">
-        <lucide-icon name="plus" />
-      </button>
-    </app-page-header>
-
-    <app-cards-tabs />
-
-    @if (isLoading() && subscriptions().length === 0) {
-      <app-loading-state label="Loading subscriptions…" />
-    } @else if (subscriptions().length === 0) {
-      <app-empty-state
-        icon="repeat"
-        title="No subscriptions yet"
-        message="Add a recurring service to see renewals, reminders, and spending totals in one place."
-      />
-      <div class="empty-action">
-        <button mat-flat-button color="primary" (click)="openAdd()">
-          <lucide-icon name="plus" /> Add Subscription
+    @if (subscriptionsEnabled()) {
+      <app-page-header
+        title="Subscriptions"
+        subtitle="Plan renewals, payments, and recurring costs"
+      >
+        <button class="add-btn" type="button" (click)="openAdd()" aria-label="Add subscription">
+          <lucide-icon name="plus" />
         </button>
-      </div>
-    } @else {
-      @if (renewalReminders().length > 0) {
-        <section class="reminder-card app-card" aria-label="Renewal reminders">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">Renewal reminders</span>
-              <h2>Upcoming charges need attention</h2>
+      </app-page-header>
+
+      <app-cards-tabs />
+
+      @if (isLoading() && subscriptions().length === 0) {
+        <app-loading-state label="Loading subscriptions…" />
+      } @else if (subscriptions().length === 0) {
+        <app-empty-state
+          icon="repeat"
+          title="No subscriptions yet"
+          message="Add a recurring service to see renewals, reminders, and spending totals in one place."
+        />
+        <div class="empty-action">
+          <button mat-flat-button color="primary" (click)="openAdd()">
+            <lucide-icon name="plus" /> Add Subscription
+          </button>
+        </div>
+      } @else {
+        @if (renewalReminders().length > 0) {
+          <section class="reminder-card app-card" aria-label="Renewal reminders">
+            <div class="section-heading">
+              <div>
+                <span class="micro-label">Renewal reminders</span>
+                <h2>Upcoming charges need attention</h2>
+              </div>
+              <lucide-icon name="alert-circle" />
             </div>
-            <lucide-icon name="alert-circle" />
-          </div>
-          <div class="reminder-list">
-            @for (reminder of renewalReminders(); track reminder.subscription.id) {
-              <div class="reminder-row">
-                <div>
-                  <strong>{{ reminder.subscription.name }}</strong>
-                  <span>{{ reminder.subscription.next_renewal_date | date: 'MMM d, y' }}</span>
-                </div>
-                <span class="reminder-pill"
-                  >{{ reminder.daysUntilRenewal }} day{{
-                    reminder.daysUntilRenewal === 1 ? '' : 's'
-                  }}</span
-                >
-              </div>
-            }
-          </div>
-          <p class="section-note">
-            Reminders never create expenses automatically. Record a payment only when it actually
-            happens.
-          </p>
-        </section>
-      }
-
-      <section class="subscriptions-grid">
-        @for (subscription of sortedSubscriptions(); track subscription.id) {
-          <article class="sub-card-wrapper" [class.is-history]="isHistory(subscription)">
-            <!-- Digital Subscription Pass Card Face -->
-            <div class="sub-pass-face" [attr.data-theme]="getTheme(subscription)">
-              <div class="pass-ambient-glow"></div>
-
-              <!-- Pass Top Header: Compact Emblem + Titles + Status Dot -->
-              <div class="pass-top">
-                <div class="pass-identity">
-                  <div class="pass-emblem">
-                    <lucide-icon [name]="getIconName(subscription)" />
+            <div class="reminder-list">
+              @for (reminder of renewalReminders(); track reminder.subscription.id) {
+                <div class="reminder-row">
+                  <div>
+                    <strong>{{ reminder.subscription.name }}</strong>
+                    <span>{{ reminder.subscription.next_renewal_date | date: 'MMM d, y' }}</span>
                   </div>
-                  <div class="pass-titles">
-                    <span class="pass-eyebrow">{{ getEyebrow(subscription) }}</span>
-                    <h2 class="pass-name" [title]="subscription.name">{{ subscription.name }}</h2>
-                  </div>
-                </div>
-
-                <span class="pass-status-pill" [attr.data-status]="statusFor(subscription)">
-                  <i class="status-dot"></i>
-                  {{ statusLabel(statusFor(subscription)) }}
-                </span>
-              </div>
-
-              <!-- Pricing & Next Renewal Info -->
-              <div class="pass-middle">
-                <div class="pass-amount-wrap">
-                  <strong class="pass-amount">{{ subscription.amount | signedMoney }}</strong>
-                  <span class="pass-cadence">{{
-                    cycleLabel(subscription.billing_cycle, true)
-                  }}</span>
-                </div>
-
-                <div class="pass-renewal-chip" [class.urgent]="isDueSoon(subscription)">
-                  <span class="chip-date">{{
-                    subscription.next_renewal_date | date: 'MMM d'
-                  }}</span>
-                  <span class="chip-sep">·</span>
-                  <span class="chip-days">{{
-                    daysLabel(subscription.next_renewal_date, 'Renewal')
-                  }}</span>
-                </div>
-              </div>
-
-              <!-- Slim Progress Bar -->
-              <div
-                class="cycle-progress-track"
-                [matTooltip]="getCycleProgress(subscription) + '% through billing cycle'"
-              >
-                <div
-                  class="cycle-progress-fill"
-                  [style.width.%]="getCycleProgress(subscription)"
-                ></div>
-              </div>
-
-              <!-- Compact Meta Row -->
-              <div class="pass-meta-compact">
-                <span class="meta-item" [title]="accountName(subscription.payment_account_id)">
-                  <lucide-icon name="credit-card" />
-                  {{ accountName(subscription.payment_account_id) }}
-                </span>
-              </div>
-
-              @if (subscription.notes) {
-                <p class="pass-notes" [title]="subscription.notes">
-                  <lucide-icon name="sticky-note" />
-                  <span>{{ subscription.notes }}</span>
-                </p>
-              }
-
-              <!-- Card Actions: Renew (no icon) + Edit + Delete -->
-              <div class="pass-actions">
-                @if (statusFor(subscription) === 'active' || statusFor(subscription) === 'paused') {
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="pass-pay-btn"
-                    (click)="renew(subscription)"
+                  <span class="reminder-pill"
+                    >{{ reminder.daysUntilRenewal }} day{{
+                      reminder.daysUntilRenewal === 1 ? '' : 's'
+                    }}</span
                   >
-                    Renew
-                  </button>
+                </div>
+              }
+            </div>
+            <p class="section-note">
+              Reminders never create expenses automatically. Record a payment only when it actually
+              happens.
+            </p>
+          </section>
+        }
+
+        <section class="subscriptions-grid">
+          @for (subscription of sortedSubscriptions(); track subscription.id) {
+            <article class="sub-card-wrapper" [class.is-history]="isHistory(subscription)">
+              <!-- Digital Subscription Pass Card Face -->
+              <div class="sub-pass-face" [attr.data-theme]="getTheme(subscription)">
+                <div class="pass-ambient-glow"></div>
+
+                <!-- Pass Top Header: Compact Emblem + Titles + Status Dot -->
+                <div class="pass-top">
+                  <div class="pass-identity">
+                    <div class="pass-emblem">
+                      <lucide-icon [name]="getIconName(subscription)" />
+                    </div>
+                    <div class="pass-titles">
+                      <span class="pass-eyebrow">{{ getEyebrow(subscription) }}</span>
+                      <h2 class="pass-name" [title]="subscription.name">{{ subscription.name }}</h2>
+                    </div>
+                  </div>
+
+                  <span class="pass-status-pill" [attr.data-status]="statusFor(subscription)">
+                    <i class="status-dot"></i>
+                    {{ statusLabel(statusFor(subscription)) }}
+                  </span>
+                </div>
+
+                <!-- Pricing & Next Renewal Info -->
+                <div class="pass-middle">
+                  <div class="pass-amount-wrap">
+                    <strong class="pass-amount">{{ subscription.amount | signedMoney }}</strong>
+                    <span class="pass-cadence">{{
+                      cycleLabel(subscription.billing_cycle, true)
+                    }}</span>
+                  </div>
+
+                  <div class="pass-renewal-chip" [class.urgent]="isDueSoon(subscription)">
+                    <span class="chip-date">{{
+                      subscription.next_renewal_date | date: 'MMM d'
+                    }}</span>
+                    <span class="chip-sep">·</span>
+                    <span class="chip-days">{{
+                      daysLabel(subscription.next_renewal_date, 'Renewal')
+                    }}</span>
+                  </div>
+                </div>
+
+                <!-- Slim Progress Bar -->
+                <div
+                  class="cycle-progress-track"
+                  [matTooltip]="getCycleProgress(subscription) + '% through billing cycle'"
+                >
+                  <div
+                    class="cycle-progress-fill"
+                    [style.width.%]="getCycleProgress(subscription)"
+                  ></div>
+                </div>
+
+                <!-- Compact Meta Row -->
+                <div class="pass-meta-compact">
+                  <span class="meta-item" [title]="accountName(subscription.payment_account_id)">
+                    <lucide-icon name="credit-card" />
+                    {{ accountName(subscription.payment_account_id) }}
+                  </span>
+                </div>
+
+                @if (subscription.notes) {
+                  <p class="pass-notes" [title]="subscription.notes">
+                    <lucide-icon name="sticky-note" />
+                    <span>{{ subscription.notes }}</span>
+                  </p>
                 }
 
-                <div class="pass-action-icons">
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="openEdit(subscription)"
-                    matTooltip="Edit subscription"
-                    aria-label="Edit subscription"
-                  >
-                    <lucide-icon name="pencil" />
-                  </button>
+                <!-- Card Actions: Renew (no icon) + Edit + Delete -->
+                <div class="pass-actions">
+                  @if (
+                    statusFor(subscription) === 'active' || statusFor(subscription) === 'paused'
+                  ) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="pass-pay-btn"
+                      (click)="renew(subscription)"
+                    >
+                      Renew
+                    </button>
+                  }
 
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="danger-button"
-                    (click)="confirmDelete(subscription)"
-                    matTooltip="Delete subscription"
-                    aria-label="Delete subscription"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
+                  <div class="pass-action-icons">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      (click)="openEdit(subscription)"
+                      matTooltip="Edit subscription"
+                      aria-label="Edit subscription"
+                    >
+                      <lucide-icon name="pencil" />
+                    </button>
+
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="danger-button"
+                      (click)="confirmDelete(subscription)"
+                      matTooltip="Delete subscription"
+                      aria-label="Delete subscription"
+                    >
+                      <lucide-icon name="trash-2" />
+                    </button>
+                  </div>
                 </div>
               </div>
+            </article>
+          }
+        </section>
+
+        @if (payments().length > 0) {
+          <section class="history-section">
+            <div class="section-heading page-section-heading">
+              <div>
+                <span class="micro-label">Actual payments</span>
+                <h2>Payment &amp; renewal history</h2>
+              </div>
+              <lucide-icon name="receipt" />
             </div>
-          </article>
+            <div class="history-list app-card">
+              @for (payment of payments(); track payment.id) {
+                <div class="history-row">
+                  <div class="history-copy">
+                    <strong>{{ subscriptionName(payment.subscription_id) }}</strong>
+                    <span
+                      >Paid {{ payment.paid_on | date: 'MMM d, y' }} · Renewal due
+                      {{ renewalDue(payment.renewal_id) | date: 'MMM d, y' }}</span
+                    >
+                  </div>
+                  <div class="history-amount">
+                    <strong>{{ payment.amount | signedMoney }}</strong><span>{{
+                      payment.transaction_id ? 'Linked expense' : 'Unlinked'
+                    }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
         }
-      </section>
 
-      @if (payments().length > 0) {
-        <section class="history-section">
-          <div class="section-heading page-section-heading">
-            <div>
-              <span class="micro-label">Actual payments</span>
-              <h2>Payment &amp; renewal history</h2>
-            </div>
-            <lucide-icon name="receipt" />
-          </div>
-          <div class="history-list app-card">
-            @for (payment of payments(); track payment.id) {
-              <div class="history-row">
-                <div class="history-copy">
-                  <strong>{{ subscriptionName(payment.subscription_id) }}</strong>
-                  <span
-                    >Paid {{ payment.paid_on | date: 'MMM d, y' }} · Renewal due
-                    {{ renewalDue(payment.renewal_id) | date: 'MMM d, y' }}</span
-                  >
-                </div>
-                <div class="history-amount">
-                  <strong>{{ payment.amount | signedMoney }}</strong><span>{{
-                    payment.transaction_id ? 'Linked expense' : 'Unlinked'
-                  }}</span>
-                </div>
+        @if (priceChanges().length > 0) {
+          <section class="history-section">
+            <div class="section-heading page-section-heading">
+              <div>
+                <span class="micro-label">Price tracking</span>
+                <h2>Price changes</h2>
               </div>
-            }
-          </div>
-        </section>
-      }
-
-      @if (priceChanges().length > 0) {
-        <section class="history-section">
-          <div class="section-heading page-section-heading">
-            <div>
-              <span class="micro-label">Price tracking</span>
-              <h2>Price changes</h2>
+              <lucide-icon name="trending-up" />
             </div>
-            <lucide-icon name="trending-up" />
-          </div>
-          <div class="history-list app-card">
-            @for (change of priceChanges(); track change.id) {
-              <div class="history-row">
-                <div class="history-copy">
-                  <strong>{{ subscriptionName(change.subscription_id) }}</strong><span
-                    >Effective {{ change.effective_on | date: 'MMM d, y' }}</span
-                  >
+            <div class="history-list app-card">
+              @for (change of priceChanges(); track change.id) {
+                <div class="history-row">
+                  <div class="history-copy">
+                    <strong>{{ subscriptionName(change.subscription_id) }}</strong><span
+                      >Effective {{ change.effective_on | date: 'MMM d, y' }}</span
+                    >
+                  </div>
+                  <div class="history-amount">
+                    <strong
+                      >{{ change.old_amount | signedMoney }} →
+                      {{ change.new_amount | signedMoney }}</strong
+                    ><span>Price updated</span>
+                  </div>
                 </div>
-                <div class="history-amount">
-                  <strong
-                    >{{ change.old_amount | signedMoney }} →
-                    {{ change.new_amount | signedMoney }}</strong
-                  ><span>Price updated</span>
-                </div>
-              </div>
-            }
-          </div>
-        </section>
+              }
+            </div>
+          </section>
+        }
       }
+    } @else {
+      <app-empty-state
+        icon="repeat"
+        title="Subscriptions disabled"
+        message="Subscriptions have been turned off for your account. Contact support if you believe this is in error."
+      />
     }
   `,
   styles: [
@@ -760,12 +781,25 @@ export class SubscriptionsPage {
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly subscriptionsEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('SUBSCRIPTIONS'),
+  );
 
   readonly subscriptions = this.subscriptionsService.subscriptions;
   readonly payments = this.subscriptionsService.payments;
   readonly priceChanges = this.subscriptionsService.priceChanges;
   readonly isLoading = this.subscriptionsService.isLoading;
   readonly renewalReminders = this.subscriptionsService.renewalReminders;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
 
   /** Cards ordered by lifecycle: active → paused → expired → cancelled, soonest renewal first within each group. */
   readonly sortedSubscriptions = computed(() => {

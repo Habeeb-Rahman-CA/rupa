@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,6 +15,7 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { MoneyHeldTransaction } from '../../core/models/domain.models';
 import { MoneyHeldBalance, MoneyHeldService } from '../../core/services/money-held.service';
+import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
@@ -37,135 +45,144 @@ import {
     OwedTabsComponent,
   ],
   template: `
-    <app-page-header title="Money Held" subtitle="Money kept on behalf of other people">
-      <button class="add-person-btn" type="button" (click)="openAddPerson()">
-        <lucide-icon name="plus" />
-        <span>Add person</span>
-      </button>
-    </app-page-header>
+    @if (moneyHeldEnabled()) {
+      <app-page-header title="Money Held" subtitle="Money kept on behalf of other people">
+        <button class="add-person-btn" type="button" (click)="openAddPerson()">
+          <lucide-icon name="plus" />
+          <span>Add person</span>
+        </button>
+      </app-page-header>
 
-    <app-owed-tabs />
+      <app-owed-tabs />
 
-    @if (!isAvailable()) {
-      <app-empty-state
-        icon="info"
-        title="Money Held needs setup"
-        message="Apply database migration 0008_money_held.sql, then reload the app."
-      />
-    } @else if (isLoading() && heldPeople().length === 0) {
-      <app-loading-state label="Loading money held…" />
-    } @else if (heldPeople().length === 0) {
+      @if (!isAvailable()) {
+        <app-empty-state
+          icon="info"
+          title="Money Held needs setup"
+          message="Apply database migration 0008_money_held.sql, then reload the app."
+        />
+      } @else if (isLoading() && heldPeople().length === 0) {
+        <app-loading-state label="Loading money held…" />
+      } @else if (heldPeople().length === 0) {
+        <app-empty-state
+          icon="wallet"
+          title="No money held yet"
+          message="Add someone, then record money received on their behalf."
+        />
+        <div class="empty-actions">
+          <button mat-flat-button color="primary" (click)="openAddPerson()">
+            <lucide-icon name="plus" />
+            Add a person
+          </button>
+        </div>
+      } @else {
+        <section class="summary app-card">
+          <div class="summary-main">
+            <div class="summary-icon"><lucide-icon name="wallet" /></div>
+            <div>
+              <div class="micro-label">Total money held</div>
+              <div class="summary-total">{{ totalHeld() | signedMoney }}</div>
+            </div>
+          </div>
+          <div class="summary-count">
+            <strong>{{ peopleCount() }}</strong>
+            <span>{{ peopleCount() === 1 ? 'person' : 'people' }}</span>
+          </div>
+        </section>
+
+        @for (balance of balances(); track balance.id) {
+          <section class="person-card app-card">
+            <div class="person-head">
+              <div class="person-info">
+                <div class="avatar" [style.background]="avatarColor(balance.name)">
+                  {{ initial(balance.name) }}
+                </div>
+                <div>
+                  <h2>{{ balance.name }}</h2>
+                  <span class="record-count">
+                    {{ balance.records.length }} record{{ balance.records.length === 1 ? '' : 's' }}
+                  </span>
+                </div>
+              </div>
+              <div class="person-balance" [class.settled]="balance.outstanding <= 0">
+                <span class="micro-label">Outstanding</span>
+                <strong>{{ balance.outstanding | signedMoney }}</strong>
+              </div>
+            </div>
+
+            <div class="person-actions">
+              <button
+                mat-stroked-button
+                class="held-action-btn receive-btn"
+                (click)="openRecord(balance, 'received')"
+              >
+                <lucide-icon name="arrow-down" /> Received
+              </button>
+              <button
+                mat-stroked-button
+                class="held-action-btn return-btn"
+                (click)="openRecord(balance, 'returned')"
+                [disabled]="balance.outstanding <= 0"
+              >
+                <lucide-icon name="arrow-up" /> Return money
+              </button>
+            </div>
+
+            <div class="history-head">Transaction history</div>
+            @if (balance.records.length > 0) {
+              <ul class="history-list">
+                @for (record of balance.records; track record.id) {
+                  <li class="history-row">
+                    <div class="history-icon" [class.returned]="record.direction === 'returned'">
+                      <lucide-icon
+                        [name]="record.direction === 'received' ? 'arrow-down' : 'arrow-up'"
+                      />
+                    </div>
+                    <div class="history-main">
+                      <div class="history-title">
+                        {{ record.direction === 'received' ? 'Money received' : 'Money returned' }}
+                      </div>
+                      <div class="history-meta">
+                        {{ record.occurred_on | date: 'MMM d, y' }} ·
+                        {{ record.payment_mode === 'bank' ? 'Bank' : 'Cash' }}
+                        @if (record.notes) {
+                          · {{ record.notes }}
+                        }
+                      </div>
+                    </div>
+                    <div
+                      class="history-amount"
+                      [class.received]="record.direction === 'received'"
+                      [class.returned]="record.direction === 'returned'"
+                    >
+                      {{
+                        record.amount
+                          | signedMoney: (record.direction === 'received' ? 'in' : 'out')
+                      }}
+                    </div>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      aria-label="Delete money-held record"
+                      (click)="confirmDelete(record)"
+                    >
+                      <lucide-icon name="trash-2" />
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <div class="history-empty">No transactions recorded yet.</div>
+            }
+          </section>
+        }
+      }
+    } @else {
       <app-empty-state
         icon="wallet"
-        title="No money held yet"
-        message="Add someone, then record money received on their behalf."
+        title="Money held disabled"
+        message="Money held has been turned off for your account. Contact support if you believe this is in error."
       />
-      <div class="empty-actions">
-        <button mat-flat-button color="primary" (click)="openAddPerson()">
-          <lucide-icon name="plus" />
-          Add a person
-        </button>
-      </div>
-    } @else {
-      <section class="summary app-card">
-        <div class="summary-main">
-          <div class="summary-icon"><lucide-icon name="wallet" /></div>
-          <div>
-            <div class="micro-label">Total money held</div>
-            <div class="summary-total">{{ totalHeld() | signedMoney }}</div>
-          </div>
-        </div>
-        <div class="summary-count">
-          <strong>{{ peopleCount() }}</strong>
-          <span>{{ peopleCount() === 1 ? 'person' : 'people' }}</span>
-        </div>
-      </section>
-
-      @for (balance of balances(); track balance.id) {
-        <section class="person-card app-card">
-          <div class="person-head">
-            <div class="person-info">
-              <div class="avatar" [style.background]="avatarColor(balance.name)">
-                {{ initial(balance.name) }}
-              </div>
-              <div>
-                <h2>{{ balance.name }}</h2>
-                <span class="record-count">
-                  {{ balance.records.length }} record{{ balance.records.length === 1 ? '' : 's' }}
-                </span>
-              </div>
-            </div>
-            <div class="person-balance" [class.settled]="balance.outstanding <= 0">
-              <span class="micro-label">Outstanding</span>
-              <strong>{{ balance.outstanding | signedMoney }}</strong>
-            </div>
-          </div>
-
-          <div class="person-actions">
-            <button
-              mat-stroked-button
-              class="held-action-btn receive-btn"
-              (click)="openRecord(balance, 'received')"
-            >
-              <lucide-icon name="arrow-down" /> Received
-            </button>
-            <button
-              mat-stroked-button
-              class="held-action-btn return-btn"
-              (click)="openRecord(balance, 'returned')"
-              [disabled]="balance.outstanding <= 0"
-            >
-              <lucide-icon name="arrow-up" /> Return money
-            </button>
-          </div>
-
-          <div class="history-head">Transaction history</div>
-          @if (balance.records.length > 0) {
-            <ul class="history-list">
-              @for (record of balance.records; track record.id) {
-                <li class="history-row">
-                  <div class="history-icon" [class.returned]="record.direction === 'returned'">
-                    <lucide-icon
-                      [name]="record.direction === 'received' ? 'arrow-down' : 'arrow-up'"
-                    />
-                  </div>
-                  <div class="history-main">
-                    <div class="history-title">
-                      {{ record.direction === 'received' ? 'Money received' : 'Money returned' }}
-                    </div>
-                    <div class="history-meta">
-                      {{ record.occurred_on | date: 'MMM d, y' }} ·
-                      {{ record.payment_mode === 'bank' ? 'Bank' : 'Cash' }}
-                      @if (record.notes) {
-                        · {{ record.notes }}
-                      }
-                    </div>
-                  </div>
-                  <div
-                    class="history-amount"
-                    [class.received]="record.direction === 'received'"
-                    [class.returned]="record.direction === 'returned'"
-                  >
-                    {{
-                      record.amount | signedMoney: (record.direction === 'received' ? 'in' : 'out')
-                    }}
-                  </div>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    aria-label="Delete money-held record"
-                    (click)="confirmDelete(record)"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
-                </li>
-              }
-            </ul>
-          } @else {
-            <div class="history-empty">No transactions recorded yet.</div>
-          }
-        </section>
-      }
     }
   `,
   styles: [
@@ -435,6 +452,13 @@ export class MoneyHeldPage {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly applicationFeatures = inject(ApplicationFeaturesService);
+
+  readonly moneyHeldEnabled = computed(
+    () =>
+      this.applicationFeatures.featuresLoaded() &&
+      this.applicationFeatures.isEnabledCached('MONEY_HELD'),
+  );
 
   readonly heldPeople = this.moneyHeldService.heldPeople;
   readonly balances = this.moneyHeldService.balances;
@@ -442,6 +466,13 @@ export class MoneyHeldPage {
   readonly peopleCount = this.moneyHeldService.peopleCount;
   readonly isLoading = this.moneyHeldService.isLoading;
   readonly isAvailable = this.moneyHeldService.isAvailable;
+
+  constructor() {
+    effect(() => {
+      void this.applicationFeatures.loadFeatures();
+    });
+  }
+
   readonly initial = getInitial;
   readonly avatarColor = getAvatarColor;
 
