@@ -419,7 +419,10 @@ function generateUuid(): string {
                 autocomplete="off"
                 maxlength="40"
                 [placeholder]="
-                  'New ' + txKind() + ' category — e.g. ' + (txKind() === 'savings' ? 'Gold Reserve' : 'Petrol')
+                  'New ' +
+                  txKind() +
+                  ' category — e.g. ' +
+                  (txKind() === 'savings' ? 'Gold Reserve' : 'Petrol')
                 "
                 aria-label="New category name"
                 [ngModel]="newCategoryName()"
@@ -1708,16 +1711,13 @@ export class QuickAddSheetComponent {
       this.selectedCategoryId.set(created.id);
     } catch (e: unknown) {
       const message = (e instanceof Error ? e.message : String(e)).toLowerCase();
-      const duplicate =
-        message.includes('already exists')
-          ? this.categoriesService
-              .categories()
-              .find(
-                (c) =>
-                  c.name.trim().toLowerCase() === name.toLowerCase() &&
-                  c.kind === this.txKind(),
-              )
-          : undefined;
+      const duplicate = message.includes('already exists')
+        ? this.categoriesService
+            .categories()
+            .find(
+              (c) => c.name.trim().toLowerCase() === name.toLowerCase() && c.kind === this.txKind(),
+            )
+        : undefined;
       if (duplicate) {
         this.newCategoryName.set('');
         this.selectedCategoryId.set(duplicate.id);

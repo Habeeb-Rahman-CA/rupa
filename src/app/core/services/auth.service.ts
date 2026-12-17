@@ -103,9 +103,7 @@ export class AuthService {
       if (PUBLIC_AUTH_PATHS.some((p) => current === p || current.startsWith(`${p}/`))) return;
 
       const target =
-        current && current !== '/'
-          ? `/login?returnUrl=${encodeURIComponent(current)}`
-          : '/login';
+        current && current !== '/' ? `/login?returnUrl=${encodeURIComponent(current)}` : '/login';
       void this.router.navigateByUrl(target, { replaceUrl: true });
     });
   }

@@ -84,7 +84,10 @@ export class SupabaseService {
 
     // Read the rejection reason through a clone — the caller's body stream
     // must stay intact for whoever ends up handling this response.
-    const body = await response.clone().text().catch(() => '');
+    const body = await response
+      .clone()
+      .text()
+      .catch(() => '');
     if (!REFRESHABLE_TOKEN_ERROR.test(body)) return response;
 
     let token: string | null = null;
