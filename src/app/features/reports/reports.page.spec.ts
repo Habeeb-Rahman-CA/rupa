@@ -1,14 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ReportsPage } from './reports.page';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { DebtsService } from '../../core/services/debts.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { SubscriptionsService } from '../../core/services/subscriptions.service';
-import { WalletsService } from '../../core/services/wallets.service';
-import { MoneyHeldService } from '../../core/services/money-held.service';
-import { PeopleService } from '../../core/services/people.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { DebtsService } from '@core/data/debts.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { SubscriptionsService } from '@core/data/subscriptions.service';
+import { WalletsService } from '@core/data/wallets.service';
+import { MoneyHeldService } from '@core/data/money-held.service';
+import { PeopleService } from '@core/data/people.service';
 import { MatDialog } from '@angular/material/dialog';
 
 describe('ReportsPage savingsCategoryRows', () => {

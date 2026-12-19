@@ -1,4 +1,4 @@
-import { APP_COLORS } from '../../core/theme/colors';
+import { APP_COLORS } from '@core/config/colors';
 
 /**
  * Central category visualization utilities.

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Location } from '@angular/common';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { APP_VERSION } from '../../core/app-version';
+import { APP_VERSION } from '@core/app-version';
 
 @Component({
   selector: 'app-terms-page',

@@ -7,25 +7,25 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { OverlayService } from '../../core/ui/overlay.service';
+import { OverlayService } from '@core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { MoneyHeldTransaction } from '../../core/models/domain.models';
-import { MoneyHeldBalance, MoneyHeldService } from '../../core/services/money-held.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
-import { HistoryListComponent } from '../../shared/components/history-list.component';
-import { ListRowComponent } from '../../shared/components/list-row.component';
-import { ToastService } from '../../core/ui/toast.service';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { MoneyHeldTransaction } from '@core/models/domain.models';
+import { MoneyHeldBalance, MoneyHeldService } from '@core/data/money-held.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
+import { HistoryListComponent } from '@shared/lists/history-list.component';
+import { ListRowComponent } from '@shared/lists/list-row.component';
+import { ToastService } from '@core/ui/toast.service';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
 
 @Component({
   selector: 'app-money-held-page',
@@ -47,7 +47,7 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
   template: `
     @if (moneyHeldEnabled()) {
       <app-page-header title="Money Held" subtitle="Money kept on behalf of other people">
-        <button class="add-person-btn" type="button" (click)="openAddPerson()">
+        <button class="header-add-btn" type="button" (click)="openAddPerson()">
           <lucide-icon name="plus" />
           <span>Add person</span>
         </button>
@@ -176,25 +176,6 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
   `,
   styles: [
     `
-      .add-person-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 40px;
-        padding: 0 14px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--app-ink-dark);
-        color: var(--mat-sys-on-primary);
-        cursor: pointer;
-        font: inherit;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .add-person-btn lucide-icon {
-        width: 17px;
-        height: 17px;
-      }
       .summary {
         display: flex;
         align-items: center;
@@ -329,14 +310,6 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
         margin-right: 4px;
       }
       @media (max-width: 480px) {
-        .add-person-btn span {
-          display: none;
-        }
-        .add-person-btn {
-          width: 40px;
-          justify-content: center;
-          padding: 0;
-        }
         .person-head {
           align-items: flex-start;
         }

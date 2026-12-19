@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { AuthService } from '../services/auth.service';
+import { AuthService } from '@core/platform/auth.service';
 
 /**
  * Auth guard that waits for Supabase to finish restoring the session from

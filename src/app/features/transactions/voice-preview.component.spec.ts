@@ -2,9 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
 import { VoicePreviewComponent, VoicePreviewData } from './voice-preview.component';
-import { VoiceEntry } from '../../core/services/voice-expense-parser.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { Category } from '../../core/models/domain.models';
+import { VoiceEntry } from '@core/ai/voice-expense-parser.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { Category } from '@core/models/domain.models';
 
 /**
  * Regression test for: voice preview mapping amount + direction but leaving

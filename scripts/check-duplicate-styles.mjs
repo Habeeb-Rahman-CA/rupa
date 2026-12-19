@@ -33,7 +33,7 @@ const srcDir = join(root, 'src');
  * Highest number of rules that may still be duplicated across components.
  * Lower this as shells are extracted; never raise it.
  */
-const MAX_DUPLICATED_RULES = 31;
+const MAX_DUPLICATED_RULES = 8;
 
 /** Walks `dir` collecting every `.ts` file that is not a spec. */
 function collectSources(dir, out = []) {

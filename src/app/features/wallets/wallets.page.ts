@@ -7,25 +7,26 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { OverlayService } from '../../core/ui/overlay.service';
+import { OverlayService } from '@core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { Wallet, WalletTransaction } from '../../core/models/domain.models';
-import { WalletsService } from '../../core/services/wallets.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { HistoryListComponent } from '../../shared/components/history-list.component';
-import { ListRowComponent } from '../../shared/components/list-row.component';
-import { WalletDialogComponent, WalletDialogData } from './wallet-dialog.component';
-import { ToastService } from '../../core/ui/toast.service';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { Wallet, WalletTransaction } from '@core/models/domain.models';
+import { WalletsService } from '@core/data/wallets.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { OverviewCardComponent } from '@shared/ui/overview-card.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { HistoryListComponent } from '@shared/lists/history-list.component';
+import { ListRowComponent } from '@shared/lists/list-row.component';
+import { WalletDialogComponent, WalletDialogData } from './wallet-sheet.component';
+import { ToastService } from '@core/ui/toast.service';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
 
 @Component({
   selector: 'app-wallets-page',
@@ -36,6 +37,7 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
     MatButtonModule,
     LucideAngularModule,
     PageHeaderComponent,
+    OverviewCardComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
@@ -46,7 +48,7 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
   template: `
     @if (walletsEnabled()) {
       <app-page-header title="Wallets" subtitle="Manage balances and transactions">
-        <button class="add-wallet-btn" type="button" (click)="openAddWallet()">
+        <button class="header-add-btn" type="button" (click)="openAddWallet()">
           <lucide-icon name="plus" />
           <span>Add wallet</span>
         </button>
@@ -84,16 +86,12 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
           </button>
         </app-empty-state>
       } @else {
-        <section class="overview app-card">
-          <div class="overview-icon"><lucide-icon name="wallet" /></div>
-          <div>
-            <span class="micro-label">Wallet balance</span>
-            <strong>{{ totalBalance() | signedMoney }}</strong>
-          </div>
-          <span class="overview-count"
-            >{{ wallets().length }} wallet{{ wallets().length === 1 ? '' : 's' }}</span
-          >
-        </section>
+        <app-overview-card
+          icon="wallet"
+          label="Wallet balance"
+          [value]="totalBalance() | signedMoney"
+          [meta]="wallets().length + ' wallet' + (wallets().length === 1 ? '' : 's')"
+        />
 
         <div class="wallet-list">
           @for (wallet of wallets(); track wallet.id) {
@@ -227,25 +225,6 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
   `,
   styles: [
     `
-      .add-wallet-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 40px;
-        padding: 0 14px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--app-ink-dark);
-        color: var(--mat-sys-on-primary);
-        cursor: pointer;
-        font: inherit;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .add-wallet-btn lucide-icon {
-        width: 17px;
-        height: 17px;
-      }
       .intro-card {
         display: flex;
         align-items: center;
@@ -253,18 +232,15 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
         max-width: 620px;
         margin: 0 auto;
       }
-      .intro-icon,
-      .overview-icon {
+      .intro-icon {
         display: grid;
         place-items: center;
+        width: 48px;
+        height: 48px;
         flex: 0 0 auto;
         border-radius: 14px;
         background: var(--app-accent-soft);
         color: var(--app-accent);
-      }
-      .intro-icon {
-        width: 48px;
-        height: 48px;
       }
       .intro-icon lucide-icon {
         width: 22px;
@@ -280,24 +256,6 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
         color: var(--app-ink-muted);
         font-size: 12px;
         line-height: 1.45;
-      }
-      .overview {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 14px;
-        padding: 14px 16px;
-      }
-      .overview-icon {
-        width: 40px;
-        height: 40px;
-      }
-      .overview strong {
-        display: block;
-        margin-top: 2px;
-        color: var(--app-ink);
-        font-size: 20px;
-        font-variant-numeric: tabular-nums;
       }
       .wallet-list {
         display: flex;
@@ -533,14 +491,6 @@ import { AppSheetsService } from '../../core/ui/app-sheets.service';
         margin-right: 4px;
       }
       @media (max-width: 480px) {
-        .add-wallet-btn span {
-          display: none;
-        }
-        .add-wallet-btn {
-          width: 40px;
-          justify-content: center;
-          padding: 0;
-        }
         .wallet-face-foot {
           gap: 8px;
         }

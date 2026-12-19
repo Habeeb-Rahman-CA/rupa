@@ -12,22 +12,22 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { AppSectionHeadingComponent } from '../../shared/components/app-section-heading.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { BudgetDialogComponent } from './budget-dialog.component';
-import { Budget, Category } from '../../core/models/domain.models';
-import { BudgetRow, BudgetsService } from '../../core/services/budgets.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { colorFor, iconFor } from '../../shared/utils/category-utils';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { AppSectionHeadingComponent } from '@shared/ui/app-section-heading.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { BudgetDialogComponent } from './budget-sheet.component';
+import { Budget, Category } from '@core/models/domain.models';
+import { BudgetRow, BudgetsService } from '@core/data/budgets.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { colorFor, iconFor } from '@shared/utils/category-utils';
 
-import { ToastService } from '../../core/ui/toast.service';
-import { OverlayService } from '../../core/ui/overlay.service';
-import { toIsoDate } from '../../shared/utils/date-utils';
+import { ToastService } from '@core/ui/toast.service';
+import { OverlayService } from '@core/ui/overlay.service';
+import { toIsoDate } from '@shared/utils/date-utils';
 
 /** First → last day of a calendar month, as local date-only strings. */
 function monthRange(year: number, month: number): { start: string; end: string } {

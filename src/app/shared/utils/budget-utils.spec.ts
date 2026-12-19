@@ -1,4 +1,4 @@
-import { Budget, BudgetPeriod, Category, Transaction } from '../../core/models/domain.models';
+import { Budget, BudgetPeriod, Category, Transaction } from '@core/models/domain.models';
 import {
   BUDGET_THRESHOLDS,
   budgetPhase,

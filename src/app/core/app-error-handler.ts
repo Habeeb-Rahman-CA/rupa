@@ -1,7 +1,7 @@
 import { ErrorHandler, Injectable } from '@angular/core';
 
-import { getErrorMessage } from '../shared/utils/error-utils';
-import { SESSION_KEYS } from './config/storage-keys';
+import { getErrorMessage } from '@shared/utils/error-utils';
+import { SESSION_KEYS } from '@core/config/storage-keys';
 
 const OVERLAY_ID = 'app-error-overlay';
 const BANNER_ID = 'app-error-banner';

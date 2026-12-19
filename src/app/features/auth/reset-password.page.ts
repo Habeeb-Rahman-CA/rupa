@@ -12,10 +12,11 @@ import { Router } from '@angular/router';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { AuthService } from '../../core/services/auth.service';
-import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
-import { withSubmit } from '../../shared/utils/with-submit';
+import { AuthService } from '@core/platform/auth.service';
+import { TextFieldComponent } from '@shared/forms/text-field.component';
+import { AppSpinnerComponent } from '@shared/ui/app-spinner.component';
+import { AuthShellComponent } from '@shared/ui/auth-shell.component';
+import { withSubmit } from '@shared/utils/with-submit';
 
 /**
  * Landing page for the password-reset email link.
@@ -35,186 +36,121 @@ import { withSubmit } from '../../shared/utils/with-submit';
   selector: 'app-reset-password-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatProgressSpinnerModule, LucideAngularModule, TextFieldComponent, AppSpinnerComponent],
+  imports: [
+    MatProgressSpinnerModule,
+    LucideAngularModule,
+    TextFieldComponent,
+    AppSpinnerComponent,
+    AuthShellComponent,
+  ],
   template: `
-    <div class="page">
-      <!-- Hero -->
-      <section class="hero">
-        <div class="hero-inner">
-          <img class="brand-logo" src="rupa-logo-light.png" alt="rūpa" width="88" height="34" />
-          <h1>Reset your password</h1>
-          <p>Choose a new password for your rūpa account.</p>
+    <app-auth-shell
+      title="Reset your password"
+      subtitle="Choose a new password for your rūpa account."
+    >
+      @if (loading()) {
+        <div class="state" role="status">
+          <mat-spinner diameter="28" class="state-spinner" />
+          <p>Checking your reset link…</p>
         </div>
-      </section>
+      } @else if (!email()) {
+        <div class="state" role="alert">
+          <lucide-icon name="alert-circle" class="state-icon error-icon" />
+          <h2>This reset link is invalid or has expired</h2>
+          <p>
+            Reset links can only be used once and expire after a while. Request a fresh one from the
+            log-in page — it will arrive in a moment.
+          </p>
+          <button type="button" class="submit" (click)="goToLogin()">Back to log in</button>
+        </div>
+      } @else if (done()) {
+        <div class="state" role="status">
+          <lucide-icon name="check-circle" class="state-icon success-icon" />
+          <h2>Your password has been changed</h2>
+          <p>
+            You’re all set, <strong>{{ email() }}</strong> — log in again with your new password to
+            continue.
+          </p>
+          <button type="button" class="submit" (click)="finishToLogin()">Log in</button>
+        </div>
+      } @else {
+        <div class="account-row">
+          <span class="account-label">Changing password for</span>
+          <strong class="account-email">{{ email() }}</strong>
+        </div>
 
-      <!-- Card -->
-      <section class="card">
-        @if (loading()) {
-          <div class="state" role="status">
-            <mat-spinner diameter="28" class="state-spinner" />
-            <p>Checking your reset link…</p>
-          </div>
-        } @else if (!email()) {
-          <div class="state" role="alert">
-            <lucide-icon name="alert-circle" class="state-icon error-icon" />
-            <h2>This reset link is invalid or has expired</h2>
-            <p>
-              Reset links can only be used once and expire after a while. Request a fresh one from
-              the log-in page — it will arrive in a moment.
-            </p>
-            <button type="button" class="submit" (click)="goToLogin()">Back to log in</button>
-          </div>
-        } @else if (done()) {
-          <div class="state" role="status">
-            <lucide-icon name="check-circle" class="state-icon success-icon" />
-            <h2>Your password has been changed</h2>
-            <p>
-              You’re all set, <strong>{{ email() }}</strong> — log in again with your new password
-              to continue.
-            </p>
-            <button type="button" class="submit" (click)="finishToLogin()">Log in</button>
-          </div>
-        } @else {
-          <div class="account-row">
-            <span class="account-label">Changing password for</span>
-            <strong class="account-email">{{ email() }}</strong>
-          </div>
-
-          <form novalidate>
-            <app-text-field
-              label="New password"
-              placeholder="At least 6 characters"
-              [type]="showPassword() ? 'text' : 'password'"
-              autocomplete="new-password"
-              [value]="password()"
-              (valueChange)="password.set($any($event) ?? '')"
-              (enter)="submit()"
-              leadIcon="lock"
-              [invalid]="showPasswordError()"
-              [error]="showPasswordError() ? 'Use at least 6 characters.' : ''"
-            >
-              <button
-                suffix
-                type="button"
-                class="eye"
-                (click)="showPassword.set(!showPassword())"
-                [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
-              >
-                <lucide-icon [name]="showPassword() ? 'eye-off' : 'eye'" />
-              </button>
-            </app-text-field>
-
-            <app-text-field
-              label="Confirm password"
-              placeholder="Type the password again"
-              [type]="showConfirm() ? 'text' : 'password'"
-              autocomplete="new-password"
-              [value]="confirm()"
-              (valueChange)="confirm.set($any($event) ?? '')"
-              (enter)="submit()"
-              leadIcon="lock"
-              [invalid]="showConfirmError()"
-              [error]="showConfirmError() ? 'Passwords don’t match.' : ''"
-            >
-              <button
-                suffix
-                type="button"
-                class="eye"
-                (click)="showConfirm.set(!showConfirm())"
-                [attr.aria-label]="showConfirm() ? 'Hide password' : 'Show password'"
-              >
-                <lucide-icon [name]="showConfirm() ? 'eye-off' : 'eye'" />
-              </button>
-            </app-text-field>
-
-            @if (errorMessage()) {
-              <div class="error" role="alert" aria-live="polite">{{ errorMessage() }}</div>
-            }
-
+        <form novalidate>
+          <app-text-field
+            label="New password"
+            placeholder="At least 6 characters"
+            [type]="showPassword() ? 'text' : 'password'"
+            autocomplete="new-password"
+            [value]="password()"
+            (valueChange)="password.set($any($event) ?? '')"
+            (enter)="submit()"
+            leadIcon="lock"
+            [invalid]="showPasswordError()"
+            [error]="showPasswordError() ? 'Use at least 6 characters.' : ''"
+          >
             <button
+              suffix
               type="button"
-              class="submit"
-              [disabled]="!canSubmit() || submitting()"
-              (click)="submit()"
+              class="eye"
+              (click)="showPassword.set(!showPassword())"
+              [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
             >
-              @if (submitting()) {
-                <div class="submit-loading">
-                  <app-spinner size="block" />
-                  <span>Resetting…</span>
-                </div>
-              } @else {
-                <span>Reset password</span>
-              }
+              <lucide-icon [name]="showPassword() ? 'eye-off' : 'eye'" />
             </button>
-          </form>
-        }
-      </section>
-    </div>
+          </app-text-field>
+
+          <app-text-field
+            label="Confirm password"
+            placeholder="Type the password again"
+            [type]="showConfirm() ? 'text' : 'password'"
+            autocomplete="new-password"
+            [value]="confirm()"
+            (valueChange)="confirm.set($any($event) ?? '')"
+            (enter)="submit()"
+            leadIcon="lock"
+            [invalid]="showConfirmError()"
+            [error]="showConfirmError() ? 'Passwords don’t match.' : ''"
+          >
+            <button
+              suffix
+              type="button"
+              class="eye"
+              (click)="showConfirm.set(!showConfirm())"
+              [attr.aria-label]="showConfirm() ? 'Hide password' : 'Show password'"
+            >
+              <lucide-icon [name]="showConfirm() ? 'eye-off' : 'eye'" />
+            </button>
+          </app-text-field>
+
+          @if (errorMessage()) {
+            <div class="error" role="alert" aria-live="polite">{{ errorMessage() }}</div>
+          }
+
+          <button
+            type="button"
+            class="submit"
+            [disabled]="!canSubmit() || submitting()"
+            (click)="submit()"
+          >
+            @if (submitting()) {
+              <div class="submit-loading">
+                <app-spinner size="block" />
+                <span>Resetting…</span>
+              </div>
+            } @else {
+              <span>Reset password</span>
+            }
+          </button>
+        </form>
+      }
+    </app-auth-shell>
   `,
   styles: [
     `
-      :host {
-        display: block;
-        height: 100%;
-      }
-
-      .page {
-        min-height: 100vh;
-        min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
-        background: var(--app-canvas);
-      }
-
-      /* ---------- Hero (same shell as the login page) ----------------- */
-      .hero {
-        background: radial-gradient(120% 100% at 0% 0%, #2a2d35 0%, #14161b 55%, #0b0d10 100%);
-        color: #fff;
-        padding: calc(56px + env(safe-area-inset-top)) 24px 96px;
-        position: relative;
-      }
-      .hero-inner {
-        max-width: 480px;
-        margin: 0 auto;
-      }
-      .brand-logo {
-        display: block;
-        height: 48px;
-        width: auto;
-        margin-bottom: 20px;
-        opacity: 0.95;
-      }
-      h1 {
-        margin: 0 0 10px;
-        font-size: 32px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-        line-height: 1.1;
-      }
-      .hero p {
-        margin: 0;
-        font-size: 14px;
-        opacity: 0.85;
-        max-width: 420px;
-        line-height: 1.5;
-      }
-
-      /* ---------- Card ----------------------------------------------- */
-      .card {
-        flex: 1;
-        background: var(--app-surface);
-        margin-top: -56px;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        padding: 24px 24px 32px;
-        box-shadow: 0 -8px 24px rgba(15, 17, 20, 0.04);
-        max-width: 480px;
-        width: 100%;
-        margin-left: auto;
-        margin-right: auto;
-        z-index: 1;
-      }
-
       /* ---------- Which account -------------------------------------- */
       .account-row {
         display: flex;
@@ -234,79 +170,6 @@ import { withSubmit } from '../../shared/utils/with-submit';
         font-weight: 600;
         color: var(--app-ink);
         word-break: break-all;
-      }
-
-      /* ---------- Form ------------------------------------------------ */
-      form {
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-      }
-
-      .eye {
-        border: 0;
-        background: transparent;
-        color: var(--app-ink-muted);
-        cursor: pointer;
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        border-radius: 999px;
-
-        lucide-icon {
-          width: 20px;
-          height: 20px;
-        }
-        &:hover {
-          color: var(--app-ink);
-        }
-      }
-
-      .error {
-        color: var(--app-negative);
-        background: var(--app-negative-soft);
-        padding: 10px 14px;
-        border-radius: 12px;
-        font-size: 13px;
-      }
-
-      .submit {
-        height: 54px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--app-ink-dark);
-        color: var(--mat-sys-on-primary);
-        font-family: inherit;
-        font-size: 15px;
-        font-weight: 600;
-        letter-spacing: -0.005em;
-        cursor: pointer;
-        margin-top: 4px;
-        display: grid;
-        place-items: center;
-        transition:
-          transform 0.1s ease,
-          opacity 0.15s ease;
-
-        &:hover:not(:disabled) {
-          opacity: 0.94;
-        }
-        &:active:not(:disabled) {
-          transform: scale(0.99);
-        }
-        &:disabled {
-          opacity: 0.55;
-          cursor: default;
-        }
-      }
-
-      .submit-loading {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        color: var(--mat-sys-on-primary);
       }
 
       /* ---------- States (loading / invalid / done) ------------------- */

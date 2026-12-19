@@ -12,29 +12,25 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LucideAngularModule } from 'lucide-angular';
 
-import {
-  Subscription,
-  SubscriptionStatus,
-  SubscriptionTheme,
-} from '../../core/models/domain.models';
+import { Subscription, SubscriptionStatus, SubscriptionTheme } from '@core/models/domain.models';
 import {
   daysBetween,
   resolveSubscriptionTheme,
   SubscriptionsService,
-} from '../../core/services/subscriptions.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { todayIso } from '../../shared/utils/budget-utils';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { SubscriptionDialogComponent } from './subscription-dialog.component';
-import { ToastService } from '../../core/ui/toast.service';
-import { OverlayService } from '../../core/ui/overlay.service';
+} from '@core/data/subscriptions.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { todayIso } from '@shared/utils/budget-utils';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { SubscriptionDialogComponent } from './subscription-sheet.component';
+import { ToastService } from '@core/ui/toast.service';
+import { OverlayService } from '@core/ui/overlay.service';
 
 @Component({
   selector: 'app-subscriptions-page',

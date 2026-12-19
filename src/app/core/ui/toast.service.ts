@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 
-import { getErrorMessage } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '@shared/utils/error-utils';
 import { SNACKBAR_DURATION } from './snackbar-durations';
 
 /** Overrides for the low-level {@link ToastService.show} escape hatch. */

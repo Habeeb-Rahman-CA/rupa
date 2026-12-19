@@ -1,4 +1,4 @@
-import { OverlayShellComponent } from '../shared/components/overlay-shell.component';
+import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 
 /**
  * Every bottom sheet delegates its frame and sticky Cancel/Save bar to

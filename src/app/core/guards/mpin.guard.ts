@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { MpinService } from '../services/mpin.service';
+import { MpinService } from '@core/platform/mpin.service';
 
 /**
  * Keeps every route inside the shell unreachable while the app is locked.

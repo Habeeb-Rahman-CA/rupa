@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { ThemeService } from '../../../core/services/theme.service';
+import { ThemeService } from '@core/platform/theme.service';
 
 /** What the assistant page feeds a single chat bubble. */
 export interface ChatMessageView {

@@ -14,37 +14,37 @@ import {
   Wallet,
   WalletTransaction,
   WalletTransactionKind,
-} from '../models/domain.models';
-import { BankAccountsService } from '../services/bank-accounts.service';
-import { CategoriesService } from '../services/categories.service';
-import { DebtsService, DebtTransactionImpact } from '../services/debts.service';
+} from '@core/models/domain.models';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { DebtsService, DebtTransactionImpact } from '@core/data/debts.service';
 import {
   CreateInterestEntryInput,
   InterestService,
   RecordInterestDisposalInput,
-} from '../services/interest.service';
-import { MoneyHeldService, newRecordId } from '../services/money-held.service';
-import { PeopleService } from '../services/people.service';
-import { SubscriptionsService } from '../services/subscriptions.service';
-import { TransactionsService } from '../services/transactions.service';
-import { AccountTransferInput, TransfersService } from '../services/transfers.service';
-import { WalletTransactionInput, WalletsService } from '../services/wallets.service';
+} from '@core/data/interest.service';
+import { MoneyHeldService, newRecordId } from '@core/data/money-held.service';
+import { PeopleService } from '@core/data/people.service';
+import { SubscriptionsService } from '@core/data/subscriptions.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { AccountTransferInput, TransfersService } from '@core/data/transfers.service';
+import { WalletTransactionInput, WalletsService } from '@core/data/wallets.service';
 import {
   FormSheetComponent,
   FormSheetConfig,
   FormValues,
-} from '../../shared/components/form-sheet.component';
-import { NEW_PERSON_SENTINEL } from '../../shared/components/person-picker-field.component';
-import { SelectOption } from '../../shared/components/select-field.component';
-import { todayIso } from '../../shared/utils/budget-utils';
+} from '@shared/overlays/form-sheet.component';
+import { NEW_PERSON_SENTINEL } from '@shared/forms/person-picker-field.component';
+import { SelectOption } from '@shared/forms/select-field.component';
+import { todayIso } from '@shared/utils/budget-utils';
 import {
   formatInr,
   isEqualCurrency,
   isGreaterCurrency,
   isLessOrEqualCurrency,
   roundCurrency,
-} from '../../shared/utils/currency-utils';
-import { parseIsoDateOrNull, toIsoDate } from '../../shared/utils/date-utils';
+} from '@shared/utils/currency-utils';
+import { parseIsoDateOrNull, toIsoDate } from '@shared/utils/date-utils';
 import { OverlayService } from './overlay.service';
 import { ToastService } from './toast.service';
 

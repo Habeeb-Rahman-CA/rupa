@@ -12,19 +12,19 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
-import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { PeopleService } from '../../core/services/people.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { Person } from '../../core/models/domain.models';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { ToastService } from '../../core/ui/toast.service';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
+import { TextFieldComponent } from '@shared/forms/text-field.component';
+import { SwipeableRowComponent } from '@shared/lists/swipeable-row.component';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { PeopleService } from '@core/data/people.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { Person } from '@core/models/domain.models';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { ToastService } from '@core/ui/toast.service';
 
 @Component({
   selector: 'app-people-page',

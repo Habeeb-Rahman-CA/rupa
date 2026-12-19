@@ -1,11 +1,11 @@
-import { Transaction } from '../../core/models/domain.models';
+import { Transaction } from '@core/models/domain.models';
 import {
   filterTransactions,
   relativeDayLabel,
   summarizeTransactions,
   WALLET_CATEGORY_ID,
 } from './transaction-filters';
-import { toIsoDate } from '../../shared/utils/date-utils';
+import { toIsoDate } from '@shared/utils/date-utils';
 
 describe('transaction filters', () => {
   const transactions: Transaction[] = [

@@ -6,7 +6,7 @@ import {
   MatBottomSheetConfig,
   MatBottomSheetRef,
 } from '@angular/material/bottom-sheet';
-import { FormSheetComponent, FormSheetConfig } from '../../shared/components/form-sheet.component';
+import { FormSheetComponent, FormSheetConfig } from '@shared/overlays/form-sheet.component';
 
 export const DIALOG_WIDTH = {
   SM: '420px',

@@ -15,19 +15,20 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { BankAccount } from '../../core/models/domain.models';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { BankAccountDialogComponent } from './bank-account-dialog.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { ToastService } from '../../core/ui/toast.service';
-import { OverlayService } from '../../core/ui/overlay.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { BankAccount } from '@core/models/domain.models';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { OverviewCardComponent } from '@shared/ui/overview-card.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { BankAccountDialogComponent } from './bank-account-sheet.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { ToastService } from '@core/ui/toast.service';
+import { OverlayService } from '@core/ui/overlay.service';
 
 @Component({
   selector: 'app-bank-accounts-page',
@@ -40,6 +41,7 @@ import { OverlayService } from '../../core/ui/overlay.service';
     MatTooltipModule,
     LucideAngularModule,
     PageHeaderComponent,
+    OverviewCardComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
@@ -94,16 +96,12 @@ import { OverlayService } from '../../core/ui/overlay.service';
           </button>
         </app-empty-state>
       } @else {
-        <section class="overview app-card">
-          <div class="overview-icon"><lucide-icon name="credit-card" /></div>
-          <div>
-            <span class="micro-label">Cards balance</span>
-            <strong>{{ totalBalance() | signedMoney }}</strong>
-          </div>
-          <span class="overview-count"
-            >{{ cards().length }} card{{ cards().length === 1 ? '' : 's' }}</span
-          >
-        </section>
+        <app-overview-card
+          icon="credit-card"
+          label="Cards balance"
+          [value]="totalBalance() | signedMoney"
+          [meta]="cards().length + ' card' + (cards().length === 1 ? '' : 's')"
+        />
 
         <div class="cards-grid">
           @for (card of cards(); track card.id) {
@@ -262,31 +260,6 @@ import { OverlayService } from '../../core/ui/overlay.service';
         display: flex;
         align-items: center;
         gap: 6px;
-      }
-
-      .overview {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 14px;
-        padding: 14px 16px;
-      }
-      .overview-icon {
-        display: grid;
-        place-items: center;
-        width: 40px;
-        height: 40px;
-        flex: 0 0 auto;
-        border-radius: 14px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .overview strong {
-        display: block;
-        margin-top: 2px;
-        color: var(--app-ink);
-        font-size: 20px;
-        font-variant-numeric: tabular-nums;
       }
 
       /* Cards Grid */

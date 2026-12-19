@@ -13,21 +13,21 @@ import { LucideAngularModule } from 'lucide-angular';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatDialog } from '@angular/material/dialog';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 
-import { DebtsService } from '../../core/services/debts.service';
-import { PeopleService } from '../../core/services/people.service';
-import { Debt } from '../../core/models/domain.models';
+import { DebtsService } from '@core/data/debts.service';
+import { PeopleService } from '@core/data/people.service';
+import { Debt } from '@core/models/domain.models';
 
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { ToastService } from '../../core/ui/toast.service';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { ToastService } from '@core/ui/toast.service';
 
 @Component({
   selector: 'app-debts-page',

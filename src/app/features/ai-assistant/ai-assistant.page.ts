@@ -14,26 +14,26 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { AiChatMessageComponent } from './components/ai-chat-message.component';
 import { AiActionCardComponent } from './components/ai-action-card.component';
 import {
   AiQuickActionsComponent,
   AiQuickActionType,
 } from './components/ai-quick-actions.component';
-import { AiConsentService } from '../../core/services/ai-consent.service';
-import { ThemeService } from '../../core/services/theme.service';
+import { AiConsentService } from '@core/ai/ai-consent.service';
+import { ThemeService } from '@core/platform/theme.service';
 import {
   AiConversation,
   AiFinancialAssistantService,
-} from '../../core/services/ai-financial-assistant.service';
-import { AppSettingsService } from '../../core/services/app-settings.service';
-import { AudioCaptureService } from '../../core/services/audio-capture.service';
-import { SpeechToTextService } from '../../core/services/speech-to-text.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { ToastService } from '../../core/ui/toast.service';
+} from '@core/ai/ai-financial-assistant.service';
+import { AppSettingsService } from '@core/platform/app-settings.service';
+import { AudioCaptureService } from '@core/ai/audio-capture.service';
+import { SpeechToTextService } from '@core/ai/speech-to-text.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { ToastService } from '@core/ui/toast.service';
 
 /** A quick-action answer flattened for rendering. */
 interface QuickResult {

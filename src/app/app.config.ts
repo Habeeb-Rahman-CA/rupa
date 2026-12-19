@@ -13,8 +13,8 @@ import { provideNativeDateAdapter } from '@angular/material/core';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { routes } from './app.routes';
-import { APP_ICONS } from './shared/lucide-icons';
-import { AppErrorHandler } from './core/app-error-handler';
+import { APP_ICONS } from '@shared/lucide-icons';
+import { AppErrorHandler } from '@core/app-error-handler';
 
 export const appConfig: ApplicationConfig = {
   providers: [

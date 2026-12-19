@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Smoother, more consistent experience across the app',
-    body: 'Adding and editing entries, cards, budgets, subscriptions, and settings now feel cleaner and more uniform on both mobile and desktop, along with general polish and reliability improvements.',
+    title: 'Polished screens and smoother experience',
+    body: 'Refined visual consistency across sign-in, settings, cards, wallets, and transfers, along with under-the-hood improvements for a faster, more reliable app.',
   },
 ];

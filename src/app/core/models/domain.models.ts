@@ -1,4 +1,4 @@
-import { APP_COLORS } from '../theme/colors';
+import { APP_COLORS } from '@core/config/colors';
 
 export type TxDirection = 'in' | 'out';
 export type TxSource =
@@ -21,7 +21,7 @@ export interface Category {
   created_at: string;
 }
 
-import { USER_KEYS } from '../config/storage-keys';
+import { USER_KEYS } from '@core/config/storage-keys';
 
 function savingsPrefix(userId: string): string {
   return USER_KEYS.SAVINGS_CATEGORY(userId);

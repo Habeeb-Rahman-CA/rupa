@@ -11,24 +11,24 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { InterestEntry } from '../../core/models/domain.models';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { InterestService } from '../../core/services/interest.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { AppSettingsService } from '../../core/services/app-settings.service';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
-import { AppChipComponent } from '../../shared/components/app-chip.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { formatMoney } from '../../shared/utils/currency-utils';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { OverlayService } from '../../core/ui/overlay.service';
-import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
-import { ToastService } from '../../core/ui/toast.service';
+import { InterestEntry } from '@core/models/domain.models';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { InterestService } from '@core/data/interest.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { AppSettingsService } from '@core/platform/app-settings.service';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
+import { AppChipComponent } from '@shared/ui/app-chip.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SwipeableRowComponent } from '@shared/lists/swipeable-row.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { formatMoney } from '@shared/utils/currency-utils';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { OverlayService } from '@core/ui/overlay.service';
+import { RibaGuideDialogComponent } from './riba-guide-sheet.component';
+import { ToastService } from '@core/ui/toast.service';
 
 @Component({
   selector: 'app-interest-page',

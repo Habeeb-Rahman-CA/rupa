@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { DashboardPage } from './dashboard.page';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { DebtsService } from '../../core/services/debts.service';
-import { AuthService } from '../../core/services/auth.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { DebtsService } from '@core/data/debts.service';
+import { AuthService } from '@core/platform/auth.service';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 
 describe('DashboardPage periodStats', () => {

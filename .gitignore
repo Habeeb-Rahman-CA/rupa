@@ -52,5 +52,6 @@ Thumbs.db
 *.swo
 .vercel
 
-# Kilo agent scratch
+# Local agent rules & scratch
+AGENTS.md
 .kilo/

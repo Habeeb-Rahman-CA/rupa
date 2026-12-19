@@ -10,9 +10,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 
-import { ThemeService } from './core/services/theme.service';
-import { SESSION_KEYS } from './core/config/storage-keys';
-import { TIMEOUTS } from './core/time/timeouts';
+import { ThemeService } from '@core/platform/theme.service';
+import { SESSION_KEYS } from '@core/config/storage-keys';
+import { TIMEOUTS } from '@core/config/timeouts';
 
 /**
  * How long the dev service-worker cleanup's reload marker stays valid.

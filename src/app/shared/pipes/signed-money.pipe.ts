@@ -1,5 +1,5 @@
 import { Pipe, PipeTransform, inject } from '@angular/core';
-import { AppSettingsService } from '../../core/services/app-settings.service';
+import { AppSettingsService } from '@core/platform/app-settings.service';
 import { formatMoney } from '../utils/currency-utils';
 
 /**

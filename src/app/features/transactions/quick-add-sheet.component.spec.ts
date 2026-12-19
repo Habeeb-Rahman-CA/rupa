@@ -9,13 +9,13 @@ import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { QuickAddSheetComponent } from './quick-add-sheet.component';
-import { CategoriesService } from '../../core/services/categories.service';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { BillScannerService } from '../../core/services/bill-scanner.service';
-import { AiConsentService } from '../../core/services/ai-consent.service';
-import { Category } from '../../core/models/domain.models';
-import { APP_ICONS } from '../../shared/lucide-icons';
+import { CategoriesService } from '@core/data/categories.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { BillScannerService } from '@core/ai/bill-scanner.service';
+import { AiConsentService } from '@core/ai/ai-consent.service';
+import { Category } from '@core/models/domain.models';
+import { APP_ICONS } from '@shared/lucide-icons';
 
 describe('QuickAddSheetComponent new-category save flow', () => {
   let catsService: {

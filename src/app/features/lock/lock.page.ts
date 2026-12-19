@@ -11,12 +11,12 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { MpinService } from '../../core/services/mpin.service';
-import { MpinKeypadComponent } from '../../shared/components/mpin-keypad.component';
-import { MpinDialogComponent } from '../settings/mpin-dialog.component';
-import { OverlayService } from '../../core/ui/overlay.service';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { TIMEOUTS } from '../../core/time/timeouts';
+import { MpinService } from '@core/platform/mpin.service';
+import { MpinKeypadComponent } from '@shared/ui/mpin-keypad.component';
+import { MpinDialogComponent } from '../settings/mpin-sheet.component';
+import { OverlayService } from '@core/ui/overlay.service';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { TIMEOUTS } from '@core/config/timeouts';
 
 /**
  * The MPIN lock screen (route `/lock` — outside the shell, so no feature

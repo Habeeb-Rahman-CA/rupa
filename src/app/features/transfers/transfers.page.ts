@@ -7,23 +7,24 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { OverlayService } from '../../core/ui/overlay.service';
+import { OverlayService } from '@core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { AccountTransfer } from '../../core/models/domain.models';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { TransfersService } from '../../core/services/transfers.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { ToastService } from '../../core/ui/toast.service';
-import { formatInr } from '../../shared/utils/currency-utils';
+import { AccountTransfer } from '@core/models/domain.models';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { TransfersService } from '@core/data/transfers.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { OverviewCardComponent } from '@shared/ui/overview-card.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { ToastService } from '@core/ui/toast.service';
+import { formatInr } from '@shared/utils/currency-utils';
 
 @Component({
   selector: 'app-transfers-page',
@@ -34,6 +35,7 @@ import { formatInr } from '../../shared/utils/currency-utils';
     MatButtonModule,
     LucideAngularModule,
     PageHeaderComponent,
+    OverviewCardComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
@@ -42,7 +44,7 @@ import { formatInr } from '../../shared/utils/currency-utils';
     @if (transfersEnabled()) {
       <app-page-header title="Transfers" subtitle="Move money between your accounts">
         <button
-          class="add-transfer-btn"
+          class="header-add-btn"
           type="button"
           (click)="openAdd()"
           [disabled]="accounts().length < 2"
@@ -78,16 +80,13 @@ import { formatInr } from '../../shared/utils/currency-utils';
           </button>
         </app-empty-state>
       } @else {
-        <section class="summary app-card">
-          <div class="summary-icon"><lucide-icon name="arrow-left-right" /></div>
-          <div>
-            <div class="micro-label">Transfer history</div>
-            <strong
-              >{{ transfers().length }} transfer{{ transfers().length === 1 ? '' : 's' }}</strong
-            >
-          </div>
-          <span class="summary-note">Excluded from income &amp; expenses</span>
-        </section>
+        <app-overview-card
+          icon="arrow-left-right"
+          label="Transfer history"
+          [value]="transfers().length + ' transfer' + (transfers().length === 1 ? '' : 's')"
+          meta="Excluded from income & expenses"
+          [compact]="true"
+        />
 
         <ul class="transfer-list">
           @for (transfer of transfers(); track transfer.id) {
@@ -141,62 +140,6 @@ import { formatInr } from '../../shared/utils/currency-utils';
   `,
   styles: [
     `
-      .add-transfer-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 40px;
-        padding: 0 14px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--app-ink-dark);
-        color: var(--mat-sys-on-primary);
-        cursor: pointer;
-        font: inherit;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .add-transfer-btn:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-      .add-transfer-btn lucide-icon {
-        width: 17px;
-        height: 17px;
-      }
-      .summary {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 14px;
-        padding: 14px 16px;
-      }
-      .summary-icon {
-        display: grid;
-        place-items: center;
-        width: 40px;
-        height: 40px;
-        flex: 0 0 auto;
-        border-radius: 13px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .summary-icon lucide-icon {
-        width: 19px;
-        height: 19px;
-      }
-      .summary strong {
-        display: block;
-        margin-top: 2px;
-        color: var(--app-ink);
-        font-size: 16px;
-      }
-      .summary-note {
-        margin-left: auto;
-        color: var(--app-ink-muted);
-        font-size: 11px;
-        text-align: right;
-      }
       .transfer-list {
         display: flex;
         flex-direction: column;
@@ -316,17 +259,6 @@ import { formatInr } from '../../shared/utils/currency-utils';
         height: 18px;
       }
       @media (max-width: 480px) {
-        .add-transfer-btn span {
-          display: none;
-        }
-        .add-transfer-btn {
-          width: 40px;
-          justify-content: center;
-          padding: 0;
-        }
-        .summary-note {
-          max-width: 112px;
-        }
         .transfer-head {
           align-items: flex-start;
         }

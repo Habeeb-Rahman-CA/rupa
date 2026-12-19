@@ -18,39 +18,34 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
-import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { DateFieldComponent } from '../../shared/components/date-field.component';
-import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import {
-  BankAccount,
-  Category,
-  Transaction,
-  isSavingsCategory,
-} from '../../core/models/domain.models';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { SwipeableRowComponent } from '@shared/lists/swipeable-row.component';
+import { openConfirm } from '@shared/overlays/confirm-dialog.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { DateFieldComponent } from '@shared/forms/date-field.component';
+import { SelectFieldComponent, SelectOption } from '@shared/forms/select-field.component';
+import { TransactionsService } from '@core/data/transactions.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { BankAccount, Category, Transaction, isSavingsCategory } from '@core/models/domain.models';
 import {
   getCategoryColor,
   getCategoryIcon,
   isWalletSpendingCategory,
-} from '../../shared/utils/category-utils';
-import { txOriginBadge } from '../../shared/utils/transaction-utils';
+} from '@shared/utils/category-utils';
+import { txOriginBadge } from '@shared/utils/transaction-utils';
 import {
   filterTransactions,
   relativeDayLabel,
   WALLET_CATEGORY_ID,
   summarizeTransactions,
 } from './transaction-filters';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { ToastService } from '../../core/ui/toast.service';
-import { toIsoDate } from '../../shared/utils/date-utils';
-import { formatInr } from '../../shared/utils/currency-utils';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { ToastService } from '@core/ui/toast.service';
+import { toIsoDate } from '@shared/utils/date-utils';
+import { formatInr } from '@shared/utils/currency-utils';
 
 export interface EnrichedTransaction extends Transaction {
   label: string;

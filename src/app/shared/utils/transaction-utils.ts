@@ -1,4 +1,4 @@
-import { TxSource } from '../../core/models/domain.models';
+import { TxSource } from '@core/models/domain.models';
 
 /**
  * Origin tag shown next to a transaction's label: what kind of entry the

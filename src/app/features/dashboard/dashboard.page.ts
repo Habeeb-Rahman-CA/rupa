@@ -14,28 +14,28 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatBottomSheetModule } from '@angular/material/bottom-sheet';
-import { OverlayService } from '../../core/ui/overlay.service';
+import { OverlayService } from '@core/ui/overlay.service';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { LineChartComponent, ChartPoint } from '../../shared/components/line-chart.component';
-import { AuthService } from '../../core/services/auth.service';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { DebtsService } from '../../core/services/debts.service';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { LineChartComponent, ChartPoint } from '@shared/ui/line-chart.component';
+import { AuthService } from '@core/platform/auth.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { DebtsService } from '@core/data/debts.service';
 import {
   Category,
   CategoryKind,
   Transaction,
   StatsTransaction,
   isSavingsCategory,
-} from '../../core/models/domain.models';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-utils';
-import { txOriginBadge } from '../../shared/utils/transaction-utils';
+} from '@core/models/domain.models';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { getCategoryColor, getCategoryIcon } from '@shared/utils/category-utils';
+import { txOriginBadge } from '@shared/utils/transaction-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
-import { AppSettingsService } from '../../core/services/app-settings.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
+import { AppSettingsService } from '@core/platform/app-settings.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
 
 interface CategorySpend {
   id: string;

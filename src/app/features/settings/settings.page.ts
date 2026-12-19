@@ -13,24 +13,23 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
-import { AppChipComponent } from '../../shared/components/app-chip.component';
-import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
-import { PushCategory, PushService, PushStatus } from '../../core/services/push.service';
-import { ThemeService } from '../../core/services/theme.service';
-import { AuthService } from '../../core/services/auth.service';
-import { ProfileDialogComponent } from './profile-dialog.component';
-import { OverlayService } from '../../core/ui/overlay.service';
-import { MpinService } from '../../core/services/mpin.service';
-import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
-import { ResetDataDialogComponent } from './reset-data-dialog.component';
-import { ImportDataDialogComponent } from './import-data-dialog.component';
-import { ResetDataService } from '../../core/services/reset-data.service';
-import { DataTransferService } from '../../core/services/data-transfer.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { AppSpinnerComponent } from '@shared/ui/app-spinner.component';
+import { AppChipComponent } from '@shared/ui/app-chip.component';
+import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
+import { PushCategory, PushService, PushStatus } from '@core/platform/push.service';
+import { ThemeService } from '@core/platform/theme.service';
+import { AuthService } from '@core/platform/auth.service';
+import { ProfileDialogComponent } from './profile-sheet.component';
+import { OverlayService } from '@core/ui/overlay.service';
+import { AppLockCardComponent } from './app-lock-card.component';
+import { ResetDataDialogComponent } from './reset-data-sheet.component';
+import { ImportDataDialogComponent } from './import-data-sheet.component';
+import { ResetDataService } from '@core/platform/reset-data.service';
+import { DataTransferService } from '@core/platform/data-transfer.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
+import { getAvatarColor, getInitial } from '@shared/utils/avatar-utils';
 
 const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
   unsupported: {
@@ -72,6 +71,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
     MatButtonToggleModule,
     LucideAngularModule,
     PageHeaderComponent,
+    AppLockCardComponent,
   ],
   template: `
     <app-page-header
@@ -304,75 +304,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
 
     <!-- ------------------------------ App lock ------------------- -->
     @if (appLockEnabled()) {
-      <section class="app-card settings-card lock-card" aria-label="App lock">
-        <div class="section-heading">
-          <div class="heading-text">
-            <h2>App lock (MPIN)</h2>
-          </div>
-          <app-chip
-            [status]="mpin.isConfigured() ? 'active' : null"
-            [label]="mpin.isConfigured() ? 'On' : 'Off'"
-          />
-        </div>
-
-        @if (mpin.isConfigured()) {
-          <p class="status-hint">
-            Locked on launch and after {{ autoLockLabel() }} in the background.
-          </p>
-
-          <div class="auto-lock">
-            <span class="auto-lock-label">Auto-lock after</span>
-            <mat-button-toggle-group
-              [value]="mpin.autoLockSeconds()"
-              (change)="setAutoLock($event.value)"
-              aria-label="Auto-lock timeout"
-            >
-              <mat-button-toggle [value]="0">Immediately</mat-button-toggle>
-              <mat-button-toggle [value]="60">1 minute</mat-button-toggle>
-              <mat-button-toggle [value]="120">2 minutes</mat-button-toggle>
-              <mat-button-toggle [value]="300">5 minutes</mat-button-toggle>
-              <mat-button-toggle [value]="600">10 minutes</mat-button-toggle>
-            </mat-button-toggle-group>
-          </div>
-
-          <div class="primary-actions">
-            <button mat-stroked-button type="button" class="pill-btn" (click)="openMpin('change')">
-              <lucide-icon name="key-round" /> Change MPIN
-            </button>
-            <button
-              mat-stroked-button
-              type="button"
-              class="pill-btn danger-btn"
-              (click)="openMpin('disable')"
-            >
-              <lucide-icon name="lock-open" /> Turn off
-            </button>
-          </div>
-        } @else {
-          <p class="status-hint">
-            Off by default. Set it up to require a PIN every time the app opens.
-          </p>
-
-          <div class="primary-actions">
-            <button
-              mat-flat-button
-              color="primary"
-              type="button"
-              class="pill-btn"
-              (click)="openMpin('setup')"
-            >
-              <lucide-icon name="lock" /> Set up App Lock
-            </button>
-          </div>
-        }
-
-        <ul class="notes">
-          <li>
-            <lucide-icon name="shield" />
-            <span>Forgot your PIN? Reset it from the lock screen while you're signed in.</span>
-          </li>
-        </ul>
-      </section>
+      <app-lock-card class="settings-card-host" />
     }
 
     <!-- ------------------------------ Reset user data ------------------- -->
@@ -598,17 +530,8 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         margin-top: 1px;
       }
 
-      .lock-card {
-        padding: 16px;
-      }
-
-      .lock-card .section-heading .heading-icon {
-        background: rgba(99, 102, 241, 0.12);
-        color: #3f4bb8;
-      }
-
-      .danger-btn {
-        color: var(--app-negative, #dc2626) !important;
+      .settings-card-host {
+        margin: 0 0 16px;
       }
 
       /* Filled destructive pill — same pattern as ConfirmDialogComponent's
@@ -620,21 +543,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
 
       .hidden-input {
         display: none;
-      }
-
-      .auto-lock {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-top: 14px;
-      }
-      .auto-lock-label {
-        color: var(--app-ink);
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .auto-lock mat-button-toggle-group {
-        align-self: flex-start;
       }
 
       .theme-picker {
@@ -672,7 +580,6 @@ export class SettingsPage {
   private readonly dataTransfer = inject(DataTransferService);
   private readonly categories = inject(CategoriesService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
-  readonly mpin = inject(MpinService);
   private readonly dialog = inject(MatDialog);
   private readonly overlays = inject(OverlayService);
   private readonly destroyRef = inject(DestroyRef);
@@ -724,13 +631,6 @@ export class SettingsPage {
         email: this.userEmail(),
         avatarColor: this.avatarColor(),
       },
-    });
-  }
-
-  openMpin(mode: MpinDialogMode): void {
-    this.overlays.openSheet(MpinDialogComponent, {
-      data: { mode },
-      disableClose: true,
     });
   }
 
@@ -795,27 +695,6 @@ export class SettingsPage {
       // eslint-disable-next-line no-console
       console.error('Import failed', err);
       alert('Could not import data. Please try again.');
-    }
-  }
-
-  setAutoLock(seconds: number): void {
-    this.mpin.setAutoLock(seconds);
-  }
-
-  autoLockLabel(): string {
-    switch (this.mpin.autoLockSeconds()) {
-      case 0:
-        return 'immediately';
-      case 60:
-        return '1 minute';
-      case 120:
-        return '2 minutes';
-      case 300:
-        return '5 minutes';
-      case 600:
-        return '10 minutes';
-      default:
-        return `${this.mpin.autoLockSeconds()} seconds`;
     }
   }
 }

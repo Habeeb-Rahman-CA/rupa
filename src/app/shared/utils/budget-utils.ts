@@ -13,7 +13,7 @@ import {
   Category,
   StatsTransaction,
   isSavingsCategory,
-} from '../../core/models/domain.models';
+} from '@core/models/domain.models';
 import { roundCurrency } from './currency-utils';
 import { toIsoDate } from './date-utils';
 

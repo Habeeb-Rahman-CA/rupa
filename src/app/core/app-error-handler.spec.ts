@@ -6,7 +6,7 @@ import {
   handleFatalError,
   recordError,
 } from './app-error-handler';
-import { SESSION_KEYS } from './config/storage-keys';
+import { SESSION_KEYS } from '@core/config/storage-keys';
 
 const OVERLAY_ID = 'app-error-overlay';
 const BANNER_ID = 'app-error-banner';

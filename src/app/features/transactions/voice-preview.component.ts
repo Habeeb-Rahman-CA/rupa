@@ -11,17 +11,17 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
-import { AppNoticeComponent } from '../../shared/components/app-notice.component';
-import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
+import { AppSpinnerComponent } from '@shared/ui/app-spinner.component';
+import { AppNoticeComponent } from '@shared/ui/app-notice.component';
+import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 
-import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { Category, PaymentMode } from '../../core/models/domain.models';
-import { VoiceEntry } from '../../core/services/voice-expense-parser.service';
-import { matchCategoryName } from '../../shared/utils/category-utils';
+import { TextFieldComponent } from '@shared/forms/text-field.component';
+import { SelectFieldComponent, SelectOption } from '@shared/forms/select-field.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { Category, PaymentMode } from '@core/models/domain.models';
+import { VoiceEntry } from '@core/ai/voice-expense-parser.service';
+import { matchCategoryName } from '@shared/utils/category-utils';
 
 export interface VoicePreviewData {
   rawText: string;

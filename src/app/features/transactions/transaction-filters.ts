@@ -1,5 +1,5 @@
-import { Transaction } from '../../core/models/domain.models';
-import { toIsoDate } from '../../shared/utils/date-utils';
+import { Transaction } from '@core/models/domain.models';
+import { toIsoDate } from '@shared/utils/date-utils';
 
 export const WALLET_CATEGORY_ID = '__wallet_spending__';
 

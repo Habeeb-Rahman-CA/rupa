@@ -1,10 +1,10 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "channel": "stable",
   "notes": [
     {
-      "title": "Smoother, more consistent experience across the app",
-      "body": "Adding and editing entries, cards, budgets, subscriptions, and settings now feel cleaner and more uniform on both mobile and desktop, along with general polish and reliability improvements."
+      "title": "Polished screens and smoother experience",
+      "body": "Refined visual consistency across sign-in, settings, cards, wallets, and transfers, along with under-the-hood improvements for a faster, more reliable app."
     }
   ]
 }

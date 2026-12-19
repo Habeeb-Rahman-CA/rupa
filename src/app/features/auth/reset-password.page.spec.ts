@@ -5,8 +5,8 @@ import { Router } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { ResetPasswordPage } from './reset-password.page';
-import { AuthService } from '../../core/services/auth.service';
-import { APP_ICONS } from '../../shared/lucide-icons';
+import { AuthService } from '@core/platform/auth.service';
+import { APP_ICONS } from '@shared/lucide-icons';
 
 describe('ResetPasswordPage', () => {
   let updatePassword: jasmine.Spy;

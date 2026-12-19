@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { ChatActionEntity, PendingChatAction } from '../../../core/services/ai-chat-tools';
+import { ChatActionEntity, PendingChatAction } from '@core/ai/ai-chat-tools';
 
 /** Lucide icon per data family — keeps the card scannable at a glance. */
 const ENTITY_ICON: Record<ChatActionEntity, string> = {

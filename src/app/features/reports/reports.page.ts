@@ -12,38 +12,38 @@ import { MatDialog } from '@angular/material/dialog';
 
 import { LucideAngularModule } from 'lucide-angular';
 
-import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { EmptyStateComponent } from '../../shared/components/empty-state.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { LineChartComponent, ChartPoint } from '../../shared/components/line-chart.component';
+import { PageHeaderComponent } from '@shared/ui/page-header.component';
+import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { LineChartComponent, ChartPoint } from '@shared/ui/line-chart.component';
 import {
   ReportDetailDialogComponent,
   ReportDetailData,
   ReportDetailRow,
-} from './report-detail-dialog.component';
+} from './report-detail-sheet.component';
 
-import { OverlayService } from '../../core/ui/overlay.service';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { CategoriesService } from '../../core/services/categories.service';
-import { DebtsService } from '../../core/services/debts.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
+import { OverlayService } from '@core/ui/overlay.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { DebtsService } from '@core/data/debts.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
 import {
   SubscriptionsService,
   monthlyEquivalent,
   yearlyEquivalent,
-} from '../../core/services/subscriptions.service';
-import { WalletsService } from '../../core/services/wallets.service';
-import { MoneyHeldService, MoneyHeldBalance } from '../../core/services/money-held.service';
-import { PeopleService } from '../../core/services/people.service';
-import { AppSettingsService } from '../../core/services/app-settings.service';
-import { ApplicationFeaturesService } from '../../core/services/application-features.service';
+} from '@core/data/subscriptions.service';
+import { WalletsService } from '@core/data/wallets.service';
+import { MoneyHeldService, MoneyHeldBalance } from '@core/data/money-held.service';
+import { PeopleService } from '@core/data/people.service';
+import { AppSettingsService } from '@core/platform/app-settings.service';
+import { ApplicationFeaturesService } from '@core/platform/application-features.service';
 import {
   Category,
   StatsTransaction,
   isSavingsCategory,
   BankAccount,
-} from '../../core/models/domain.models';
-import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-utils';
+} from '@core/models/domain.models';
+import { getCategoryColor, getCategoryIcon } from '@shared/utils/category-utils';
 
 interface CategoryRow {
   id: string;

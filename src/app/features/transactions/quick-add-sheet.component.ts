@@ -26,18 +26,18 @@ import { Router } from '@angular/router';
 
 import { LucideAngularModule } from 'lucide-angular';
 
-import { CategoriesService } from '../../core/services/categories.service';
-import { TransactionsService } from '../../core/services/transactions.service';
-import { BankAccountsService } from '../../core/services/bank-accounts.service';
-import { BillScannerService, ExtractionResult } from '../../core/services/bill-scanner.service';
-import { AiConsentService } from '../../core/services/ai-consent.service';
-import { ThemeService } from '../../core/services/theme.service';
-import { openAiConsent } from '../../shared/components/ai-consent-dialog.component';
-import { AudioCaptureService } from '../../core/services/audio-capture.service';
-import { SpeechToTextService } from '../../core/services/speech-to-text.service';
-import { VoiceExpenseParserService } from '../../core/services/voice-expense-parser.service';
+import { CategoriesService } from '@core/data/categories.service';
+import { TransactionsService } from '@core/data/transactions.service';
+import { BankAccountsService } from '@core/data/bank-accounts.service';
+import { BillScannerService, ExtractionResult } from '@core/ai/bill-scanner.service';
+import { AiConsentService } from '@core/ai/ai-consent.service';
+import { ThemeService } from '@core/platform/theme.service';
+import { openAiConsent } from '@shared/overlays/ai-consent-dialog.component';
+import { AudioCaptureService } from '@core/ai/audio-capture.service';
+import { SpeechToTextService } from '@core/ai/speech-to-text.service';
+import { VoiceExpenseParserService } from '@core/ai/voice-expense-parser.service';
 import { VoicePreviewComponent, VoicePreviewData } from './voice-preview.component';
-import { VoiceEntry } from '../../core/services/voice-expense-parser.service';
+import { VoiceEntry } from '@core/ai/voice-expense-parser.service';
 import {
   Category,
   CategoryKind,
@@ -46,22 +46,22 @@ import {
   TxDirection,
   TxSource,
   isSavingsCategory,
-} from '../../core/models/domain.models';
+} from '@core/models/domain.models';
 import {
   getCategoryIcon,
   isWalletSpendingCategory,
   MAX_CATEGORY_NAME_LENGTH,
-} from '../../shared/utils/category-utils';
-import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
-import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
-import { AppSheetsService } from '../../core/ui/app-sheets.service';
-import { getErrorMessage } from '../../shared/utils/error-utils';
+} from '@shared/utils/category-utils';
+import { TextFieldComponent } from '@shared/forms/text-field.component';
+import { SelectFieldComponent, SelectOption } from '@shared/forms/select-field.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
+import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
+import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { getErrorMessage } from '@shared/utils/error-utils';
 import { environment } from '../../../environments/environment';
-import { ToastService } from '../../core/ui/toast.service';
-import { SNACKBAR_DURATION } from '../../core/ui/snackbar-durations';
-import { withSubmit } from '../../shared/utils/with-submit';
+import { ToastService } from '@core/ui/toast.service';
+import { SNACKBAR_DURATION } from '@core/ui/snackbar-durations';
+import { withSubmit } from '@shared/utils/with-submit';
 
 const NEW_CATEGORY = '__new__';
 
