@@ -45,6 +45,8 @@ import { PushService } from '@core/platform/push.service';
 import { APP_VERSION, RELEASE_NOTES, ReleaseNote } from '@core/app-version';
 import { QuickAddSheetComponent } from '../features/transactions/quick-add-sheet.component';
 import { PullToRefreshDirective } from '@shared/directives/pull-to-refresh.directive';
+import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
+import { getAvatarColor, getInitial } from '@shared/utils/avatar-utils';
 
 interface NavItem {
   path: string;
@@ -71,6 +73,7 @@ interface NavItem {
     MatProgressSpinnerModule,
     LucideAngularModule,
     PullToRefreshDirective,
+    AppAvatarComponent,
   ],
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss',
@@ -242,6 +245,26 @@ export class ShellComponent implements AfterViewInit {
   readonly userEmail = computed(() => this.auth.user()?.email ?? '');
   readonly pwaUpdateAvailable = this.pwaUpdateService.updateAvailable;
   readonly isCheckingPwa = this.pwaUpdateService.isChecking;
+
+  readonly fullDisplayName = computed(() => {
+    const u = this.auth.user();
+    if (!u) return '';
+    const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+    const fromMeta =
+      (typeof meta['name'] === 'string' ? meta['name'] : '') ||
+      (typeof meta['full_name'] === 'string' ? meta['full_name'] : '');
+    if (fromMeta && fromMeta.trim()) return fromMeta.trim();
+    const email = u.email ?? '';
+    return email ? email.split('@')[0] : '';
+  });
+
+  readonly avatarColor = computed(() => {
+    const meta = (this.auth.user()?.user_metadata ?? {}) as Record<string, unknown>;
+    const saved = typeof meta['avatar_color'] === 'string' ? meta['avatar_color'].trim() : '';
+    return saved || getAvatarColor(this.fullDisplayName());
+  });
+
+  readonly initials = computed(() => getInitial(this.fullDisplayName()));
 
   readonly displayName = computed(() => {
     const u = this.auth.user();

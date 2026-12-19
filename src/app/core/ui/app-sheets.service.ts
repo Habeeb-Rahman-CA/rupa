@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import {
   AccountTransfer,
   BankAccount,
+  Category,
   CategoryKind,
   Debt,
   DebtDirection,
@@ -36,6 +37,8 @@ import {
 } from '@shared/overlays/form-sheet.component';
 import { NEW_PERSON_SENTINEL } from '@shared/forms/person-picker-field.component';
 import { SelectOption } from '@shared/forms/select-field.component';
+import { CATEGORY_ICONS } from '@core/config/category-icons';
+import { getCategoryIcon } from '@shared/utils/category-utils';
 import { todayIso } from '@shared/utils/budget-utils';
 import {
   formatInr,
@@ -288,37 +291,25 @@ export class AppSheetsService {
           maxlength: 120,
         },
         {
-          type: 'select',
+          type: 'radio',
           key: 'impact',
-          label: 'Income / Expense impact',
-          placeholder: 'Choose impact',
+          label: 'Balance impact',
+          inline: true,
           options: (v) => [
             {
               value: 'default',
-              label:
+              label: 'Default',
+              description:
                 v['direction'] === 'they_owe'
-                  ? 'Default (log as Expense)'
-                  : 'Default (log as Income)',
+                  ? 'Logs as an expense and deducts from your balance.'
+                  : 'Logs as income and adds to your balance.',
             },
-            { value: 'expense', label: 'Log as Expense' },
-            { value: 'income', label: 'Log as Income' },
-            { value: 'none', label: 'Track debt only (no transaction)' },
+            {
+              value: 'none',
+              label: 'No transaction',
+              description: 'Tracks debt only, bank & cash balance stay unchanged.',
+            },
           ],
-        },
-        {
-          type: 'hint',
-          text: (v) => {
-            if (v['impact'] === 'none') {
-              return 'This debt will only be tracked under your owed balances and will not change your monthly Income, Expense, or Total Balance.';
-            }
-            if (
-              v['impact'] === 'expense' ||
-              (v['impact'] === 'default' && v['direction'] === 'they_owe')
-            ) {
-              return 'Will log an Expense transaction for today.';
-            }
-            return 'Will log an Income transaction for today.';
-          },
         },
       ],
       primaryLabel: 'Save',
@@ -376,7 +367,6 @@ export class AppSheetsService {
       initialValues: {
         direction: opts.direction ?? 'received',
         amount: null,
-        occurredOn: new Date(),
         paymentMode: 'cash' as PaymentMode,
         bankAccountId: null,
         notes: '',
@@ -394,7 +384,6 @@ export class AppSheetsService {
           autofocus: true,
           max: (v) => (v['direction'] === 'returned' ? outstanding() : null),
         },
-        { type: 'date', key: 'occurredOn', label: 'Date', placeholder: 'Choose date' },
         { type: 'payment-mode', modeKey: 'paymentMode', bankAccountKey: 'bankAccountId' },
         {
           type: 'text',
@@ -407,14 +396,14 @@ export class AppSheetsService {
           type: 'hint',
           text: (v) =>
             v['direction'] === 'received'
-              ? `This will increase money held for ${opts.personName}. It will not be counted as income.`
-              : `This will reduce money held for ${opts.personName}. It will not be counted as an expense.`,
+              ? `It will not be counted as income.`
+              : `It will not be counted as an expense.`,
         },
       ],
       primaryLabel: 'Save record',
       canSave: (v) => {
         const amt = v['amount'] as number | null;
-        if (!amt || amt <= 0 || !(v['occurredOn'] instanceof Date)) return false;
+        if (!amt || amt <= 0) return false;
         if (v['direction'] === 'returned' && !isLessOrEqualCurrency(amt, outstanding())) {
           return false;
         }
@@ -431,7 +420,7 @@ export class AppSheetsService {
           held_person_id: opts.heldPersonId,
           direction: v['direction'] as MoneyHeldDirection,
           amount: Number(v['amount']),
-          occurred_on: toIsoDate(v['occurredOn'] as Date),
+          occurred_on: toIsoDate(new Date()),
           payment_mode: mode,
           bank_account_id: mode === 'bank' ? (v['bankAccountId'] as string | null) : null,
           notes: (v['notes'] as string) || null,
@@ -465,7 +454,6 @@ export class AppSheetsService {
         amount: transaction?.amount ?? null,
         fundingMode: (transaction?.funding_mode ?? 'cash') as PaymentMode,
         bankAccountId: transaction?.bank_account_id ?? null,
-        occurredDate: parseIsoDateOrNull(transaction?.occurred_on) ?? new Date(),
         notes: transaction?.notes ?? '',
       },
       fields: [
@@ -500,15 +488,6 @@ export class AppSheetsService {
           when: (v) => v['kind'] === 'recharge',
         },
         {
-          type: 'info-card',
-          icon: 'wallet',
-          label: 'Category',
-          title: 'Wallet spending',
-          caption: `${wallet.name} expenses stay grouped under this wallet.`,
-          when: (v) => v['kind'] !== 'recharge',
-        },
-        { type: 'date', key: 'occurredDate', label: 'Date', placeholder: 'Choose date' },
-        {
           type: 'text',
           key: 'notes',
           label: 'Note (optional)',
@@ -521,7 +500,7 @@ export class AppSheetsService {
       errorDisplay: 'inline',
       errorFallback: 'Could not save the wallet entry.',
       canSave: (v) => {
-        if (!amountValid(v) || !(v['occurredDate'] instanceof Date)) return false;
+        if (!amountValid(v)) return false;
         if (v['kind'] === 'spend') return true;
         return v['fundingMode'] === 'cash' || !!v['bankAccountId'];
       },
@@ -532,7 +511,7 @@ export class AppSheetsService {
           wallet_id: wallet.id,
           kind,
           amount: Number(v['amount']),
-          occurred_on: toIsoDate(v['occurredDate'] as Date),
+          occurred_on: transaction?.occurred_on ?? toIsoDate(new Date()),
           funding_mode: kind === 'recharge' ? mode : null,
           bank_account_id:
             kind === 'recharge' && mode === 'bank' ? (v['bankAccountId'] as string | null) : null,
@@ -579,8 +558,18 @@ export class AppSheetsService {
     return this.overlays.openFormSheet({
       title: 'Add Category',
       subtitle: 'Create a new category for your transactions',
-      initialValues: { name: '', kind: 'expense' as CategoryKind },
+      initialValues: { name: '', kind: 'expense' as CategoryKind, icon: 'wallet' },
       fields: [
+        {
+          type: 'segmented',
+          key: 'kind',
+          label: 'Category Type',
+          options: [
+            { value: 'expense', label: 'Expense' },
+            { value: 'income', label: 'Income' },
+            { value: 'savings', label: 'Savings' },
+          ],
+        },
         {
           type: 'text',
           key: 'name',
@@ -592,14 +581,10 @@ export class AppSheetsService {
           submitOnEnter: true,
         },
         {
-          type: 'segmented',
-          key: 'kind',
-          label: 'Category Type',
-          options: [
-            { value: 'expense', label: 'Expense' },
-            { value: 'income', label: 'Income' },
-            { value: 'savings', label: 'Savings' },
-          ],
+          type: 'icon-picker',
+          key: 'icon',
+          label: 'Icon',
+          options: CATEGORY_ICONS,
         },
       ],
       primaryLabel: 'Add Category',
@@ -609,41 +594,113 @@ export class AppSheetsService {
         await this.categoriesService.create(
           String(v['name'] ?? '').trim(),
           v['kind'] as CategoryKind,
+          (v['icon'] as string | null) ?? null,
         );
         this.toast.success('Category added.');
       },
     });
   }
 
-  openAddMoneyHeldPerson(): MatBottomSheetRef<FormSheetComponent> {
+  openEditCategoryIcon(category: Category): MatBottomSheetRef<FormSheetComponent> {
     return this.overlays.openFormSheet({
-      title: 'Add money-held person',
-      subtitle: 'Choose someone whose money you keep for them.',
-      initialValues: { personId: null, newPersonName: '' },
+      title: category.name,
+      subtitle: 'Choose an icon for this category.',
+      initialValues: { icon: getCategoryIcon(category.name, category.icon) },
+      fields: [
+        {
+          type: 'icon-picker',
+          key: 'icon',
+          label: 'Icon',
+          options: CATEGORY_ICONS,
+        },
+      ],
+      primaryLabel: 'Save icon',
+      canSave: (v) => !!v['icon'],
+      errorFallback: 'Couldn’t update icon — please try again.',
+      onSubmit: async (v) => {
+        await this.categoriesService.updateIcon(category.id, (v['icon'] as string) || null);
+        this.toast.success('Category icon updated.');
+      },
+    });
+  }
+
+  openAddMoneyHeldPerson(): MatBottomSheetRef<FormSheetComponent> {
+    let recordId: string | null = null;
+    let createdPersonId: string | null = null;
+
+    return this.overlays.openFormSheet({
+      title: 'Record money held',
+      subtitle: 'Pick a person and record the amount received.',
+      initialValues: {
+        personId: null,
+        newPersonName: '',
+        amount: null,
+        paymentMode: 'cash' as PaymentMode,
+        bankAccountId: null,
+        notes: '',
+      },
       fields: [
         {
           type: 'person-picker',
           personKey: 'personId',
           newPersonKey: 'newPersonName',
           label: 'Person',
-          placeholder: 'Choose a person',
+          placeholder: 'Choose or add a person',
           excludeIds: () => new Set(this.moneyHeldService.heldPeople().map((p) => p.person_id)),
         },
+        { type: 'amount', key: 'amount' },
+        { type: 'payment-mode', modeKey: 'paymentMode', bankAccountKey: 'bankAccountId' },
+        {
+          type: 'text',
+          key: 'notes',
+          label: 'Note (optional)',
+          placeholder: 'e.g. Held for the apartment deposit',
+          maxlength: 120,
+        },
+        {
+          type: 'hint',
+          text: 'It will not be counted as income.',
+        },
       ],
-      primaryLabel: 'Add person',
-      canSave: (v) =>
-        v['personId'] === NEW_PERSON_SENTINEL
-          ? String(v['newPersonName'] ?? '').trim().length > 0
-          : !!v['personId'],
-      errorFallback: 'Couldn’t add — please try again.',
+      primaryLabel: 'Save record',
+      canSave: (v) => {
+        const hasPerson =
+          v['personId'] === NEW_PERSON_SENTINEL
+            ? String(v['newPersonName'] ?? '').trim().length > 0
+            : !!v['personId'];
+        const amt = v['amount'] as number | null;
+        if (!hasPerson || !amt || amt <= 0) return false;
+        return !(
+          v['paymentMode'] === 'bank' &&
+          this.bankAccountsService.bankAccounts().length > 0 &&
+          !v['bankAccountId']
+        );
+      },
+      errorFallback: 'Couldn’t save — please try again.',
       onSubmit: async (v) => {
         let personId = v['personId'] as string;
         if (personId === NEW_PERSON_SENTINEL) {
-          const person = await this.peopleService.create(String(v['newPersonName'] ?? ''));
-          personId = person.id;
+          if (!createdPersonId) {
+            const person = await this.peopleService.create(String(v['newPersonName'] ?? ''));
+            createdPersonId = person.id;
+          }
+          personId = createdPersonId;
         }
-        await this.moneyHeldService.addPerson(personId);
-        this.toast.success('Person added to Money Held.');
+        const heldPerson = await this.moneyHeldService.addPerson(personId);
+        const mode = v['paymentMode'] as PaymentMode;
+        await this.moneyHeldService.record({
+          id: (recordId ??= newRecordId()),
+          held_person_id: heldPerson.id,
+          direction: 'received',
+          amount: Number(v['amount']),
+          occurred_on: toIsoDate(new Date()),
+          payment_mode: mode,
+          bank_account_id: mode === 'bank' ? (v['bankAccountId'] as string | null) : null,
+          notes: (v['notes'] as string) || null,
+        });
+        recordId = null;
+        createdPersonId = null;
+        this.toast.success('Money-held record saved.');
       },
     });
   }
@@ -733,20 +790,22 @@ export class AppSheetsService {
         );
     };
 
+    const accounts = this.bankAccountsService.bankAccounts();
+    const defaultBankAccountId = accounts.find((a) => a.is_primary)?.id ?? accounts[0]?.id ?? null;
+
     return this.overlays.openFormSheet({
       title: 'Add Interest',
       subtitle: 'Record interest actually credited to a bank account.',
       initialValues: {
         amount: null,
         occurredOn: new Date(),
-        bankAccountId: null,
+        bankAccountId: defaultBankAccountId,
         notes: '',
       },
       fields: [
         {
           type: 'amount',
           key: 'amount',
-          leadIcon: 'percent',
           autofocus: true,
           invalid: (v) => !(Number(v['amount']) > 0),
         },
@@ -786,8 +845,7 @@ export class AppSheetsService {
           type: 'notice',
           noticeType: 'info',
           icon: 'shield-check',
-          message:
-            'Record only interest your bank has actually credited — estimated or expected interest is never counted. This is tracked separately and is never treated as personal income.',
+          message: 'This is tracked separately and is never treated as personal income.',
         },
         {
           type: 'notice',
@@ -826,7 +884,7 @@ export class AppSheetsService {
 
     return this.overlays.openFormSheet({
       title: 'Record Disposal',
-      subtitle: 'Interest given away — recorded separately from personal expenses.',
+      subtitle: 'Recorded separately from personal expenses.',
       initialValues: {
         amount: initial,
         occurredOn: new Date(),
@@ -835,14 +893,13 @@ export class AppSheetsService {
       fields: [
         {
           type: 'balance-chip',
-          icon: 'percent',
+          icon: 'wallet',
           label: 'Available balance',
           value: () => formatInr(remaining()),
         },
         {
           type: 'amount',
           key: 'amount',
-          leadIcon: 'gift',
           max: remaining,
           autofocus: true,
           hint: () => `Available to dispose: ${formatInr(remaining())}`,
@@ -859,7 +916,7 @@ export class AppSheetsService {
           type: 'text',
           key: 'notes',
           label: 'Note (optional)',
-          placeholder: 'e.g. who it was given for, what it was used for',
+          placeholder: 'e.g. who it was given for',
           leadIcon: 'sticky-note',
           maxlength: 120,
         },
@@ -868,7 +925,7 @@ export class AppSheetsService {
           noticeType: 'info',
           icon: 'shield-check',
           message:
-            'A disposal is money given away — it is never counted as a personal expense and will not appear in expenses or reports. The amount is applied to your oldest interest first.',
+            'It is never counted as a personal expense and will not appear in expenses or reports.',
         },
         {
           type: 'notice',
@@ -906,7 +963,7 @@ export class AppSheetsService {
 
     return this.overlays.openFormSheet({
       title: `Renew ${subscription.name}`,
-      subtitle: "Records today's payment and pushes the expiry date forward.",
+      subtitle: 'Pushes the expiry date forward.',
       initialValues: {
         amount: Number(subscription.amount),
         paymentMode: (subscription.payment_account_id ? 'bank' : 'cash') as PaymentMode,

@@ -16,6 +16,7 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { AiChatMessageComponent } from './components/ai-chat-message.component';
 import { AiActionCardComponent } from './components/ai-action-card.component';
@@ -64,6 +65,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
     LucideAngularModule,
     PageHeaderComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     AiChatMessageComponent,
     AiActionCardComponent,
     AiQuickActionsComponent,
@@ -145,15 +147,13 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
                   >
                     <span class="conv-title">{{ c.title }}</span>
                   </button>
-                  <button
-                    class="conv-delete"
-                    type="button"
-                    (click)="removeConversation(c)"
-                    [attr.aria-label]="'Delete ' + c.title"
-                    title="Delete conversation"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
+                  <app-icon-action
+                    icon="trash-2"
+                    tone="danger"
+                    tooltip="Delete conversation"
+                    [ariaLabel]="'Delete ' + c.title"
+                    (clicked)="removeConversation(c)"
+                  />
                 </li>
               }
             </ul>
@@ -297,10 +297,12 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
             @if (voiceInputEnabled()) {
               <button
                 class="mic"
+                type="button"
                 [class.listening]="isListening()"
                 (click)="toggleVoiceRecording()"
                 [disabled]="
-                  svc.isLoading() || isListening() || !voiceConfigured() || !!svc.pendingActionId()
+                  !isListening() &&
+                  (svc.isLoading() || !voiceConfigured() || !!svc.pendingActionId())
                 "
                 [attr.aria-label]="isListening() ? 'Stop voice input' : 'Start voice input'"
                 [attr.title]="isListening() ? 'Stop listening' : 'Start voice input'"
@@ -800,7 +802,6 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         border: 2px solid currentColor;
         border-top-color: transparent;
         border-radius: 999px;
-        animation: app-spin 0.7s linear infinite;
       }
 
       .hint {

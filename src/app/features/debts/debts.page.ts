@@ -15,6 +15,7 @@ import { MatDialog } from '@angular/material/dialog';
 
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state.component';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
@@ -39,6 +40,7 @@ import { ToastService } from '@core/ui/toast.service';
     LucideAngularModule,
     PageHeaderComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
     AppSectionTabsComponent,
@@ -106,15 +108,13 @@ import { ToastService } from '@core/ui/toast.service';
                     >
                       <lucide-icon name="wallet" /> Record payment
                     </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="debt-delete-btn"
-                      aria-label="Delete debt"
-                      (click)="confirmRemove(d)"
-                    >
-                      <lucide-icon name="trash-2" style="vertical-align: unset;" />
-                    </button>
+                    <app-icon-action
+                      icon="trash-2"
+                      tone="danger"
+                      size="md"
+                      ariaLabel="Delete debt"
+                      (clicked)="confirmRemove(d)"
+                    />
                   </div>
                 </li>
               }
@@ -159,15 +159,13 @@ import { ToastService } from '@core/ui/toast.service';
                     >
                       <lucide-icon name="wallet" /> Record repayment
                     </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="debt-delete-btn"
-                      aria-label="Delete debt"
-                      (click)="confirmRemove(d)"
-                    >
-                      <lucide-icon name="trash-2" style="vertical-align: unset;" />
-                    </button>
+                    <app-icon-action
+                      icon="trash-2"
+                      tone="danger"
+                      size="md"
+                      ariaLabel="Delete debt"
+                      (clicked)="confirmRemove(d)"
+                    />
                   </div>
                 </li>
               }

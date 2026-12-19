@@ -17,6 +17,7 @@ import { MoneyHeldBalance, MoneyHeldService } from '@core/data/money-held.servic
 import { ApplicationFeaturesService } from '@core/platform/application-features.service';
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state.component';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
@@ -37,6 +38,7 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
     LucideAngularModule,
     PageHeaderComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
     AppSectionTabsComponent,
@@ -49,7 +51,7 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
       <app-page-header title="Money Held" subtitle="Money kept on behalf of other people">
         <button class="header-add-btn" type="button" (click)="openAddPerson()">
           <lucide-icon name="plus" />
-          <span>Add person</span>
+          <span>Add</span>
         </button>
       </app-page-header>
 
@@ -73,11 +75,11 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
         <app-empty-state
           icon="wallet"
           title="No money held yet"
-          message="Add someone, then record money received on their behalf."
+          message="Record money you are holding on someone’s behalf."
         >
           <button actions mat-flat-button color="primary" (click)="openAddPerson()">
             <lucide-icon name="plus" />
-            Add a person
+            Record money held
           </button>
         </app-empty-state>
       } @else {
@@ -132,7 +134,11 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
             </div>
 
             @if (balance.records.length > 0) {
-              <app-history-list heading="Transaction history">
+              <app-history-list
+                heading="Transaction history"
+                [count]="balance.records.length"
+                [collapsible]="true"
+              >
                 @for (record of balance.records; track record.id) {
                   <app-list-row
                     [icon]="record.direction === 'received' ? 'arrow-down' : 'arrow-up'"
@@ -148,15 +154,13 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
                       record.amount | signedMoney: (record.direction === 'received' ? 'in' : 'out')
                     "
                   >
-                    <button
+                    <app-icon-action
                       row-actions
-                      mat-icon-button
-                      type="button"
-                      aria-label="Delete money-held record"
-                      (click)="confirmDelete(record)"
-                    >
-                      <lucide-icon name="trash-2" />
-                    </button>
+                      icon="trash-2"
+                      tone="danger"
+                      ariaLabel="Delete money-held record"
+                      (clicked)="confirmDelete(record)"
+                    />
                   </app-list-row>
                 }
               </app-history-list>

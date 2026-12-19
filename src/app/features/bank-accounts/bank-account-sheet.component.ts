@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, Inject, computed, signal } from '@a
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
+import { MatMenuModule } from '@angular/material/menu';
 import { LucideAngularModule } from 'lucide-angular';
 import { BankAccount, CardType, PaymentNetwork, CardTheme } from '@core/models/domain.models';
 import { TextFieldComponent } from '@shared/forms/text-field.component';
-import { SelectFieldComponent, SelectOption } from '@shared/forms/select-field.component';
 import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
+import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 
 export interface BankAccountDialogData {
   account?: BankAccount;
@@ -21,10 +22,11 @@ export interface BankAccountDialogData {
   imports: [
     CommonModule,
     FormsModule,
+    MatMenuModule,
     LucideAngularModule,
     TextFieldComponent,
-    SelectFieldComponent,
     OverlayShellComponent,
+    SignedMoneyPipe,
   ],
   template: `
     <app-overlay-shell
@@ -35,7 +37,7 @@ export interface BankAccountDialogData {
       subtitle="Configure card details and physical appearance"
       maxWidth="520px"
       [primaryLabel]="isEdit ? 'Save Changes' : 'Add Card'"
-      [primaryDisabled]="touched() && !canSave()"
+      [primaryDisabled]="!canSave()"
       (cancelClick)="close()"
       (primaryClick)="save()"
     >
@@ -58,25 +60,51 @@ export interface BankAccountDialogData {
 
       <!-- Live Physical Card Preview -->
       <div class="preview-section">
-        <div class="micro-label">LIVE CARD PREVIEW</div>
-        <div class="card-item" [attr.data-theme]="theme()">
+        <div class="card-item physical-card" [attr.data-theme]="theme()">
           <!-- Card Header -->
           <div class="card-header">
             <div class="bank-title-wrap">
               <lucide-icon name="landmark" class="bank-icon" />
-              <span class="bank-name">{{ bankName() || 'Bank Name' }}</span>
+              <input
+                type="text"
+                maxlength="40"
+                class="card-inline-input bank-name-input"
+                [class.invalid]="touched() && !bankNameValid()"
+                [value]="bankName()"
+                (input)="onBankNameInput($event)"
+                placeholder="Bank Name *"
+                aria-label="Bank Name"
+                title="Tap to type bank name"
+              />
             </div>
-            <lucide-icon name="wifi" class="wifi-icon" />
+            <div class="card-header-actions">
+              <button
+                type="button"
+                class="theme-cycle-btn"
+                (click)="cycleTheme()"
+                [attr.aria-label]="'Change card color: ' + currentThemeName()"
+                [title]="'Theme: ' + currentThemeName() + ' — tap to switch'"
+              >
+                <lucide-icon name="palette" />
+              </button>
+              <lucide-icon name="wifi" class="wifi-icon" />
+            </div>
           </div>
 
-          <!-- Card Body (EMV Chip & Network Logo) -->
-          <div class="card-body">
-            <div class="emv-chip">
-              <div class="chip-line"></div>
-              <div class="chip-line"></div>
+          <!-- Card Balance & Network -->
+          <div class="preview-balance-row">
+            <div class="preview-balance-block">
+              <span class="preview-balance-label">BALANCE</span>
+              <strong class="preview-balance-val">{{ previewBalance() | signedMoney }}</strong>
             </div>
 
-            <div class="network-badge">
+            <button
+              type="button"
+              class="network-badge card-tap-badge"
+              (click)="cycleNetwork()"
+              [attr.aria-label]="'Change payment network: ' + paymentNetwork()"
+              title="Tap to switch payment network"
+            >
               @if (paymentNetwork() === 'visa') {
                 <span class="visa-logo">VISA</span>
               } @else if (paymentNetwork() === 'mastercard') {
@@ -91,46 +119,100 @@ export interface BankAccountDialogData {
               } @else {
                 <span class="generic-network">{{ paymentNetwork() | uppercase }}</span>
               }
+            </button>
+          </div>
+
+          <!-- Card Bottom (EMV Chip & Last 4 directly typable) -->
+          <div class="preview-bottom-row">
+            <div class="emv-chip">
+              <div class="chip-line"></div>
+              <div class="chip-line"></div>
+            </div>
+
+            <div class="card-number">
+              <span>•••• •••• ••••</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="4"
+                class="card-last4-input"
+                [class.invalid]="touched() && !last4Valid()"
+                [value]="last4Digits()"
+                (input)="onLast4Input($event)"
+                placeholder="4329"
+                aria-label="Last 4 digits"
+                title="Tap to type last 4 digits"
+              />
             </div>
           </div>
 
-          <!-- Card Number -->
-          <div class="card-number">•••• •••• •••• {{ last4Digits() || '4329' }}</div>
-
-          <!-- Card Footer Details -->
+          <!-- Card Footer (Expires & Card Type) -->
           <div class="card-footer">
-            <div class="cardholder-group">
-              <div class="card-meta-label">CARD HOLDER</div>
-              <div class="card-meta-val">{{ cardholderName() || 'PRIMARY HOLDER' }}</div>
-            </div>
-
             <div class="expiry-group">
               <div class="card-meta-label">EXPIRES</div>
-              <div class="card-meta-val expiry-pill">{{ expiryDate() || '09/28' }}</div>
+              <button
+                type="button"
+                class="card-meta-val expiry-pill card-tap-badge"
+                [class.invalid]="touched() && !expiryValid()"
+                #expiryTrigger="matMenuTrigger"
+                [matMenuTriggerFor]="expiryMenu"
+                aria-label="Select card expiry month and year"
+                title="Tap to pick expiry month & year"
+              >
+                {{ expiryDate() || '09/28' }}
+              </button>
             </div>
 
-            <div class="card-type-badge">
+            <mat-menu #expiryMenu="matMenu" class="sf-select-panel expiry-picker-panel">
+              <div class="expiry-picker" (click)="$event.stopPropagation()">
+                <div class="expiry-section-label">Month</div>
+                <div class="expiry-grid">
+                  @for (m of months; track m) {
+                    <button
+                      type="button"
+                      class="expiry-cell"
+                      [class.active]="expiryMonth() === m"
+                      (click)="pickExpiryMonth(m)"
+                    >
+                      {{ m }}
+                    </button>
+                  }
+                </div>
+                <div class="expiry-section-label">Year</div>
+                <div class="expiry-grid">
+                  @for (y of years; track y) {
+                    <button
+                      type="button"
+                      class="expiry-cell"
+                      [class.active]="expiryYear() === y"
+                      (click)="pickExpiryYear(y); expiryTrigger.closeMenu()"
+                      mat-menu-item
+                    >
+                      20{{ y }}
+                    </button>
+                  }
+                </div>
+              </div>
+            </mat-menu>
+
+            <button
+              type="button"
+              class="card-type-badge card-tap-badge"
+              (click)="cycleCardType()"
+              [attr.aria-label]="'Change card type: ' + cardType()"
+              title="Tap to switch card type"
+            >
               {{ cardType() | uppercase }}
-            </div>
+            </button>
           </div>
         </div>
+        @if (touched() && !bankNameValid()) {
+          <p class="preview-error">Bank name is required on the card above.</p>
+        }
       </div>
 
       <!-- Form Fields aligned with system theme -->
       <form (ngSubmit)="save()" class="form-layout">
-        <!-- Bank Name Field -->
-        <div class="form-group full">
-          <app-text-field
-            label="Bank Name"
-            placeholder="Enter bank name (e.g. HDFC Bank, Chase, SBI)"
-            leadIcon="building-2"
-            [value]="bankName()"
-            (valueChange)="bankName.set($any($event) ?? '')"
-            [invalid]="touched() && !bankNameValid()"
-            [hint]="touched() && !bankNameValid() ? 'Bank name is required' : undefined"
-          />
-        </div>
-
         <!-- Account Nickname -->
         <div class="form-group full">
           <app-text-field
@@ -139,62 +221,6 @@ export interface BankAccountDialogData {
             leadIcon="credit-card"
             [value]="accountName()"
             (valueChange)="accountName.set($any($event) ?? '')"
-          />
-        </div>
-
-        <!-- Card Type & Payment Network -->
-        <div class="form-group half">
-          <app-select-field
-            label="Card Type"
-            [options]="cardTypeOptions"
-            [value]="cardType()"
-            (valueChange)="cardType.set($any($event) ?? 'debit')"
-          />
-        </div>
-
-        <div class="form-group half">
-          <app-select-field
-            label="Payment Network"
-            [options]="networkOptions"
-            [value]="paymentNetwork()"
-            (valueChange)="paymentNetwork.set($any($event) ?? 'visa')"
-          />
-        </div>
-
-        <!-- Last 4 Digits & Expiry Date -->
-        <div class="form-group half">
-          <app-text-field
-            label="Last 4 Digits"
-            placeholder="e.g. 4329"
-            inputmode="numeric"
-            [maxlength]="4"
-            [value]="last4Digits()"
-            (valueChange)="last4Digits.set($any($event) ?? '')"
-            [invalid]="touched() && !last4Valid()"
-            [hint]="touched() && !last4Valid() ? 'Must be 4 digits' : undefined"
-          />
-        </div>
-
-        <div class="form-group half">
-          <app-text-field
-            label="Expiry Date"
-            placeholder="MM/YY (e.g. 09/28)"
-            [maxlength]="5"
-            [value]="expiryDate()"
-            (valueChange)="expiryDate.set($any($event) ?? '')"
-            [invalid]="touched() && !expiryValid()"
-            [hint]="touched() && !expiryValid() ? 'Must be MM/YY format' : undefined"
-          />
-        </div>
-
-        <!-- Cardholder Name -->
-        <div class="form-group full">
-          <app-text-field
-            label="Cardholder Name"
-            placeholder="e.g. PRIMARY HOLDER"
-            leadIcon="circle-user"
-            [value]="cardholderName()"
-            (valueChange)="cardholderName.set($any($event) ?? '')"
           />
         </div>
 
@@ -227,38 +253,22 @@ export interface BankAccountDialogData {
           </div>
         }
 
-        <!-- Card Theme Color Picker -->
-        <div class="form-group full">
-          <label class="ft-label">Card Theme Color</label>
-          <div class="theme-picker">
-            @for (t of themes; track t.id) {
-              <button
-                type="button"
-                class="theme-swatch"
-                [attr.data-theme]="t.id"
-                [class.active]="theme() === t.id"
-                (click)="theme.set(t.id)"
-                [title]="t.name"
-              >
-                @if (theme() === t.id) {
-                  <lucide-icon name="check" class="check-icon" />
-                }
-              </button>
-            }
-          </div>
-        </div>
-
         <!-- Primary Card Checkbox -->
         @if (!isFirstCard) {
           <div class="form-group full checkbox-row">
-            <label class="custom-checkbox-label">
+            <label class="custom-checkbox-label" [class.checked]="isPrimary()">
               <input
                 type="checkbox"
                 [(ngModel)]="isPrimary"
                 name="isPrimary"
                 class="system-checkbox"
               />
-              <span>Set as primary card / default payment method</span>
+              <span class="checkbox-circle" aria-hidden="true">
+                @if (isPrimary()) {
+                  <lucide-icon name="check" />
+                }
+              </span>
+              <span>Set as primary card</span>
             </label>
           </div>
         }
@@ -316,55 +326,33 @@ export interface BankAccountDialogData {
 
       /* Live Card Preview */
       .preview-section {
-        margin-bottom: 20px;
+        // margin-bottom: 8px;
+      }
+      .preview-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+
+        .micro-label {
+          margin-bottom: 0;
+        }
+      }
+      .preview-hint {
+        font-size: 11px;
+        color: var(--app-ink-subtle);
       }
       .card-item {
-        position: relative;
         width: 100%;
+        aspect-ratio: 1.586 / 1;
         border-radius: var(--app-radius-lg);
-        padding: 20px;
-        color: #ffffff;
-        box-shadow: var(--app-shadow-md);
+        padding: 18px 20px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        min-height: 195px;
+        min-height: 200px;
         transition: all 0.25s ease;
-        overflow: hidden;
-
-        &::before {
-          content: '';
-          position: absolute;
-          top: -50%;
-          right: -50%;
-          width: 200%;
-          height: 200%;
-          background: radial-gradient(circle, rgba(255, 255, 255, 0.14) 0%, transparent 60%);
-          pointer-events: none;
-        }
-      }
-
-      /* Card Color Themes */
-      .card-item[data-theme='blue'] {
-        background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 60%, #3b82f6 100%);
-      }
-      .card-item[data-theme='purple'] {
-        background: linear-gradient(135deg, #4c1d95 0%, #7c3aed 60%, #8b5cf6 100%);
-      }
-      .card-item[data-theme='dark'] {
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #334155 100%);
-      }
-      .card-item[data-theme='emerald'] {
-        background: linear-gradient(135deg, #064e3b 0%, #059669 60%, #10b981 100%);
-      }
-      .card-item[data-theme='sunset'] {
-        background: linear-gradient(135deg, #9a3412 0%, #ea580c 60%, #f97316 100%);
-      }
-      .card-item[data-theme='gold'] {
-        background: linear-gradient(135deg, #78350f 0%, #b45309 60%, #d97706 100%);
-      }
-      .card-item[data-theme='rose'] {
-        background: linear-gradient(135deg, #881337 0%, #be123c 60%, #f43f5e 100%);
       }
 
       .card-header {
@@ -377,16 +365,101 @@ export interface BankAccountDialogData {
         display: flex;
         align-items: center;
         gap: 8px;
+        flex: 1;
+        min-width: 0;
+        margin-right: 10px;
       }
       .bank-icon {
         width: 18px;
         height: 18px;
         opacity: 0.9;
+        flex: 0 0 auto;
       }
-      .bank-name {
-        font-size: 15px;
+      .card-inline-input {
+        min-width: 0;
+        padding: 3px 7px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        font: inherit;
+        outline: none;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease;
+
+        &::placeholder {
+          color: rgba(255, 255, 255, 0.58);
+        }
+        &:hover,
+        &:focus {
+          background: rgba(255, 255, 255, 0.22);
+          border-color: rgba(255, 255, 255, 0.75);
+        }
+        &.invalid {
+          border-color: #fca5a5;
+          background: rgba(239, 68, 68, 0.25);
+        }
+      }
+      .bank-name-input {
+        width: 100%;
+        font-size: 14.5px;
         font-weight: 700;
-        letter-spacing: 0.3px;
+        letter-spacing: 0.2px;
+      }
+      .cardholder-group {
+        flex: 1;
+        min-width: 0;
+        margin-right: 8px;
+      }
+      .cardholder-input {
+        width: 100%;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+      }
+      .preview-error {
+        margin: 6px 2px 0;
+        color: var(--app-negative);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .card-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .theme-cycle-btn {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+        backdrop-filter: blur(6px);
+        color: #fff;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          transform 140ms ease;
+
+        lucide-icon {
+          width: 15px;
+          height: 15px;
+        }
+        &:hover {
+          background: rgba(255, 255, 255, 0.28);
+        }
+        &:active {
+          transform: scale(0.92);
+        }
+        &:focus-visible {
+          outline: 2px solid #fff;
+          outline-offset: 2px;
+        }
       }
       .wifi-icon {
         width: 18px;
@@ -395,23 +468,51 @@ export interface BankAccountDialogData {
         transform: rotate(90deg);
       }
 
-      .card-body {
+      .preview-balance-row {
         display: flex;
         justify-content: space-between;
+        align-items: flex-end;
+        gap: 12px;
+        margin: 6px 0;
+        z-index: 2;
+      }
+      .preview-balance-block {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .preview-balance-label {
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        opacity: 0.72;
+      }
+      .preview-balance-val {
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .preview-bottom-row {
+        display: flex;
         align-items: center;
-        margin: 12px 0;
+        justify-content: space-between;
+        gap: 10px;
         z-index: 2;
       }
 
       .emv-chip {
-        width: 40px;
-        height: 28px;
+        width: 36px;
+        height: 26px;
         background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
         border-radius: 5px;
         padding: 4px;
         display: flex;
         flex-direction: column;
         justify-content: space-around;
+        flex: 0 0 auto;
         box-shadow: inset 0 0 2px rgba(0, 0, 0, 0.4);
       }
       .chip-line {
@@ -464,13 +565,45 @@ export interface BankAccountDialogData {
       }
 
       .card-number {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         font-family: monospace;
-        font-size: 17px;
+        font-size: 14.5px;
         font-weight: 700;
-        letter-spacing: 2px;
-        margin-bottom: 14px;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+        letter-spacing: 1.4px;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         z-index: 2;
+      }
+      .card-last4-input {
+        width: 58px;
+        padding: 2px 5px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        font-family: monospace;
+        font-size: 14.5px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        text-align: center;
+        outline: none;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease;
+
+        &::placeholder {
+          color: rgba(255, 255, 255, 0.55);
+        }
+        &:hover,
+        &:focus {
+          background: rgba(255, 255, 255, 0.24);
+          border-color: rgba(255, 255, 255, 0.75);
+        }
+        &.invalid {
+          border-color: #fca5a5;
+          background: rgba(239, 68, 68, 0.25);
+        }
       }
       .card-meta-label {
         font-size: 8px;
@@ -485,18 +618,51 @@ export interface BankAccountDialogData {
         letter-spacing: 0.4px;
       }
       .expiry-pill {
-        background: rgba(255, 255, 255, 0.2);
-        padding: 2px 8px;
-        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.18);
+        padding: 3px 9px;
+        border-radius: 8px;
         font-family: monospace;
+
+        &.invalid {
+          border-color: #fca5a5;
+          background: rgba(239, 68, 68, 0.25);
+        }
+      }
+      .card-tap-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-right: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 8px;
+        padding: 4px 8px;
+        background: rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(6px);
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          transform 140ms ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.26);
+        }
+        &:active {
+          transform: scale(0.94);
+        }
+        &:focus-visible {
+          outline: 2px solid #fff;
+          outline-offset: 2px;
+        }
       }
       .card-type-badge {
         font-size: 10px;
         font-weight: 800;
         letter-spacing: 0.5px;
-        padding: 3px 8px;
+        padding: 4px 9px;
         border-radius: 6px;
-        background: rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.22);
         backdrop-filter: blur(4px);
       }
 
@@ -517,74 +683,63 @@ export interface BankAccountDialogData {
         width: calc(50% - 7px);
       }
 
-      /* Swatches */
-      .theme-picker {
-        display: flex;
-        gap: 10px;
-      }
-      .theme-swatch {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        border: 2px solid transparent;
-        cursor: pointer;
-        display: grid;
-        place-items: center;
-        color: #fff;
-        transition:
-          transform 0.15s ease,
-          border-color 0.15s ease;
-
-        &:hover {
-          transform: scale(1.08);
-        }
-        &.active {
-          border-color: var(--app-ink);
-          transform: scale(1.12);
-        }
-      }
-      .theme-swatch[data-theme='blue'] {
-        background: #2563eb;
-      }
-      .theme-swatch[data-theme='purple'] {
-        background: #7c3aed;
-      }
-      .theme-swatch[data-theme='dark'] {
-        background: #1e293b;
-      }
-      .theme-swatch[data-theme='emerald'] {
-        background: #059669;
-      }
-      .theme-swatch[data-theme='sunset'] {
-        background: #ea580c;
-      }
-      .theme-swatch[data-theme='gold'] {
-        background: #b45309;
-      }
-      .theme-swatch[data-theme='rose'] {
-        background: #be123c;
-      }
-
-      .check-icon {
-        width: 16px;
-        height: 16px;
-      }
-
       .checkbox-row {
-        margin-top: 4px;
+        margin-top: 2px;
       }
       .custom-checkbox-label {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 14px;
+        background: var(--app-input-bg);
         font-size: 13px;
+        font-weight: 500;
         color: var(--app-ink);
         cursor: pointer;
+        transition:
+          background-color 150ms ease,
+          border-color 150ms ease;
+
+        &.checked {
+          background: var(--app-accent-soft);
+          border-color: var(--app-accent);
+        }
+        &:has(.system-checkbox:focus-visible) {
+          outline: 2px solid var(--app-accent);
+          outline-offset: 2px;
+        }
       }
       .system-checkbox {
-        width: 18px;
-        height: 18px;
-        accent-color: var(--app-ink-dark);
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .checkbox-circle {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        flex: 0 0 auto;
+        border: 2px solid var(--app-ink-muted);
+        border-radius: 999px;
+        background: var(--app-surface);
+        color: var(--mat-sys-on-primary);
+        box-sizing: border-box;
+        transition:
+          background-color 150ms ease,
+          border-color 150ms ease;
+
+        lucide-icon {
+          width: 12px;
+          height: 12px;
+        }
+      }
+      .custom-checkbox-label.checked .checkbox-circle {
+        border-color: var(--app-ink-dark);
+        background: var(--app-ink-dark);
       }
     `,
   ],
@@ -594,21 +749,25 @@ export class BankAccountDialogComponent {
   readonly isFirstCard: boolean;
   readonly currentBalance: number;
 
-  readonly cardTypeOptions: SelectOption<CardType>[] = [
-    { label: 'Debit Card', value: 'debit', icon: 'credit-card' },
-    { label: 'Credit Card', value: 'credit', icon: 'credit-card' },
-    { label: 'Savings Account', value: 'savings', icon: 'landmark' },
-    { label: 'Current Account', value: 'current', icon: 'building-2' },
-    { label: 'Prepaid Card', value: 'prepaid', icon: 'wallet' },
+  readonly cardTypes: CardType[] = ['debit', 'credit', 'savings', 'current', 'prepaid'];
+  readonly paymentNetworks: PaymentNetwork[] = ['visa', 'mastercard', 'rupay', 'amex', 'discover'];
+  readonly months: string[] = [
+    '01',
+    '02',
+    '03',
+    '04',
+    '05',
+    '06',
+    '07',
+    '08',
+    '09',
+    '10',
+    '11',
+    '12',
   ];
-
-  readonly networkOptions: SelectOption<PaymentNetwork>[] = [
-    { label: 'Visa', value: 'visa' },
-    { label: 'Mastercard', value: 'mastercard' },
-    { label: 'RuPay', value: 'rupay' },
-    { label: 'American Express', value: 'amex' },
-    { label: 'Discover', value: 'discover' },
-  ];
+  readonly years: string[] = Array.from({ length: 12 }, (_, i) =>
+    String((new Date().getFullYear() + i) % 100).padStart(2, '0'),
+  );
 
   readonly themes: { id: CardTheme; name: string }[] = [
     { id: 'blue', name: 'Royal Blue' },
@@ -634,16 +793,26 @@ export class BankAccountDialogComponent {
   touched = signal(false);
 
   readonly bankNameValid = computed(() => this.bankName().trim().length > 0);
+  readonly currentThemeName = computed(
+    () => this.themes.find((t) => t.id === this.theme())?.name ?? 'Royal Blue',
+  );
 
   readonly last4Valid = computed(() => {
     const v = this.last4Digits().trim();
     return /^\d{4}$/.test(v);
   });
 
+  readonly expiryMonth = computed(() => this.expiryDate().split('/')[0] || '09');
+  readonly expiryYear = computed(() => this.expiryDate().split('/')[1] || this.years[2]);
+
   readonly expiryValid = computed(() => {
     const v = this.expiryDate().trim();
     return /^(0[1-9]|1[0-2])\/\d{2}$/.test(v);
   });
+
+  readonly previewBalance = computed(
+    () => this.balance() ?? (this.isFirstCard ? this.currentBalance : 0),
+  );
 
   readonly canSave = computed(() => {
     return this.bankNameValid() && this.last4Valid() && this.expiryValid();
@@ -676,6 +845,45 @@ export class BankAccountDialogComponent {
         this.balance.set(this.currentBalance);
       }
     }
+  }
+
+  cycleTheme(): void {
+    const idx = this.themes.findIndex((t) => t.id === this.theme());
+    const next = this.themes[(idx + 1) % this.themes.length];
+    this.theme.set(next.id);
+  }
+
+  cycleNetwork(): void {
+    const idx = this.paymentNetworks.indexOf(this.paymentNetwork());
+    this.paymentNetwork.set(this.paymentNetworks[(idx + 1) % this.paymentNetworks.length]);
+  }
+
+  cycleCardType(): void {
+    const idx = this.cardTypes.indexOf(this.cardType());
+    this.cardType.set(this.cardTypes[(idx + 1) % this.cardTypes.length]);
+  }
+
+  onBankNameInput(event: Event): void {
+    this.bankName.set((event.target as HTMLInputElement).value);
+  }
+
+  onCardholderInput(event: Event): void {
+    this.cardholderName.set((event.target as HTMLInputElement).value);
+  }
+
+  onLast4Input(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '').slice(0, 4);
+    input.value = digits;
+    this.last4Digits.set(digits);
+  }
+
+  pickExpiryMonth(month: string): void {
+    this.expiryDate.set(`${month}/${this.expiryYear()}`);
+  }
+
+  pickExpiryYear(year: string): void {
+    this.expiryDate.set(`${this.expiryMonth()}/${year}`);
   }
 
   onBalanceChange(val: string | number | null): void {

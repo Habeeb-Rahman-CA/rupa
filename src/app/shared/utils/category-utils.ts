@@ -1,49 +1,45 @@
-import { APP_COLORS } from '@core/config/colors';
+import { CATEGORY_PALETTE, ColorShade } from '@core/config/palettes';
 
-/**
- * Central category visualization utilities.
- */
+export { CATEGORY_PALETTE };
+export type CategoryShade = ColorShade;
 
-/**
- * Maps category names to representative Lucide icons.
- */
-export function getCategoryIcon(name: string): string {
-  const key = (name || '').toLowerCase();
-  if (key.includes('food') || key.includes('groc')) return 'utensils-crossed';
-  if (key.includes('fuel') || key.includes('petrol') || key.includes('transport')) return 'fuel';
-  if (key.includes('rent') || key.includes('home')) return 'home';
-  if (key.includes('salary')) return 'briefcase';
-  if (
-    key.includes('pf') ||
-    key.includes('invest') ||
-    key.includes('savin') ||
-    key.includes('fund') ||
-    key.includes('gold')
-  )
-    return 'piggy-bank';
-  if (key.includes('bill') || key.includes('util')) return 'receipt';
-  if (key.includes('shop')) return 'shopping-bag';
-  if (key.includes('travel') || key.includes('trip')) return 'plane';
-  if (key.includes('health') || key.includes('med')) return 'stethoscope';
-  if (key.includes('income')) return 'trending-up';
-  return 'wallet';
-}
-
-/**
- * Generates a deterministic palette color for categories.
- */
-export function getCategoryColor(name: string): string {
-  if (!name) return APP_COLORS.category[8];
+function categoryShade(name: string): ColorShade {
+  if (!name) return CATEGORY_PALETTE[1];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) & 0xffffffff;
   }
-  return APP_COLORS.category[Math.abs(hash) % APP_COLORS.category.length];
+  return CATEGORY_PALETTE[Math.abs(hash) % CATEGORY_PALETTE.length];
+}
+
+/** Default icon used when a category has no custom icon selected. */
+export const DEFAULT_CATEGORY_ICON = 'wallet';
+
+/**
+ * Returns the category's chosen Lucide icon, or the General default (`wallet`)
+ * when no icon has been selected.
+ */
+export function getCategoryIcon(_name: string, customIcon?: string | null): string {
+  return customIcon?.trim() || DEFAULT_CATEGORY_ICON;
+}
+
+/**
+ * Generates a deterministic hex palette color for categories (for charts & soft tints).
+ */
+export function getCategoryColor(name: string): string {
+  return categoryShade(name).id;
+}
+
+/**
+ * Resolves a category name to its dedicated minimalist gradient tile background.
+ */
+export function getCategoryTileBackground(name: string): string {
+  return categoryShade(name).gradient;
 }
 
 export const iconFor = getCategoryIcon;
 export const colorFor = getCategoryColor;
-export const tileColor = getCategoryColor;
+export const tileColor = getCategoryTileBackground;
 
 /**
  * Maximum category name length enforced across all creation paths (Quick Add,

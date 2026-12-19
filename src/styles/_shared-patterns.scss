@@ -15,6 +15,70 @@
   z-index: 2;
 }
 
+/**
+ * Shared physical bank card finish (layered shadow, satin specular sheen,
+ * bevel rim, and 7 deep metallic themes) used by both the Cards page and the
+ * live card preview sheet.
+ */
+.physical-card {
+  position: relative;
+  color: #ffffff;
+  overflow: hidden;
+  box-shadow:
+    0 18px 34px -10px rgba(0, 0, 0, 0.34),
+    0 6px 14px -4px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+.physical-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 82% 10%,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.05) 38%,
+    transparent 64%
+  );
+  pointer-events: none;
+}
+.physical-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      125deg,
+      transparent 34%,
+      rgba(255, 255, 255, 0.09) 49%,
+      rgba(255, 255, 255, 0.02) 52%,
+      transparent 66%
+    ),
+    radial-gradient(ellipse at 10% 100%, rgba(0, 0, 0, 0.28) 0%, transparent 58%);
+  pointer-events: none;
+}
+.physical-card[data-theme='blue'] {
+  background: linear-gradient(135deg, #0f265c 0%, #1d4ed8 46%, #1e3a8a 82%, #0b1b44 100%);
+}
+.physical-card[data-theme='purple'] {
+  background: linear-gradient(135deg, #2e1065 0%, #6d28d9 48%, #4c1d95 84%, #1e0a42 100%);
+}
+.physical-card[data-theme='dark'] {
+  background: linear-gradient(135deg, #27272a 0%, #18181b 45%, #0f1115 80%, #050608 100%);
+}
+.physical-card[data-theme='emerald'] {
+  background: linear-gradient(135deg, #064e3b 0%, #059669 48%, #047857 82%, #022c22 100%);
+}
+.physical-card[data-theme='sunset'] {
+  background: linear-gradient(135deg, #7c2d12 0%, #ea580c 48%, #c2410c 82%, #431407 100%);
+}
+.physical-card[data-theme='gold'] {
+  background: linear-gradient(135deg, #78350f 0%, #d97706 46%, #b45309 78%, #451a03 100%);
+}
+.physical-card[data-theme='rose'] {
+  background: linear-gradient(135deg, #4c0519 0%, #be123c 48%, #9f1239 82%, #2e0410 100%);
+}
+
 .save-btn {
   border-radius: var(--app-radius-md) !important;
   font-weight: 600 !important;
@@ -468,4 +532,16 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Global spin utilities — kept outside ViewEncapsulation.Emulated so Angular
+   doesn't rewrite the keyframe name away from global `@keyframes app-spin`. */
+.spinner,
+.app-spin {
+  display: inline-block;
+  animation: app-spin 0.7s linear infinite !important;
+}
+.refresh-icon.spin {
+  display: inline-block;
+  animation: app-spin 1s linear infinite !important;
 }

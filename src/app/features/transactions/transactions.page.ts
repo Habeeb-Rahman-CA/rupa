@@ -31,7 +31,7 @@ import { CategoriesService } from '@core/data/categories.service';
 import { BankAccountsService } from '@core/data/bank-accounts.service';
 import { BankAccount, Category, Transaction, isSavingsCategory } from '@core/models/domain.models';
 import {
-  getCategoryColor,
+  getCategoryTileBackground,
   getCategoryIcon,
   isWalletSpendingCategory,
 } from '@shared/utils/category-utils';
@@ -531,7 +531,9 @@ export class TransactionsPage {
       .map((category) => ({
         value: category.id,
         label: category.name,
-        icon: isSavingsCategory(category) ? 'piggy-bank' : getCategoryIcon(category.name),
+        icon: isSavingsCategory(category)
+          ? getCategoryIcon(category.name, category.icon || 'piggy-bank')
+          : getCategoryIcon(category.name, category.icon),
       })),
   ]);
 
@@ -606,8 +608,8 @@ export class TransactionsPage {
           : t.source === 'wallet_spend'
             ? 'wallet'
             : isSavings
-              ? 'piggy-bank'
-              : getCategoryIcon(label);
+              ? getCategoryIcon(label, cat?.icon || 'piggy-bank')
+              : getCategoryIcon(label, cat?.icon);
       const color =
         t.source === 'transfer'
           ? 'var(--app-accent)'
@@ -615,7 +617,7 @@ export class TransactionsPage {
             ? 'var(--app-ink-muted)'
             : isSavings
               ? 'var(--app-savings)'
-              : getCategoryColor(label);
+              : getCategoryTileBackground(label);
 
       const enriched: EnrichedTransaction = {
         ...t,

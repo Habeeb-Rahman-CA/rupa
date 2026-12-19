@@ -18,6 +18,7 @@ export interface Category {
   owner_id: string;
   name: string;
   kind: CategoryKind;
+  icon?: string | null;
   created_at: string;
 }
 

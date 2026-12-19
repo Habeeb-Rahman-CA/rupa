@@ -55,17 +55,18 @@ export const APP_COLORS = {
     violet: '#6366f1',
   },
 
-  // ---- Category palette (deterministic hash colors) ---------------------
+  // ---- Category palette (curated minimalist editorial shades, aligned with AVATAR_PALETTE)
   category: [
-    '#ef4444', // red-500
-    '#f97316', // orange-500
-    '#f59e0b', // amber-500
-    '#22c55e', // emerald-500
-    '#10b981', // emerald-600
-    '#14b8a6', // teal-500
-    '#0ea5e9', // sky-500
-    '#ec4899', // pink-500
-    '#475569', // slate-600
+    '#18181b', // Obsidian
+    '#475569', // Graphite
+    '#57534e', // Sandstone
+    '#2563eb', // Cobalt
+    '#4f46e5', // Indigo
+    '#0891b2', // Ocean
+    '#059669', // Sage
+    '#7e22ce', // Plum
+    '#be123c', // Rosewood
+    '#b45309', // Amber
   ],
 
   // ---- Status / info colors --------------------------------------------

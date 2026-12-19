@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { MpinService } from '@core/platform/mpin.service';
@@ -16,7 +15,7 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-sheet.component';
   selector: 'app-lock-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatButtonToggleModule, LucideAngularModule, AppChipComponent],
+  imports: [MatButtonModule, LucideAngularModule, AppChipComponent],
   template: `
     <section class="app-card lock-card" aria-label="App lock">
       <div class="lock-heading">
@@ -42,43 +41,44 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-sheet.component';
 
         <div class="auto-lock">
           <span class="auto-lock-label">Auto-lock after</span>
-          <mat-button-toggle-group
-            [value]="mpin.autoLockSeconds()"
-            (change)="setAutoLock($event.value)"
-            aria-label="Auto-lock timeout"
-          >
-            <mat-button-toggle [value]="0">Immediately</mat-button-toggle>
-            <mat-button-toggle [value]="60">1 minute</mat-button-toggle>
-            <mat-button-toggle [value]="120">2 minutes</mat-button-toggle>
-            <mat-button-toggle [value]="300">5 minutes</mat-button-toggle>
-            <mat-button-toggle [value]="600">10 minutes</mat-button-toggle>
-          </mat-button-toggle-group>
+          <div class="auto-lock-pills" role="radiogroup" aria-label="Auto-lock timeout">
+            @for (opt of autoLockOptions; track opt.value) {
+              <button
+                type="button"
+                class="auto-lock-pill"
+                role="radio"
+                [attr.aria-checked]="mpin.autoLockSeconds() === opt.value"
+                [class.active]="mpin.autoLockSeconds() === opt.value"
+                (click)="setAutoLock(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
         </div>
 
-        <div class="primary-actions">
-          <button mat-stroked-button type="button" class="pill-btn" (click)="openMpin('change')">
-            <lucide-icon name="key-round" /> Change MPIN
+        <div class="lock-actions">
+          <button mat-stroked-button type="button" class="lock-btn" (click)="openMpin('change')">
+            <lucide-icon name="key-round" /> Change
           </button>
           <button
             mat-stroked-button
             type="button"
-            class="pill-btn lock-danger-btn"
+            class="lock-btn lock-danger-btn"
             (click)="openMpin('disable')"
           >
             <lucide-icon name="lock-open" /> Turn off
           </button>
         </div>
       } @else {
-        <p class="status-hint">
-          Off by default. Set it up to require a PIN every time the app opens.
-        </p>
+        <p class="status-hint">Set it up to require a PIN every time the app opens.</p>
 
-        <div class="primary-actions">
+        <div class="lock-actions">
           <button
             mat-flat-button
             color="primary"
             type="button"
-            class="pill-btn"
+            class="lock-btn"
             (click)="openMpin('setup')"
           >
             <lucide-icon name="lock" /> Set up App Lock
@@ -89,7 +89,7 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-sheet.component';
       <ul class="lock-notes">
         <li>
           <lucide-icon name="shield" />
-          <span>Forgot your PIN? Reset it from the lock screen while you're signed in.</span>
+          <span>Forgot your PIN? Reset it from the lock screen.</span>
         </li>
       </ul>
     </section>
@@ -129,8 +129,28 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-sheet.component';
         font-size: 12px;
         line-height: 1.4;
       }
+      .lock-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 16px;
+      }
+      .lock-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 44px !important;
+        border-radius: 14px !important;
+        font-size: 13.5px !important;
+        font-weight: 600 !important;
+      }
+      .lock-btn lucide-icon {
+        width: 16px;
+        height: 16px;
+        margin-right: 6px;
+      }
       .lock-danger-btn {
         color: var(--app-negative, #dc2626) !important;
+        border-color: var(--app-negative, #dc2626) !important;
+        background: var(--app-negative-soft) !important;
       }
       .auto-lock {
         display: flex;
@@ -143,8 +163,42 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-sheet.component';
         font-size: 13px;
         font-weight: 600;
       }
-      .auto-lock mat-button-toggle-group {
-        align-self: flex-start;
+      .auto-lock-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .auto-lock-pill {
+        padding: 7px 12px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 999px;
+        background: var(--app-input-bg);
+        color: var(--app-ink-muted);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          color 140ms ease,
+          transform 120ms ease;
+      }
+      .auto-lock-pill:hover {
+        color: var(--app-ink);
+        border-color: var(--app-ink-subtle);
+      }
+      .auto-lock-pill.active {
+        border-color: var(--app-ink-dark);
+        background: var(--app-ink-dark);
+        color: var(--mat-sys-on-primary);
+      }
+      .auto-lock-pill:active {
+        transform: scale(0.95);
+      }
+      .auto-lock-pill:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
       }
       .lock-notes {
         list-style: none;
@@ -177,6 +231,13 @@ export class AppLockCardComponent {
 
   readonly showIcon = input(false);
   readonly showSubtitle = input(false);
+
+  readonly autoLockOptions: Array<{ value: number; label: string }> = [
+    { value: 0, label: 'Immediately' },
+    { value: 60, label: '1 min' },
+    { value: 300, label: '5 min' },
+    { value: 600, label: '10 min' },
+  ];
 
   openMpin(mode: MpinDialogMode): void {
     this.overlays.openSheet(MpinDialogComponent, {

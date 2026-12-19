@@ -63,17 +63,30 @@ export class CategoriesService {
     this._isLoading.set(true);
     this.loadPromise = (async () => {
       try {
-        const { data, error } = await this.supabase.client
+        let rows: Category[] | null = null;
+        let { data, error } = await this.supabase.client
           .from('categories')
-          .select('id, owner_id, name, kind, created_at')
+          .select('id, owner_id, name, kind, icon, created_at')
           .order('kind', { ascending: true })
           .order('name', { ascending: true });
+
+        if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+          const fallback = await this.supabase.client
+            .from('categories')
+            .select('id, owner_id, name, kind, created_at')
+            .order('kind', { ascending: true })
+            .order('name', { ascending: true });
+          rows = fallback.data as Category[] | null;
+          error = fallback.error;
+        } else {
+          rows = data as Category[] | null;
+        }
 
         if (error) {
           console.error('Failed to load categories', error);
           return;
         }
-        const categories = ((data ?? []) as Category[]).map((c) => {
+        const categories = (rows ?? []).map((c) => {
           if (isSavingsCategory(c, this.requireUserId())) {
             return { ...c, kind: 'savings' as const };
           }
@@ -89,7 +102,7 @@ export class CategoriesService {
     return this.loadPromise;
   }
 
-  async create(name: string, kind: CategoryKind): Promise<Category | null> {
+  async create(name: string, kind: CategoryKind, icon?: string | null): Promise<Category | null> {
     const trimmed = name.trim();
     if (!trimmed) return null;
     if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) {
@@ -97,12 +110,17 @@ export class CategoriesService {
     }
 
     const ownerId = this.requireUserId();
+    const cleanIcon = icon?.trim() || null;
 
-    let result = await this.supabase.client
-      .from('categories')
-      .insert({ owner_id: ownerId, name: trimmed, kind })
-      .select()
-      .single();
+    const payload: Record<string, unknown> = { owner_id: ownerId, name: trimmed, kind };
+    if (cleanIcon) payload['icon'] = cleanIcon;
+
+    let result = await this.supabase.client.from('categories').insert(payload).select().single();
+
+    if (result.error && (result.error.code === '42703' || result.error.code === 'PGRST204')) {
+      delete payload['icon'];
+      result = await this.supabase.client.from('categories').insert(payload).select().single();
+    }
 
     if (result.error?.code === '23514') {
       // Fallback if DB check constraint on Supabase cloud hasn't been
@@ -112,7 +130,7 @@ export class CategoriesService {
       // never silently create a wrong-kind row.
       result = await this.supabase.client
         .from('categories')
-        .insert({ owner_id: ownerId, name: trimmed, kind: 'expense' })
+        .insert({ ...payload, kind: 'expense' })
         .select()
         .single();
     }
@@ -137,6 +155,21 @@ export class CategoriesService {
     }
     this._categories.update((list) => [...list, created]);
     return created;
+  }
+
+  async updateIcon(id: string, icon: string | null): Promise<void> {
+    const cleanIcon = icon?.trim() || null;
+    const { error } = await this.supabase.client
+      .from('categories')
+      .update({ icon: cleanIcon })
+      .eq('id', id);
+    if (error) {
+      console.error('Failed to update category icon', error);
+      throw error;
+    }
+    this._categories.update((list) =>
+      list.map((c) => (c.id === id ? { ...c, icon: cleanIcon } : c)),
+    );
   }
 
   async delete(id: string): Promise<void> {

@@ -1501,7 +1501,7 @@ export class ReportsPage {
           amount,
           percent: Math.round((amount / sum) * 100),
           color: getCategoryColor(name),
-          icon: getCategoryIcon(name),
+          icon: getCategoryIcon(name, cat?.icon),
         };
       })
       .sort((a, b) => b.amount - a.amount);
@@ -1542,7 +1542,7 @@ export class ReportsPage {
           amount,
           percent: Math.round((amount / sum) * 100),
           color: getCategoryColor(name),
-          icon: getCategoryIcon(name),
+          icon: getCategoryIcon(name, cat?.icon),
         };
       })
       .sort((a, b) => b.amount - a.amount);

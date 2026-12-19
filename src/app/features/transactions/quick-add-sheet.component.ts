@@ -12,11 +12,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import {
-  MAT_BOTTOM_SHEET_DATA,
-  MatBottomSheet,
-  MatBottomSheetRef,
-} from '@angular/material/bottom-sheet';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatChipsModule } from '@angular/material/chips';
@@ -57,6 +53,7 @@ import { SelectFieldComponent, SelectOption } from '@shared/forms/select-field.c
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 import { AppSheetsService } from '@core/ui/app-sheets.service';
+import { OverlayService } from '@core/ui/overlay.service';
 import { getErrorMessage } from '@shared/utils/error-utils';
 import { environment } from '../../../environments/environment';
 import { ToastService } from '@core/ui/toast.service';
@@ -1222,7 +1219,6 @@ function generateUuid(): string {
       @media (prefers-reduced-motion: reduce) {
         .voice-ai-mark::after,
         .voice-ai-sheen,
-        .voice-wave i,
         .voice-processing-text {
           animation: none;
         }
@@ -1242,7 +1238,7 @@ export class QuickAddSheetComponent {
 
   private readonly toast = inject(ToastService);
   private readonly ref = inject(MatBottomSheetRef<QuickAddSheetComponent>);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly overlays = inject(OverlayService);
   private readonly sheets = inject(AppSheetsService);
   private readonly sheetData = inject<QuickAddSheetData | null>(MAT_BOTTOM_SHEET_DATA, {
     optional: true,
@@ -1510,7 +1506,7 @@ export class QuickAddSheetComponent {
         direction: t.direction,
         categoryId: cat.id,
         label: cat.name,
-        icon: getCategoryIcon(cat.name),
+        icon: getCategoryIcon(cat.name, cat.icon),
       });
     }
 
@@ -1958,7 +1954,7 @@ export class QuickAddSheetComponent {
     }
 
     this.voiceStatus.set('Opening preview…');
-    const ref = this.dialog.open<VoicePreviewComponent, VoicePreviewData, VoiceEntry[]>(
+    const ref = this.overlays.openSheet<VoicePreviewComponent, VoicePreviewData, VoiceEntry[]>(
       VoicePreviewComponent,
       {
         data: {
@@ -1972,7 +1968,7 @@ export class QuickAddSheetComponent {
       },
     );
 
-    const confirmed = await firstValueFrom(ref.afterClosed());
+    const confirmed = await firstValueFrom(ref.afterDismissed());
     this.voiceStatus.set('');
 
     if (!confirmed || confirmed.length === 0) {

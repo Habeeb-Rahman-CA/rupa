@@ -23,7 +23,7 @@ import { SwipeableRowComponent } from '@shared/lists/swipeable-row.component';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { Category, isSavingsCategory } from '@core/models/domain.models';
 import { AppSheetsService } from '@core/ui/app-sheets.service';
-import { colorFor, iconFor } from '@shared/utils/category-utils';
+import { getCategoryTileBackground, iconFor } from '@shared/utils/category-utils';
 import { ToastService } from '@core/ui/toast.service';
 import { withSubmit } from '@shared/utils/with-submit';
 
@@ -109,9 +109,16 @@ import { withSubmit } from '@shared/utils/with-submit';
                 @for (c of savings(); track c.id) {
                   <app-swipeable-row (delete)="confirmRemove(c)">
                     <div class="row">
-                      <div class="icon-tile" [style.background]="colorFor(c.name)">
-                        <lucide-icon [name]="iconFor(c.name)" />
-                      </div>
+                      <button
+                        type="button"
+                        class="icon-tile icon-tile-btn"
+                        [style.background]="colorFor(c.name)"
+                        (click)="editIcon(c)"
+                        [attr.aria-label]="'Change icon for ' + c.name"
+                        title="Tap to change icon"
+                      >
+                        <lucide-icon [name]="iconFor(c.name, c.icon)" />
+                      </button>
                       <div class="mid">
                         <div class="title">{{ c.name }}</div>
                         <div class="sub kind-tag savings">
@@ -147,9 +154,16 @@ import { withSubmit } from '@shared/utils/with-submit';
                 @for (c of expenses(); track c.id) {
                   <app-swipeable-row (delete)="confirmRemove(c)">
                     <div class="row">
-                      <div class="icon-tile" [style.background]="colorFor(c.name)">
-                        <lucide-icon [name]="iconFor(c.name)" />
-                      </div>
+                      <button
+                        type="button"
+                        class="icon-tile icon-tile-btn"
+                        [style.background]="colorFor(c.name)"
+                        (click)="editIcon(c)"
+                        [attr.aria-label]="'Change icon for ' + c.name"
+                        title="Tap to change icon"
+                      >
+                        <lucide-icon [name]="iconFor(c.name, c.icon)" />
+                      </button>
                       <div class="mid">
                         <div class="title">{{ c.name }}</div>
                         <div class="sub kind-tag negative">
@@ -185,9 +199,16 @@ import { withSubmit } from '@shared/utils/with-submit';
                 @for (c of incomes(); track c.id) {
                   <app-swipeable-row (delete)="confirmRemove(c)">
                     <div class="row">
-                      <div class="icon-tile" [style.background]="colorFor(c.name)">
-                        <lucide-icon [name]="iconFor(c.name)" />
-                      </div>
+                      <button
+                        type="button"
+                        class="icon-tile icon-tile-btn"
+                        [style.background]="colorFor(c.name)"
+                        (click)="editIcon(c)"
+                        [attr.aria-label]="'Change icon for ' + c.name"
+                        title="Tap to change icon"
+                      >
+                        <lucide-icon [name]="iconFor(c.name, c.icon)" />
+                      </button>
                       <div class="mid">
                         <div class="title">{{ c.name }}</div>
                         <div class="sub kind-tag positive">
@@ -354,6 +375,20 @@ import { withSubmit } from '@shared/utils/with-submit';
         display: flex;
         flex-direction: column;
       }
+      .icon-tile-btn {
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        transition: transform 120ms ease;
+      }
+      .icon-tile-btn:active {
+        transform: scale(0.92);
+      }
+      .icon-tile-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+
       .row {
         display: grid;
         grid-template-columns: 40px 1fr;
@@ -427,6 +462,10 @@ export class CategoriesPage {
     this.sheets.openAddCategory();
   }
 
+  editIcon(c: Category): void {
+    this.sheets.openEditCategoryIcon(c);
+  }
+
   async confirmRemove(c: Category): Promise<void> {
     const ok = await openConfirm(this.dialog, {
       title: `Delete "${c.name}"?`,
@@ -460,5 +499,5 @@ export class CategoriesPage {
   }
 
   readonly iconFor = iconFor;
-  readonly colorFor = colorFor;
+  readonly colorFor = getCategoryTileBackground;
 }

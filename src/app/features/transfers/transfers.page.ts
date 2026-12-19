@@ -17,6 +17,7 @@ import { BankAccountsService } from '@core/data/bank-accounts.service';
 import { TransfersService } from '@core/data/transfers.service';
 import { ApplicationFeaturesService } from '@core/platform/application-features.service';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state.component';
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { OverviewCardComponent } from '@shared/ui/overview-card.component';
@@ -37,6 +38,7 @@ import { formatInr } from '@shared/utils/currency-utils';
     PageHeaderComponent,
     OverviewCardComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
   ],
@@ -116,15 +118,13 @@ import { formatInr } from '@shared/utils/currency-utils';
                 <button mat-stroked-button type="button" (click)="openEdit(transfer)">
                   <lucide-icon name="pencil" /> Edit
                 </button>
-                <button
-                  mat-icon-button
-                  type="button"
-                  class="delete-btn"
-                  aria-label="Delete transfer"
-                  (click)="confirmDelete(transfer)"
-                >
-                  <lucide-icon name="trash-2" />
-                </button>
+                <app-icon-action
+                  icon="trash-2"
+                  tone="danger"
+                  size="md"
+                  ariaLabel="Delete transfer"
+                  (clicked)="confirmDelete(transfer)"
+                />
               </div>
             </li>
           }

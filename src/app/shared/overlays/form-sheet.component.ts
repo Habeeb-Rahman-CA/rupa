@@ -10,9 +10,11 @@ import { withSubmit } from '../utils/with-submit';
 import { AmountFieldComponent } from '../forms/amount-field.component';
 import { AppNoticeComponent, NoticeType } from '../ui/app-notice.component';
 import { DateFieldComponent } from '../forms/date-field.component';
+import { IconPickerFieldComponent, IconPickerOption } from '../forms/icon-picker-field.component';
 import { OverlayShellComponent } from './overlay-shell.component';
 import { PaymentModeFieldComponent } from '../forms/payment-mode-field.component';
 import { PersonPickerFieldComponent } from '../forms/person-picker-field.component';
+import { RadioFieldComponent, RadioOption } from '../forms/radio-field.component';
 import { SegmentedFieldComponent, SegmentedOption } from '../forms/segmented-field.component';
 import { SelectFieldComponent, SelectOption } from '../forms/select-field.component';
 import { TextFieldComponent } from '../forms/text-field.component';
@@ -72,6 +74,22 @@ export interface SegmentedSheetField extends BaseField {
   label?: string;
   options: DynamicValue<SegmentedOption<string>[]>;
   disabled?: boolean;
+}
+
+export interface RadioSheetField extends BaseField {
+  type: 'radio';
+  key: string;
+  label?: string;
+  options: DynamicValue<RadioOption<string>[]>;
+  inline?: boolean;
+  disabled?: boolean;
+}
+
+export interface IconPickerSheetField extends BaseField {
+  type: 'icon-picker';
+  key: string;
+  label?: string;
+  options: DynamicValue<readonly IconPickerOption[]>;
 }
 
 export interface PaymentModeSheetField extends BaseField {
@@ -147,6 +165,8 @@ export type FormSheetField =
   | SelectSheetField
   | DateSheetField
   | SegmentedSheetField
+  | RadioSheetField
+  | IconPickerSheetField
   | PaymentModeSheetField
   | PersonPickerSheetField
   | NoticeSheetField
@@ -193,6 +213,8 @@ export interface FormSheetConfig {
     SelectFieldComponent,
     DateFieldComponent,
     SegmentedFieldComponent,
+    RadioFieldComponent,
+    IconPickerFieldComponent,
     PaymentModeFieldComponent,
     PersonPickerFieldComponent,
     AppNoticeComponent,
@@ -274,6 +296,24 @@ export interface FormSheetConfig {
                 [options]="resolve(field.options)"
                 [value]="stringVal(field.key)"
                 [disabled]="!!field.disabled"
+                (valueChange)="setVal(field.key, $event)"
+              />
+            }
+            @case ('radio') {
+              <app-radio-field
+                [label]="field.label ?? null"
+                [options]="resolve(field.options)"
+                [value]="stringVal(field.key)"
+                [inline]="!!field.inline"
+                [disabled]="!!field.disabled"
+                (valueChange)="setVal(field.key, $event)"
+              />
+            }
+            @case ('icon-picker') {
+              <app-icon-picker-field
+                [label]="field.label ?? null"
+                [options]="resolve(field.options)"
+                [value]="stringOrNullVal(field.key)"
                 (valueChange)="setVal(field.key, $event)"
               />
             }

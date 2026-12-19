@@ -1,11 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import {
-  MAT_DIALOG_DATA,
-  MatDialog,
-  MatDialogModule,
-  MatDialogRef,
-} from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 import { APP_ICONS } from '../lucide-icons';
 
@@ -31,81 +25,135 @@ export interface ConfirmDialogData {
   selector: 'app-confirm-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatDialogModule, MatButtonModule, LucideAngularModule],
+  imports: [LucideAngularModule],
   template: `
-    <div class="wrap">
+    <div class="cd-wrap" role="alertdialog" aria-modal="true">
       @if (resolvedIcon()) {
-        <div class="icon" [class.destructive]="data.destructive">
+        <div class="cd-icon" [class.is-destructive]="data.destructive" aria-hidden="true">
           <lucide-icon [name]="resolvedIcon()!" />
         </div>
       }
 
-      <h2 mat-dialog-title>{{ data.title }}</h2>
+      <h2 class="cd-title">{{ data.title }}</h2>
       @if (data.message) {
-        <mat-dialog-content class="msg">
-          {{ data.message }}
-        </mat-dialog-content>
+        <p class="cd-msg">{{ data.message }}</p>
       }
 
-      <mat-dialog-actions align="end" class="actions">
-        <button mat-button (click)="close(false)">
+      <div class="cd-actions">
+        <button type="button" class="cd-btn cd-cancel" (click)="close(false)">
           {{ data.cancelLabel ?? 'Cancel' }}
         </button>
         <button
-          mat-flat-button
-          [class.destructive-btn]="data.destructive"
-          [color]="data.destructive ? undefined : 'primary'"
+          type="button"
+          class="cd-btn"
+          [class.cd-danger]="data.destructive"
+          [class.cd-primary]="!data.destructive"
           (click)="close(true)"
         >
           {{ data.confirmLabel ?? 'Confirm' }}
         </button>
-      </mat-dialog-actions>
+      </div>
     </div>
   `,
   styles: [
     `
-      .wrap {
-        min-width: 300px;
-        max-width: 400px;
-        padding: 16px;
+      .cd-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 24px 20px 20px;
+        background: var(--app-surface);
+        color: var(--app-ink);
       }
-      .icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 999px;
+      .cd-icon {
+        width: 52px;
+        height: 52px;
+        border-radius: 16px;
         display: grid;
         place-items: center;
         background: var(--app-accent-soft);
         color: var(--app-accent);
-        margin: 0 auto;
+        border: 1px solid var(--app-hairline);
       }
-      .icon.destructive {
+      .cd-icon.is-destructive {
         background: var(--app-negative-soft);
         color: var(--app-negative);
+        border-color: color-mix(in srgb, var(--app-negative) 22%, transparent);
       }
-      .icon lucide-icon {
+      .cd-icon lucide-icon {
         width: 22px;
         height: 22px;
       }
-      h2 {
-        text-align: center;
-        margin: 0 !important;
-        font-size: 18px !important;
-        padding: 0;
+      .cd-title {
+        margin: 16px 0 0;
+        font-size: 17.5px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.3;
+        color: var(--app-ink);
       }
-      .msg {
-        text-align: center;
+      .cd-msg {
+        margin: 8px 0 0;
+        max-width: 32ch;
+        font-size: 13.5px;
+        line-height: 1.5;
         color: var(--app-ink-muted);
+      }
+      .cd-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        width: 100%;
+        margin-top: 22px;
+      }
+      .cd-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 999px;
+        font: inherit;
         font-size: 14px;
-        padding: 0 16px 4px !important;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          opacity 140ms ease,
+          transform 120ms ease;
       }
-      .actions {
-        padding: 12px 8px 4px !important;
-        gap: 8px;
+      .cd-btn:active {
+        transform: scale(0.97);
       }
-      .destructive-btn {
-        background: var(--app-negative) !important;
-        color: #fff !important;
+      .cd-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .cd-cancel {
+        background: var(--app-input-bg);
+        border: 1px solid var(--app-hairline);
+        color: var(--app-ink);
+      }
+      .cd-cancel:hover {
+        background: var(--app-bg-hover);
+      }
+      .cd-primary {
+        background: var(--app-accent);
+        border: 1px solid transparent;
+        color: var(--app-ink-inverse);
+      }
+      .cd-primary:hover {
+        opacity: 0.9;
+      }
+      .cd-danger {
+        background: var(--app-negative);
+        border: 1px solid transparent;
+        color: #ffffff;
+      }
+      .cd-danger:hover {
+        opacity: 0.9;
       }
     `,
   ],
@@ -137,7 +185,12 @@ export function openConfirm(dialog: MatDialog, data: ConfirmDialogData): Promise
   return new Promise((resolve) => {
     const ref = dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
       ConfirmDialogComponent,
-      { data },
+      {
+        data,
+        width: '360px',
+        maxWidth: '92vw',
+        panelClass: 'app-dialog-panel',
+      },
     );
     ref.afterClosed().subscribe((r) => resolve(!!r));
   });

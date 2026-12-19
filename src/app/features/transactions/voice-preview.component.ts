@@ -7,12 +7,13 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { AppSpinnerComponent } from '@shared/ui/app-spinner.component';
 import { AppNoticeComponent } from '@shared/ui/app-notice.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 
 import { TextFieldComponent } from '@shared/forms/text-field.component';
@@ -35,15 +36,8 @@ export interface VoicePreviewData {
   onAddBankAccount?: () => void;
 }
 
-const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
-  { value: 'out', label: 'Expense', icon: 'minus' },
-  { value: 'in', label: 'Income', icon: 'plus' },
-];
-
 /**
- * Dialog follows the app's standard dialog recipe (budget/profile/interest):
- * icon-tile header with hairline divider, 16px padded content column, global
- * `.form-grid` for field alignment, and pill actions right-aligned below.
+ * Bottom sheet for reviewing parsed voice entries before saving.
  */
 @Component({
   selector: 'app-voice-preview',
@@ -53,6 +47,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
     MatButtonModule,
     AppSpinnerComponent,
     AppNoticeComponent,
+    IconActionButtonComponent,
     OverlayShellComponent,
     FormsModule,
     LucideAngularModule,
@@ -62,20 +57,18 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
   ],
   template: `
     <app-overlay-shell
-      mode="dialog"
+      mode="sheet"
       title="Voice entries"
       subtitle="Review each entry before saving"
-      maxWidth="480px"
+      maxWidth="520px"
       [customFooter]="true"
     >
-      <div class="field-group">
-        <app-text-field
-          label="Transcribed text"
-          placeholder="Edit what was heard if needed"
-          [value]="rawText()"
-          (valueChange)="rawText.set($any($event))"
-        />
-      </div>
+      @if (rawText()) {
+        <div class="vp-transcript">
+          <lucide-icon name="mic" class="vp-transcript-icon" aria-hidden="true" />
+          <p class="vp-transcript-text">{{ rawText() }}</p>
+        </div>
+      }
 
       @if (error(); as err) {
         <app-notice type="error" icon="alert-circle" [message]="err" />
@@ -147,38 +140,57 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
                 [attr.aria-label]="'Include entry ' + (i + 1)"
               />
               <span class="micro-label">Entry {{ i + 1 }}</span>
-              <button
-                type="button"
-                class="remove-btn"
-                title="Remove entry"
-                [attr.aria-label]="'Remove entry ' + (i + 1)"
-                (click)="removeEntry(i)"
-              >
-                <lucide-icon name="trash-2" />
-              </button>
+              <app-icon-action
+                icon="trash-2"
+                tone="danger"
+                tooltip="Remove entry"
+                [ariaLabel]="'Remove entry ' + (i + 1)"
+                (clicked)="removeEntry(i)"
+              />
             </div>
 
-            <div class="form-grid">
-              <app-text-field
-                label="Amount"
-                type="number"
-                inputmode="decimal"
-                [min]="0"
-                [step]="0.01"
-                [value]="entryAmount(i)"
-                (valueChange)="setAmount(i, $event)"
-                ><span prefix>₹</span></app-text-field
-              >
+            <div class="vp-fields">
+              <div class="vp-amount-type-row">
+                <app-text-field
+                  label="Amount"
+                  type="number"
+                  inputmode="decimal"
+                  [min]="0"
+                  [step]="0.01"
+                  [value]="entryAmount(i)"
+                  (valueChange)="setAmount(i, $event)"
+                  ><span prefix>₹</span></app-text-field
+                >
+
+                <div class="field-group">
+                  <span class="ft-label">Type</span>
+                  <button
+                    type="button"
+                    class="vp-type-btn"
+                    [class.is-income]="selectedDirection(i) === 'in'"
+                    [class.is-expense]="selectedDirection(i) !== 'in'"
+                    (click)="toggleDirection(i)"
+                    [attr.aria-label]="
+                      selectedDirection(i) === 'in'
+                        ? 'Type: Income. Tap to switch to Expense.'
+                        : 'Type: Expense. Tap to switch to Income.'
+                    "
+                    title="Tap to switch between Expense and Income"
+                  >
+                    <lucide-icon
+                      [name]="selectedDirection(i) === 'in' ? 'plus' : 'minus'"
+                      class="vp-type-icon"
+                      aria-hidden="true"
+                    />
+                    <span class="vp-type-label">{{
+                      selectedDirection(i) === 'in' ? 'In' : 'Ex'
+                    }}</span>
+                    <lucide-icon name="refresh-cw" class="vp-type-hint" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
 
               <app-select-field
-                label="Type"
-                [options]="directionOptions()"
-                [value]="selectedDirection(i)"
-                (valueChange)="setDirection(i, $event)"
-              />
-
-              <app-select-field
-                class="full"
                 label="Category"
                 [options]="categoryOptions()"
                 [value]="selectedCategory(i)"
@@ -186,7 +198,6 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
               />
 
               <app-text-field
-                class="full"
                 label="Note (optional)"
                 placeholder="e.g. Rashif bill share"
                 [value]="entry.notes ?? ''"
@@ -226,6 +237,29 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
   `,
   styles: [
     `
+      .vp-transcript {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: var(--app-radius-sm);
+        background: var(--app-input-bg);
+        color: var(--app-ink-muted);
+      }
+      .vp-transcript-icon {
+        width: 14px;
+        height: 14px;
+        margin-top: 2px;
+        flex: 0 0 auto;
+        color: var(--app-ink-subtle);
+      }
+      .vp-transcript-text {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--app-ink);
+        word-break: break-word;
+      }
       /* Entries list — one card per parsed row; fields align on the same
          global 2-column grid every other form dialog uses. */
       .entries-block {
@@ -291,6 +325,70 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
         width: 15px;
         height: 15px;
       }
+      .vp-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .vp-amount-type-row {
+        display: grid;
+        grid-template-columns: minmax(0, 68fr) minmax(0, 32fr);
+        gap: 10px;
+        align-items: end;
+      }
+      .vp-type-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: 100%;
+        height: 48px;
+        padding: 0 10px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 14px;
+        background: var(--app-input-bg);
+        color: var(--app-ink);
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          color 140ms ease,
+          transform 120ms ease;
+      }
+      .vp-type-btn.is-expense {
+        background: var(--app-negative-soft);
+        border-color: color-mix(in srgb, var(--app-negative) 28%, transparent);
+        color: var(--app-negative);
+      }
+      .vp-type-btn.is-income {
+        background: var(--app-positive-soft);
+        border-color: color-mix(in srgb, var(--app-positive) 28%, transparent);
+        color: var(--app-positive);
+      }
+      .vp-type-btn:active {
+        transform: scale(0.97);
+      }
+      .vp-type-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .vp-type-icon {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+      }
+      .vp-type-label {
+        letter-spacing: 0.01em;
+      }
+      .vp-type-hint {
+        width: 12px;
+        height: 12px;
+        opacity: 0.65;
+        flex: 0 0 auto;
+      }
       .empty-hint {
         margin: 0;
         color: var(--app-ink-muted);
@@ -334,20 +432,13 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           min-height: 46px;
         }
       }
-      /* Narrow phones: keep the dialog inside the viewport and let the two
-         half-width fields (Amount / Type) stay side by side. */
-      @media (max-width: 480px) {
-        .dialog-container {
-          min-width: 0;
-          max-width: 100%;
-        }
-      }
     `,
   ],
 })
 export class VoicePreviewComponent {
-  readonly ref = inject<MatDialogRef<VoicePreviewComponent, VoiceEntry[] | null>>(MatDialogRef);
-  readonly data = inject<VoicePreviewData>(MAT_DIALOG_DATA);
+  readonly ref =
+    inject<MatBottomSheetRef<VoicePreviewComponent, VoiceEntry[] | null>>(MatBottomSheetRef);
+  readonly data = inject<VoicePreviewData>(MAT_BOTTOM_SHEET_DATA);
 
   private readonly bankAccountsService = inject(BankAccountsService);
 
@@ -418,13 +509,9 @@ export class VoicePreviewComponent {
 
   /** Hands off to the caller's account screen (it owns sheet + navigation). */
   openBankAccounts(): void {
-    this.ref.close(null);
+    this.ref.dismiss(null);
     this.data.onAddBankAccount?.();
   }
-
-  readonly DIRECTION_OPTIONS = DIRECTION_OPTIONS;
-
-  readonly directionOptions = () => DIRECTION_OPTIONS;
 
   /**
    * Options are keyed by category *name* — the same identity VoiceEntry uses
@@ -478,6 +565,11 @@ export class VoicePreviewComponent {
     const entries = this.entries();
     entries[index] = { ...entries[index], direction: value === 'in' ? 'in' : 'out' };
     this.entries.set([...entries]);
+  }
+
+  toggleDirection(index: number): void {
+    const next = this.selectedDirection(index) === 'in' ? 'out' : 'in';
+    this.setDirection(index, next);
   }
 
   selectedDirection(index: number): 'in' | 'out' | null {
@@ -577,7 +669,7 @@ export class VoicePreviewComponent {
   });
 
   close(): void {
-    this.ref.close(null);
+    this.ref.dismiss(null);
   }
 
   async confirm(): Promise<void> {
@@ -598,7 +690,7 @@ export class VoicePreviewComponent {
         this.error.set('Select at least one valid entry with an amount greater than zero.');
         return;
       }
-      this.ref.close(entries);
+      this.ref.dismiss(entries);
     } finally {
       this.busy.set(false);
     }

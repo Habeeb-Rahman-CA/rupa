@@ -2,10 +2,18 @@
   <!-- ---------- Mobile layout ---------- -->
   <div class="mobile-shell">
     <header class="mobile-header">
-      <div class="greeting">
-        <div class="hi">Hey,</div>
-        <div class="name">{{ displayName() || 'there' }}</div>
-      </div>
+      <a class="header-profile" routerLink="/settings" aria-label="User Settings">
+        <app-avatar
+          [name]="fullDisplayName()"
+          [color]="avatarColor()"
+          [initials]="initials()"
+          [size]="38"
+        />
+        <div class="greeting">
+          <div class="hi">Hey,</div>
+          <div class="name">{{ displayName() || 'there' }}</div>
+        </div>
+      </a>
       <div class="header-actions">
         @if (aiAssistantEnabled()) {
           <a
@@ -163,7 +171,12 @@
 
       <div class="sidenav-footer">
         <button mat-button class="user-menu-btn" [matMenuTriggerFor]="userMenu">
-          <lucide-icon name="circle-user" />
+          <app-avatar
+            [name]="fullDisplayName()"
+            [color]="avatarColor()"
+            [initials]="initials()"
+            [size]="28"
+          />
           <span class="user-email">{{ userEmail() }}</span>
         </button>
         <mat-menu #userMenu="matMenu">

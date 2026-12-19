@@ -1,8 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatDialog } from '@angular/material/dialog';
 import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatMenuModule } from '@angular/material/menu';
+import { LucideAngularModule } from 'lucide-angular';
 
 import { Budget } from '@core/models/domain.models';
 import {
@@ -17,13 +18,12 @@ import { TextFieldComponent } from '@shared/forms/text-field.component';
 import { AmountFieldComponent } from '@shared/forms/amount-field.component';
 import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 import { BUDGET_THRESHOLDS, periodRange } from '@shared/utils/budget-utils';
-import { parseIsoDateLocal } from '@shared/utils/date-utils';
+import { parseIsoDateLocal, toIsoDate } from '@shared/utils/date-utils';
 import { roundCurrency } from '@shared/utils/currency-utils';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { iconFor } from '@shared/utils/category-utils';
 import { withSubmit } from '@shared/utils/with-submit';
 import { ToastService } from '@core/ui/toast.service';
-import { toIsoDate } from '@shared/utils/date-utils';
 
 export interface BudgetDialogData {
   budget?: Budget;
@@ -31,8 +31,10 @@ export interface BudgetDialogData {
 
 type Scope = 'overall' | 'category';
 
+const PERIOD_CYCLE: readonly Budget['period'][] = ['weekly', 'monthly', 'yearly', 'custom'];
+
 /**
- * Add/edit dialog for a spending limit. The period bounds are derived from
+ * Add/edit sheet for a spending limit. The period bounds are derived from
  * the period + start date (weekly/monthly/yearly) or picked directly for
  * custom ranges; `BudgetsService` owns persistence and roll-over.
  */
@@ -41,7 +43,8 @@ type Scope = 'overall' | 'category';
   standalone: true,
   imports: [
     DatePipe,
-    MatButtonToggleModule,
+    MatMenuModule,
+    LucideAngularModule,
     DateFieldComponent,
     SelectFieldComponent,
     TextFieldComponent,
@@ -53,7 +56,7 @@ type Scope = 'overall' | 'category';
       mode="sheet"
       [icon]="isEdit ? 'pencil' : 'gauge'"
       [title]="isEdit ? 'Edit Budget' : 'Add Budget'"
-      subtitle="Set a spending limit for all expenses or for one category."
+      subtitle="Set a spending limit."
       maxWidth="480px"
       [primaryLabel]="isEdit ? 'Save changes' : 'Add budget'"
       [loading]="submitting()"
@@ -62,61 +65,72 @@ type Scope = 'overall' | 'category';
       (primaryClick)="save()"
     >
       <div class="form-grid">
-        <div class="full field-group">
-          <label class="ft-label">Budget type</label>
-          <mat-button-toggle-group
-            [value]="scope()"
-            (change)="scope.set($event.value)"
-            aria-label="Budget type"
-            hideSingleSelectionIndicator
-            class="wide-toggle"
-          >
-            <mat-button-toggle value="overall">Overall spending</mat-button-toggle>
-            <mat-button-toggle value="category">One category</mat-button-toggle>
-          </mat-button-toggle-group>
+        <!-- Row 1: Budget type + Period (compact tap-to-cycle buttons) -->
+        <div class="full cycle-pair">
+          <div class="field-group">
+            <span class="ft-label">Budget type</span>
+            <button
+              type="button"
+              class="cycle-btn"
+              (click)="cycleScope()"
+              aria-label="Switch budget type"
+              title="Tap to switch between Overall and One category"
+            >
+              <lucide-icon [name]="scope() === 'overall' ? 'gauge' : 'layers-3'" />
+              <span class="cycle-val">{{
+                scope() === 'overall' ? 'Overall' : 'One category'
+              }}</span>
+              <lucide-icon name="refresh-cw" class="cycle-hint-icon" />
+            </button>
+          </div>
+
+          <div class="field-group">
+            <span class="ft-label">Period</span>
+            <button
+              type="button"
+              class="cycle-btn"
+              (click)="cyclePeriod()"
+              aria-label="Switch budget period"
+              title="Tap to switch period"
+            >
+              <lucide-icon name="calendar" />
+              <span class="cycle-val">{{ periodLabel() }}</span>
+              <lucide-icon name="refresh-cw" class="cycle-hint-icon" />
+            </button>
+          </div>
         </div>
 
         @if (scope() === 'category') {
-          <div class="full">
+          <div class="full cycle-pair">
             <app-select-field
               label="Category"
-              placeholder="Choose an expense category"
+              placeholder="Choose category"
               [options]="expenseCategoryOptions()"
               [value]="categoryId()"
               [invalid]="touched() && !categoryId()"
               (valueChange)="categoryId.set($any($event))"
             />
+            <app-text-field
+              label="Name"
+              placeholder="e.g. Food budget"
+              leadIcon="tag"
+              [value]="name()"
+              (valueChange)="name.set($any($event) ?? '')"
+            />
+          </div>
+        } @else {
+          <div class="full">
+            <app-text-field
+              label="Name"
+              placeholder="e.g. Food budget"
+              leadIcon="tag"
+              [value]="name()"
+              (valueChange)="name.set($any($event) ?? '')"
+            />
           </div>
         }
 
-        <div class="full">
-          <app-text-field
-            label="Name"
-            placeholder="e.g. Food budget"
-            leadIcon="tag"
-            [value]="name()"
-            (valueChange)="name.set($any($event) ?? '')"
-          />
-        </div>
-
-        <!-- Full-width so all four periods stay visible on every screen. -->
-        <div class="full field-group">
-          <label class="ft-label">Period</label>
-          <mat-button-toggle-group
-            [value]="period()"
-            (change)="onPeriodChange($event.value)"
-            aria-label="Budget period"
-            hideSingleSelectionIndicator
-            class="wide-toggle"
-          >
-            <mat-button-toggle value="weekly">Weekly</mat-button-toggle>
-            <mat-button-toggle value="monthly">Monthly</mat-button-toggle>
-            <mat-button-toggle value="yearly">Yearly</mat-button-toggle>
-            <mat-button-toggle value="custom">Custom</mat-button-toggle>
-          </mat-button-toggle-group>
-        </div>
-
-        <div>
+        <div [class.full]="period() === 'custom'">
           <app-amount-field
             label="Limit"
             [step]="1"
@@ -126,21 +140,28 @@ type Scope = 'overall' | 'category';
           />
         </div>
 
-        <div>
-          <app-date-field
-            label="Start date"
-            [value]="startDate()"
-            (valueChange)="startDate.set($event)"
-          />
-        </div>
-
         @if (period() === 'custom') {
-          <div>
+          <div class="full cycle-pair">
+            <app-date-field
+              label="Start date"
+              placeholder="Start"
+              [value]="startDate()"
+              (valueChange)="startDate.set($event)"
+            />
             <app-date-field
               label="End date"
+              placeholder="End"
               [value]="endDate()"
               [invalid]="touched() && !endDateValid()"
               (valueChange)="endDate.set($event)"
+            />
+          </div>
+        } @else {
+          <div>
+            <app-date-field
+              label="Start date"
+              [value]="startDate()"
+              (valueChange)="startDate.set($event)"
             />
           </div>
         }
@@ -151,82 +172,133 @@ type Scope = 'overall' | 'category';
           </p>
         }
 
-        <div class="full field-group">
-          <label class="ft-label">Repeat</label>
-          <mat-button-toggle-group
-            [value]="recurring()"
-            (change)="recurring.set($event.value)"
-            aria-label="Budget recurrence"
-            hideSingleSelectionIndicator
-            class="wide-toggle"
-          >
-            <mat-button-toggle [value]="false">One-time</mat-button-toggle>
-            <mat-button-toggle [value]="true">Repeats automatically</mat-button-toggle>
-          </mat-button-toggle-group>
-          @if (recurring()) {
-            <p class="hint">The next period's budget is created for you when this one ends.</p>
-          }
+        <!-- Row 2: Repeat + Notify me when spent -->
+        <div class="full cycle-pair">
+          <div class="field-group">
+            <span class="ft-label">Repeat</span>
+            <button
+              type="button"
+              class="cycle-btn"
+              [class.active]="recurring()"
+              (click)="recurring.set(!recurring())"
+              aria-label="Toggle repeat"
+              title="Tap to switch between One-time and Auto-repeat"
+            >
+              <lucide-icon name="repeat" />
+              <span class="cycle-val">{{ recurring() ? 'Auto-repeat' : 'One-time' }}</span>
+              <lucide-icon name="refresh-cw" class="cycle-hint-icon" />
+            </button>
+          </div>
+
+          <div class="field-group">
+            <span class="ft-label">Notify at</span>
+            <button
+              type="button"
+              class="cycle-btn"
+              [class.active]="thresholds().length > 0"
+              [matMenuTriggerFor]="thresholdMenu"
+              aria-label="Select notification milestones"
+              title="Tap to pick spending alert milestones"
+            >
+              <lucide-icon name="bell" />
+              <span class="cycle-val">{{ thresholdSummary() }}</span>
+              <lucide-icon name="chevron-down" class="cycle-hint-icon" />
+            </button>
+          </div>
         </div>
 
-        <div class="full field-group">
-          <label class="ft-label">Notify me when I've spent</label>
-          <mat-button-toggle-group
-            multiple
-            [value]="thresholds()"
-            (change)="thresholds.set($event.value)"
-            aria-label="Alert thresholds"
-            hideMultipleSelectionIndicator
-            class="wide-toggle"
-          >
-            <mat-button-toggle [value]="50">50%</mat-button-toggle>
-            <mat-button-toggle [value]="75">75%</mat-button-toggle>
-            <mat-button-toggle [value]="90">90%</mat-button-toggle>
-            <mat-button-toggle [value]="100">100%</mat-button-toggle>
-          </mat-button-toggle-group>
-          <p class="hint">Push alerts at these milestones (any 0–100 %, needs notifications on).</p>
-        </div>
+        <mat-menu
+          #thresholdMenu="matMenu"
+          class="sf-select-panel sf-multi-panel"
+          xPosition="before"
+        >
+          <div class="threshold-menu" (click)="$event.stopPropagation()">
+            @for (t of thresholdChoices; track t) {
+              <button
+                type="button"
+                mat-menu-item
+                [class.selected]="hasThreshold(t)"
+                (click)="toggleThreshold(t)"
+              >
+                <span class="sf-item-label">{{ t }}% spent</span>
+                @if (hasThreshold(t)) {
+                  <lucide-icon class="sf-check" name="check" aria-hidden="true" />
+                }
+              </button>
+            }
+          </div>
+        </mat-menu>
       </div>
     </app-overlay-shell>
   `,
   styles: [
     `
-      /* Same behaviour as the subscription dialog: fill the row, scroll only
-         when a group genuinely cannot fit (very narrow phones). */
-      .wide-toggle {
-        width: 100%;
+      .cycle-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .cycle-btn {
         display: flex;
-        overflow-x: auto;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 48px;
+        padding: 0 12px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 14px;
+        background: var(--app-input-bg);
+        color: var(--app-ink);
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          transform 120ms ease;
       }
-      .wide-toggle mat-button-toggle {
-        flex: 1 0 auto;
+      .cycle-btn:hover {
+        border-color: var(--app-ink-subtle);
       }
-      /* Swipe-to-scroll on very narrow phones, without the scrollbar strip
-         (same treatment as the categories filter bar). */
-      .wide-toggle {
-        scrollbar-width: none;
+      .cycle-btn:active {
+        transform: scale(0.98);
       }
-      .wide-toggle::-webkit-scrollbar {
-        display: none;
+      .cycle-btn.active {
+        background: var(--app-accent-soft);
+        border-color: var(--app-accent);
+      }
+      .cycle-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .cycle-btn > lucide-icon:first-child {
+        width: 16px;
+        height: 16px;
+        color: var(--app-ink-muted);
+        flex: 0 0 auto;
+      }
+      .cycle-btn.active > lucide-icon:first-child {
+        color: var(--app-accent);
+      }
+      .cycle-val {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cycle-hint-icon {
+        width: 14px;
+        height: 14px;
+        color: var(--app-ink-subtle);
+        flex: 0 0 auto;
       }
       .range-hint {
         margin: -4px 0 0;
         color: var(--app-ink-muted);
         font-size: 12px;
-      }
-      .hint {
-        margin: 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.4;
-      }
-
-      @media (max-width: 540px) {
-        /* Trim toggle padding so four options still fit on a phone.
-           !important matches the global rule in styles.scss. */
-        .wide-toggle ::ng-deep .mat-button-toggle-label-content {
-          padding: 0 10px !important;
-          font-size: 13px !important;
-        }
       }
     `,
   ],
@@ -260,8 +332,20 @@ export class BudgetDialogComponent {
   readonly thresholds = signal<number[]>(
     this.data.budget ? [...this.data.budget.thresholds] : [...BUDGET_THRESHOLDS],
   );
+  readonly thresholdChoices = [50, 75, 90, 100];
 
   readonly expenseCategoryOptions = signal<SelectOption<string>[]>([]);
+
+  readonly periodLabel = computed(() => {
+    const p = this.period();
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  });
+
+  readonly thresholdSummary = computed(() => {
+    const list = [...this.thresholds()].sort((a, b) => a - b);
+    if (list.length === 0) return 'Off';
+    return list.map((t) => `${t}%`).join(', ');
+  });
 
   constructor() {
     // Expense-kind categories only — savings are not spending.
@@ -269,7 +353,29 @@ export class BudgetDialogComponent {
       this.categoriesService
         .categories()
         .filter((c) => c.kind === 'expense')
-        .map((c) => ({ label: c.name, value: c.id, icon: iconFor(c.name) })),
+        .map((c) => ({ label: c.name, value: c.id, icon: iconFor(c.name, c.icon) })),
+    );
+  }
+
+  cycleScope(): void {
+    this.scope.set(this.scope() === 'overall' ? 'category' : 'overall');
+  }
+
+  cyclePeriod(): void {
+    const idx = PERIOD_CYCLE.indexOf(this.period());
+    const next = PERIOD_CYCLE[(idx + 1) % PERIOD_CYCLE.length];
+    this.onPeriodChange(next);
+  }
+
+  hasThreshold(value: number): boolean {
+    return this.thresholds().includes(value);
+  }
+
+  toggleThreshold(value: number): void {
+    this.thresholds.update((curr) =>
+      curr.includes(value)
+        ? curr.filter((t) => t !== value)
+        : [...curr, value].sort((a, b) => a - b),
     );
   }
 
@@ -291,12 +397,6 @@ export class BudgetDialogComponent {
       const range = this.previewRange();
       if (range) this.endDate.set(parseIsoDateLocal(range.end));
     }
-  }
-
-  toNumber(value: string | number | null): number | null {
-    if (value === '' || value == null) return null;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
   }
 
   amountValid(): boolean {

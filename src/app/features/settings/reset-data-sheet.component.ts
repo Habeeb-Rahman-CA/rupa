@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { ResetDataService, ResetGroupId } from '@core/platform/reset-data.service';
@@ -34,7 +33,6 @@ type Stage = 'select' | 'password' | 'confirm';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     MatButtonModule,
-    MatCheckboxModule,
     LucideAngularModule,
     TextFieldComponent,
     AppNoticeComponent,
@@ -62,38 +60,58 @@ type Stage = 'select' | 'password' | 'confirm';
 
         <ul class="group-list">
           @for (group of reset.groups; track group.id) {
-            <li class="group-row">
-              <div class="group-text">
-                <span class="group-name">
-                  {{ group.label }}
-                  @if (isForced(group.id)) {
-                    <span class="linked-chip">linked — required</span>
+            <li>
+              <label
+                class="group-row"
+                [class.checked]="isChecked(group.id)"
+                [class.disabled]="isForced(group.id)"
+              >
+                <div class="group-text">
+                  <span class="group-name">
+                    {{ group.label }}
+                    @if (isForced(group.id)) {
+                      <span class="linked-chip">linked — required</span>
+                    }
+                  </span>
+                  <span class="group-desc">{{ group.hint }}</span>
+                </div>
+                <input
+                  type="checkbox"
+                  class="round-check-input"
+                  [checked]="isChecked(group.id)"
+                  [disabled]="isForced(group.id)"
+                  (change)="toggle(group.id, $any($event.target).checked)"
+                  [attr.aria-label]="group.label"
+                />
+                <span class="round-check-circle" aria-hidden="true">
+                  @if (isChecked(group.id)) {
+                    <lucide-icon name="check" />
                   }
                 </span>
-                <span class="group-desc">{{ group.hint }}</span>
-              </div>
-              <mat-checkbox
-                color="primary"
-                [checked]="isChecked(group.id)"
-                [disabled]="isForced(group.id)"
-                (change)="toggle(group.id, $event.checked)"
-                [attr.aria-label]="group.label"
-              />
+              </label>
             </li>
           }
-          <li class="group-row">
-            <div class="group-text">
-              <span class="group-name">Device data</span>
-              <span class="group-desc"
-                >App lock (MPIN), theme and local preferences on this device.</span
-              >
-            </div>
-            <mat-checkbox
-              color="primary"
-              [checked]="device()"
-              (change)="device.set($event.checked)"
-              aria-label="Device data"
-            />
+          <li>
+            <label class="group-row" [class.checked]="device()">
+              <div class="group-text">
+                <span class="group-name">Device data</span>
+                <span class="group-desc"
+                  >App lock (MPIN), theme and local preferences on this device.</span
+                >
+              </div>
+              <input
+                type="checkbox"
+                class="round-check-input"
+                [checked]="device()"
+                (change)="device.set($any($event.target).checked)"
+                aria-label="Device data"
+              />
+              <span class="round-check-circle" aria-hidden="true">
+                @if (device()) {
+                  <lucide-icon name="check" />
+                }
+              </span>
+            </label>
           </li>
         </ul>
 
@@ -239,11 +257,49 @@ type Stage = 'select' | 'password' | 'confirm';
         border-top: 1px solid var(--app-hairline);
       }
       .group-row {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 10px 2px;
+        padding: 10px 4px;
         border-bottom: 1px solid var(--app-hairline);
+        cursor: pointer;
+      }
+      .group-row.disabled {
+        cursor: not-allowed;
+        opacity: 0.72;
+      }
+      .round-check-input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .round-check-circle {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        flex: 0 0 auto;
+        border: 2px solid var(--app-ink-muted);
+        border-radius: 999px;
+        background: var(--app-surface);
+        color: var(--mat-sys-on-primary);
+        box-sizing: border-box;
+        transition:
+          background-color 150ms ease,
+          border-color 150ms ease;
+      }
+      .round-check-circle lucide-icon {
+        width: 13px;
+        height: 13px;
+      }
+      .group-row.checked .round-check-circle {
+        border-color: var(--app-ink-dark);
+        background: var(--app-ink-dark);
+      }
+      .group-row:has(.round-check-input:focus-visible) .round-check-circle {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
       }
       .group-text {
         display: flex;

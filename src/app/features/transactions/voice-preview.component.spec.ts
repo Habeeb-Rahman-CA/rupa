@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 
 import { VoicePreviewComponent, VoicePreviewData } from './voice-preview.component';
 import { VoiceEntry } from '@core/ai/voice-expense-parser.service';
@@ -22,8 +22,8 @@ describe('VoicePreviewComponent category mapping', () => {
     const data: VoicePreviewData = { rawText: text, entries, categories };
     TestBed.configureTestingModule({
       providers: [
-        { provide: MatDialogRef, useValue: { close: () => undefined } },
-        { provide: MAT_DIALOG_DATA, useValue: data },
+        { provide: MatBottomSheetRef, useValue: { dismiss: () => undefined } },
+        { provide: MAT_BOTTOM_SHEET_DATA, useValue: data },
         {
           provide: BankAccountsService,
           useValue: { bankAccounts: () => [], primaryAccount: () => null },
@@ -94,8 +94,11 @@ describe('VoicePreviewComponent payment mode', () => {
     let closed: VoiceEntry[] | null | undefined;
     TestBed.configureTestingModule({
       providers: [
-        { provide: MatDialogRef, useValue: { close: (v: VoiceEntry[] | null) => (closed = v) } },
-        { provide: MAT_DIALOG_DATA, useValue: data },
+        {
+          provide: MatBottomSheetRef,
+          useValue: { dismiss: (v: VoiceEntry[] | null) => (closed = v) },
+        },
+        { provide: MAT_BOTTOM_SHEET_DATA, useValue: data },
         {
           provide: BankAccountsService,
           useValue: {

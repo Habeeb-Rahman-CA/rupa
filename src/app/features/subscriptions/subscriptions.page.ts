@@ -9,6 +9,7 @@ import {
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LucideAngularModule } from 'lucide-angular';
 
@@ -23,6 +24,7 @@ import { ApplicationFeaturesService } from '@core/platform/application-features.
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state.component';
 import { todayIso } from '@shared/utils/budget-utils';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
@@ -39,11 +41,13 @@ import { OverlayService } from '@core/ui/overlay.service';
   imports: [
     DatePipe,
     MatButtonModule,
+    MatMenuModule,
     MatTooltipModule,
     LucideAngularModule,
     PageHeaderComponent,
     AppSectionTabsComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
   ],
@@ -180,10 +184,10 @@ import { OverlayService } from '@core/ui/overlay.service';
                   </span>
                 </div>
 
-                @if (subscription.notes) {
-                  <p class="pass-notes" [title]="subscription.notes">
+                @if (displayNotes(subscription); as note) {
+                  <p class="pass-notes" [title]="note">
                     <lucide-icon name="sticky-note" />
-                    <span>{{ subscription.notes }}</span>
+                    <span>{{ note }}</span>
                   </p>
                 }
 
@@ -206,29 +210,55 @@ import { OverlayService } from '@core/ui/overlay.service';
                     <button
                       mat-icon-button
                       type="button"
-                      (click)="openEdit(subscription)"
-                      matTooltip="Edit subscription"
-                      aria-label="Edit subscription"
+                      [matMenuTriggerFor]="statusMenu"
+                      [matMenuTriggerData]="{ subscription }"
+                      matTooltip="Change status"
+                      aria-label="Change subscription status"
                     >
-                      <lucide-icon name="pencil" />
+                      <lucide-icon name="refresh-cw" />
                     </button>
 
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="danger-button"
-                      (click)="confirmDelete(subscription)"
-                      matTooltip="Delete subscription"
-                      aria-label="Delete subscription"
-                    >
-                      <lucide-icon name="trash-2" />
-                    </button>
+                    <app-icon-action
+                      icon="pencil"
+                      tone="on-card"
+                      size="md"
+                      tooltip="Edit subscription"
+                      ariaLabel="Edit subscription"
+                      (clicked)="openEdit(subscription)"
+                    />
+
+                    <app-icon-action
+                      icon="trash-2"
+                      tone="on-card"
+                      size="md"
+                      tooltip="Delete subscription"
+                      ariaLabel="Delete subscription"
+                      (clicked)="confirmDelete(subscription)"
+                    />
                   </div>
                 </div>
               </div>
             </article>
           }
         </section>
+
+        <mat-menu #statusMenu="matMenu" class="sf-select-panel" xPosition="before">
+          <ng-template matMenuContent let-subscription="subscription">
+            @for (opt of statusOptions; track opt.value) {
+              <button
+                mat-menu-item
+                type="button"
+                [class.selected]="statusFor(subscription) === opt.value"
+                (click)="setStatus(subscription, opt.value)"
+              >
+                <span class="sf-item-label">{{ opt.label }}</span>
+                @if (statusFor(subscription) === opt.value) {
+                  <lucide-icon class="sf-check" name="check" aria-hidden="true" />
+                }
+              </button>
+            }
+          </ng-template>
+        </mat-menu>
 
         @if (payments().length > 0) {
           <section class="history-section">
@@ -376,6 +406,7 @@ import { OverlayService } from '@core/ui/overlay.service';
         margin-bottom: 24px;
       }
       .sub-card-wrapper {
+        position: relative;
         display: flex;
         flex-direction: column;
         border-radius: 22px;
@@ -833,7 +864,18 @@ export class SubscriptionsPage {
     return `${(subscription.category || 'SERVICE').toUpperCase()} · ${cycle}`;
   }
 
+  displayNotes(subscription: Subscription): string | null {
+    const raw = subscription.notes?.trim();
+    if (!raw || raw.startsWith('icon:')) return null;
+    return raw;
+  }
+
   getIconName(subscription: Subscription): string {
+    const raw = subscription.notes?.trim();
+    if (raw?.startsWith('icon:')) {
+      const custom = raw.slice(5).trim();
+      if (custom) return custom;
+    }
     const theme = this.getTheme(subscription);
     const n = (subscription.name || '').toLowerCase();
     if (n.includes('claude') || n.includes('anthropic')) return 'sparkles';
@@ -885,6 +927,26 @@ export class SubscriptionsPage {
 
   renew(subscription: Subscription): void {
     this.sheets.openRenewSubscription(subscription);
+  }
+
+  readonly statusOptions: Array<{ value: SubscriptionStatus; label: string }> = [
+    { value: 'active', label: 'Active' },
+    { value: 'paused', label: 'Paused' },
+    { value: 'cancelled', label: 'Cancelled' },
+    { value: 'expired', label: 'Expired' },
+  ];
+
+  async setStatus(subscription: Subscription, next: SubscriptionStatus): Promise<void> {
+    if (this.statusFor(subscription) === next) return;
+    try {
+      await this.subscriptionsService.update(subscription.id, {
+        status: next,
+        cancelled_on: next === 'cancelled' ? todayIso() : null,
+      });
+      this.toast.success(`Status changed to ${this.statusLabel(next)}.`);
+    } catch (error: unknown) {
+      this.toast.error(error, 'Couldn’t update subscription status.');
+    }
   }
 
   async togglePaused(subscription: Subscription): Promise<void> {

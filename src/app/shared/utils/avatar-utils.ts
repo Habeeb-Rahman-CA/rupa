@@ -1,19 +1,30 @@
-import { APP_COLORS } from '@core/config/colors';
+import { AVATAR_PALETTE, ColorShade } from '@core/config/palettes';
+
+export { AVATAR_PALETTE };
+export type AvatarPaletteOption = ColorShade;
+
+const GRADIENT_BY_HEX = new Map(AVATAR_PALETTE.map((p) => [p.id.toLowerCase(), p.gradient]));
 
 /**
- * Central avatar and string formatting utilities.
+ * Resolves a stored hex colour into its curated minimalist gradient when it
+ * belongs to `AVATAR_PALETTE`, or returns the raw colour for legacy hex values.
  */
+export function resolveAvatarBackground(color: string | null | undefined): string {
+  const trimmed = (color || '').trim();
+  if (!trimmed) return '';
+  return GRADIENT_BY_HEX.get(trimmed.toLowerCase()) ?? trimmed;
+}
 
 /**
- * Generates a deterministic background color based on string input (e.g. person name).
+ * Generates a deterministic avatar hex ID based on string input (e.g. person name).
  */
 export function getAvatarColor(name: string): string {
-  if (!name) return APP_COLORS.inkMuted;
+  if (!name) return AVATAR_PALETTE[0].id;
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) & 0xffffffff;
   }
-  return APP_COLORS.category[Math.abs(hash) % APP_COLORS.category.length];
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length].id;
 }
 
 /**

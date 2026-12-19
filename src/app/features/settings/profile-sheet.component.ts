@@ -1,17 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
+import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '@core/platform/auth.service';
 import { getErrorMessage } from '@shared/utils/error-utils';
-import { getAvatarColor, getInitial } from '@shared/utils/avatar-utils';
+import { AVATAR_PALETTE, getInitial } from '@shared/utils/avatar-utils';
 import { TextFieldComponent } from '@shared/forms/text-field.component';
 import { ToastService } from '@core/ui/toast.service';
 import { AppNoticeComponent } from '@shared/ui/app-notice.component';
 import { AppAvatarComponent } from '@shared/ui/app-avatar.component';
-import {
-  ThemePickerFieldComponent,
-  ThemeSwatchOption,
-} from '@shared/forms/theme-picker-field.component';
 import { OverlayShellComponent } from '@shared/overlays/overlay-shell.component';
 
 export interface ProfileDialogData {
@@ -27,10 +24,10 @@ export type AvatarStyle = 'initials' | 'color';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    LucideAngularModule,
     TextFieldComponent,
     AppNoticeComponent,
     AppAvatarComponent,
-    ThemePickerFieldComponent,
     OverlayShellComponent,
   ],
   template: `
@@ -41,6 +38,7 @@ export type AvatarStyle = 'initials' | 'color';
       maxWidth="420px"
       primaryLabel="Save"
       [loading]="busy()"
+      [primaryDisabled]="!name().trim()"
       (cancelClick)="ref.dismiss(false)"
       (primaryClick)="save()"
     >
@@ -48,6 +46,27 @@ export type AvatarStyle = 'initials' | 'color';
         <app-notice type="error" icon="alert-circle" [message]="err" />
       }
 
+      <!-- Live Profile Preview First -->
+      <div class="profile-preview">
+        <div class="avatar-edit-wrap">
+          <app-avatar [name]="name()" [color]="avatarColor()" [initials]="initials()" [size]="68" />
+          <button
+            type="button"
+            class="avatar-color-btn"
+            (click)="cycleColor()"
+            [attr.aria-label]="'Change avatar colour: ' + currentColorName()"
+            [title]="'Colour: ' + currentColorName() + ' — tap to change'"
+          >
+            <lucide-icon name="palette" />
+          </button>
+        </div>
+        <div class="preview-meta">
+          <strong class="preview-name">{{ name().trim() || 'Your name' }}</strong>
+          <span class="preview-email">{{ data.email }}</span>
+        </div>
+      </div>
+
+      <!-- Display Name Input -->
       <div class="field-group">
         <app-text-field
           label="Display name"
@@ -61,34 +80,83 @@ export type AvatarStyle = 'initials' | 'color';
         />
         <p class="hint">Shown across the app and in notifications.</p>
       </div>
-
-      <div class="field-group">
-        <app-theme-picker-field
-          label="Avatar colour"
-          [options]="avatarColorOptions"
-          [value]="avatarColor()"
-          (valueChange)="avatarColor.set($event)"
-        />
-        <p class="hint">Applied to your avatar circle.</p>
-      </div>
-
-      <app-avatar [name]="name()" [color]="avatarColor()" [initials]="initials()" />
-      <p class="preview-label">Preview</p>
     </app-overlay-shell>
   `,
   styles: [
     `
+      .profile-preview {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 14px 16px;
+        margin-bottom: 6px;
+        border: 1px solid var(--app-hairline);
+        border-radius: 16px;
+        background: var(--app-input-bg);
+      }
+      .avatar-edit-wrap {
+        position: relative;
+        flex: 0 0 auto;
+      }
+      .avatar-color-btn {
+        position: absolute;
+        right: -4px;
+        bottom: -4px;
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 2px solid var(--app-surface);
+        border-radius: 999px;
+        background: var(--app-ink-dark);
+        color: var(--mat-sys-on-primary);
+        cursor: pointer;
+        box-shadow: var(--app-shadow-sm);
+        transition: transform 140ms ease;
+      }
+      .avatar-color-btn lucide-icon {
+        width: 14px;
+        height: 14px;
+      }
+      .avatar-color-btn:active {
+        transform: scale(0.92);
+      }
+      .avatar-color-btn:focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: 2px;
+      }
+      .preview-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .preview-name {
+        color: var(--app-ink);
+        font-size: 16px;
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .preview-email {
+        color: var(--app-ink-muted);
+        font-size: 12.5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .preview-hint {
+        margin-top: 2px;
+        color: var(--app-ink-subtle);
+        font-size: 11px;
+      }
       .hint {
         margin: 8px 0 0;
         color: var(--app-ink-muted);
         font-size: 12px;
         line-height: 1.45;
-      }
-
-      .preview-label {
-        margin: 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
       }
     `,
   ],
@@ -105,16 +173,17 @@ export class ProfileDialogComponent {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
 
-  readonly avatarColorOptions: ThemeSwatchOption[] = [
-    { id: '#ef4444', name: 'Red', background: '#ef4444' },
-    { id: '#f97316', name: 'Orange', background: '#f97316' },
-    { id: '#f59e0b', name: 'Amber', background: '#f59e0b' },
-    { id: '#22c55e', name: 'Green', background: '#22c55e' },
-    { id: '#14b8a6', name: 'Teal', background: '#14b8a6' },
-    { id: '#ec4899', name: 'Pink', background: '#ec4899' },
-  ];
+  readonly avatarColors = AVATAR_PALETTE;
 
   readonly initials = computed(() => getInitial(this.name()));
+  readonly currentColorName = computed(
+    () => this.avatarColors.find((c) => c.id === this.avatarColor())?.name ?? 'Custom',
+  );
+
+  cycleColor(): void {
+    const idx = this.avatarColors.findIndex((c) => c.id === this.avatarColor());
+    this.avatarColor.set(this.avatarColors[(idx + 1) % this.avatarColors.length].id);
+  }
 
   async save(): Promise<void> {
     if (this.busy()) return;

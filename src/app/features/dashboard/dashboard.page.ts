@@ -31,7 +31,7 @@ import {
   isSavingsCategory,
 } from '@core/models/domain.models';
 import { AppSheetsService } from '@core/ui/app-sheets.service';
-import { getCategoryColor, getCategoryIcon } from '@shared/utils/category-utils';
+import { getCategoryIcon, getCategoryTileBackground } from '@shared/utils/category-utils';
 import { txOriginBadge } from '@shared/utils/transaction-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
 import { AppSettingsService } from '@core/platform/app-settings.service';
@@ -40,6 +40,7 @@ import { ApplicationFeaturesService } from '@core/platform/application-features.
 interface CategorySpend {
   id: string;
   name: string;
+  icon?: string | null;
   amount: number;
 }
 
@@ -254,7 +255,7 @@ type Range = 'week' | 'month' | 'year';
         @for (c of topCategories(); track c.id) {
           <div class="tile">
             <div class="tile-icon" [style.background]="tileColor(c.name)">
-              <lucide-icon [name]="iconFor(c.name)" />
+              <lucide-icon [name]="iconFor(c.name, c.icon)" />
             </div>
             <div class="tile-name">{{ c.name }}</div>
             <div class="tile-amount money-negative">
@@ -422,9 +423,6 @@ type Range = 'week' | 'month' | 'year';
       .refresh-icon {
         width: 16px;
         height: 16px;
-      }
-      .refresh-icon.spin {
-        animation: app-spin 1s linear infinite;
       }
 
       .chart-wrap {
@@ -857,14 +855,14 @@ export class DashboardPage {
               ? 'arrow-left-right'
               : t.source === 'wallet_spend'
                 ? 'wallet'
-                : getCategoryIcon(label),
+                : getCategoryIcon(label, cat?.icon),
           color: categoryDeleted
             ? 'var(--app-ink-muted)'
             : isTransfer
               ? 'var(--app-accent)'
               : t.source === 'wallet_spend'
                 ? 'var(--app-ink-muted)'
-                : getCategoryColor(label),
+                : getCategoryTileBackground(label),
         };
       });
   });
@@ -1061,6 +1059,7 @@ export class DashboardPage {
           id === '__wallet_spending__'
             ? 'Wallet spending'
             : (catMap.get(id)?.name ?? 'Uncategorized'),
+        icon: id === '__wallet_spending__' ? 'wallet' : (catMap.get(id)?.icon ?? null),
         amount,
       }))
       .sort((a, b) => b.amount - a.amount)
@@ -1082,7 +1081,7 @@ export class DashboardPage {
   }
 
   readonly iconFor = getCategoryIcon;
-  readonly tileColor = getCategoryColor;
+  readonly tileColor = getCategoryTileBackground;
 
   // -------- chart bucketing helpers ----------------------------------------
 

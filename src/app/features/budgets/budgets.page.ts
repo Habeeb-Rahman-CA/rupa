@@ -15,7 +15,9 @@ import { LucideAngularModule } from 'lucide-angular';
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { AppSectionHeadingComponent } from '@shared/ui/app-section-heading.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
+import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { HistoryListComponent } from '@shared/lists/history-list.component';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { BudgetDialogComponent } from './budget-sheet.component';
@@ -27,15 +29,6 @@ import { colorFor, iconFor } from '@shared/utils/category-utils';
 
 import { ToastService } from '@core/ui/toast.service';
 import { OverlayService } from '@core/ui/overlay.service';
-import { toIsoDate } from '@shared/utils/date-utils';
-
-/** First → last day of a calendar month, as local date-only strings. */
-function monthRange(year: number, month: number): { start: string; end: string } {
-  return {
-    start: toIsoDate(new Date(year, month, 1)),
-    end: toIsoDate(new Date(year, month + 1, 0)),
-  };
-}
 
 @Component({
   selector: 'app-budgets-page',
@@ -48,7 +41,9 @@ function monthRange(year: number, month: number): { start: string; end: string }
     PageHeaderComponent,
     AppSectionHeadingComponent,
     EmptyStateComponent,
+    IconActionButtonComponent,
     LoadingStateComponent,
+    HistoryListComponent,
     SignedMoneyPipe,
   ],
   template: `
@@ -84,114 +79,112 @@ function monthRange(year: number, month: number): { start: string; end: string }
         }
 
         @if (activeRows().length > 0) {
-          <section class="app-card budget-card" aria-label="Budget overview">
-            <app-section-heading eyebrow="Current budgets" title="Overall usage">
-              <span class="figure-pct" [attr.data-tone]="overview().tone"
-                >{{ overview().percent }}%</span
-              >
+          <section class="app-card budget-card" aria-label="Current budgets">
+            <app-section-heading eyebrow="In progress" title="Current budgets">
+              <span class="figure-pct" [attr.data-tone]="overview().tone">
+                {{ overview().percent }}%
+              </span>
             </app-section-heading>
 
-            <div class="overview-figures">
-              <span class="overview-spent">{{ overview().spent | signedMoney }}</span>
-              <span class="overview-limit">of {{ overview().limit | signedMoney }}</span>
-            </div>
-
-            <div class="progress-track">
-              <div
-                class="progress-fill"
-                [attr.data-tone]="overview().tone"
-                [style.width.%]="barWidth(overview().percent)"
-              ></div>
-            </div>
-
-            <p class="overview-foot">
-              @if (overview().remaining >= 0) {
-                {{ overview().remaining | signedMoney }} left to spend
-              } @else {
-                <span class="overspend-text">
-                  <lucide-icon name="alert-circle" />
-                  Overspent by {{ -overview().remaining | signedMoney }}
-                </span>
-              }
-            </p>
-          </section>
-        }
-
-        @if (activeRows().length > 0) {
-          <section class="app-card budget-card" aria-label="Current budgets">
-            <app-section-heading eyebrow="In progress" title="Current budgets" icon="gauge" />
-
-            @for (row of activeRows(); track row.budget.id) {
-              <div class="budget-item" [class.over]="row.tone === 'over'">
-                <div class="item-head">
-                  <div
-                    class="item-icon"
-                    [style.color]="itemIcon(row).color"
-                    [style.background]="itemIcon(row).bg"
-                  >
-                    <lucide-icon [name]="itemIcon(row).name" />
-                  </div>
-                  <div class="item-title">
-                    <span class="item-name">{{ row.budget.name }}</span>
-                    <span class="item-meta">
-                      {{ row.budget.start_date | date: 'MMM d' }} –
-                      {{ row.budget.end_date | date: 'MMM d, y' }}
-                      @if (row.budget.recurring) {
-                        · repeats
-                      }
-                    </span>
-                  </div>
-                  <div class="item-actions">
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-btn"
-                      aria-label="Edit budget"
-                      (click)="openEdit(row.budget)"
-                    >
-                      <lucide-icon name="pencil" />
-                    </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-btn danger"
-                      aria-label="Delete budget"
-                      (click)="confirmDelete(row.budget)"
-                    >
-                      <lucide-icon name="trash-2" />
-                    </button>
-                  </div>
-                </div>
-
-                <div class="item-figures">
-                  <span class="figure-spent">{{ row.spent | signedMoney }}</span>
-                  <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
-                  <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
-                </div>
-
-                <div class="progress-track">
-                  <div
-                    class="progress-fill"
-                    [attr.data-tone]="row.tone"
-                    [style.width.%]="barWidth(row.percent)"
-                  ></div>
-                </div>
-
-                <div class="item-foot">
-                  @if (row.remaining >= 0) {
-                    <span>{{ row.remaining | signedMoney }} left</span>
-                  } @else {
-                    <span class="overspend-text">
-                      <lucide-icon name="alert-circle" />
-                      Overspent by {{ -row.remaining | signedMoney }}
-                    </span>
-                  }
-                  @if (row.tone === 'warning') {
-                    <span class="warn-text">Getting close to the limit</span>
-                  }
-                </div>
+            <div class="main-summary">
+              <div class="main-summary-figures">
+                <strong class="main-spent">{{ overview().spent | signedMoney }}</strong>
+                <span class="main-limit">of {{ overview().limit | signedMoney }}</span>
               </div>
-            }
+
+              <div class="progress-track">
+                <div
+                  class="progress-fill"
+                  [attr.data-tone]="overview().tone"
+                  [style.width.%]="barWidth(overview().percent)"
+                ></div>
+              </div>
+
+              <div class="main-summary-foot">
+                @if (overview().remaining >= 0) {
+                  <span>{{ overview().remaining | signedMoney }} left to spend</span>
+                } @else {
+                  <span class="overspend-text">
+                    <lucide-icon name="alert-circle" />
+                    Overspent by {{ -overview().remaining | signedMoney }}
+                  </span>
+                }
+                <span class="main-count">
+                  {{ activeRows().length }} active budget{{ activeRows().length === 1 ? '' : 's' }}
+                </span>
+              </div>
+            </div>
+
+            <app-history-list
+              heading="Budget entries"
+              [count]="activeRows().length"
+              [collapsible]="true"
+            >
+              @for (row of activeRows(); track row.budget.id) {
+                <li class="budget-item" [class.over]="row.tone === 'over'">
+                  <div class="item-head">
+                    <div
+                      class="item-icon"
+                      [style.color]="itemIcon(row).color"
+                      [style.background]="itemIcon(row).bg"
+                    >
+                      <lucide-icon [name]="itemIcon(row).name" />
+                    </div>
+                    <div class="item-title">
+                      <span class="item-name">{{ row.budget.name }}</span>
+                      <span class="item-meta">
+                        {{ row.budget.start_date | date: 'MMM d' }} –
+                        {{ row.budget.end_date | date: 'MMM d, y' }}
+                        @if (row.budget.recurring) {
+                          · repeats
+                        }
+                      </span>
+                    </div>
+                    <div class="item-actions">
+                      <app-icon-action
+                        icon="pencil"
+                        ariaLabel="Edit budget"
+                        (clicked)="openEdit(row.budget)"
+                      />
+                      <app-icon-action
+                        icon="trash-2"
+                        tone="danger"
+                        ariaLabel="Delete budget"
+                        (clicked)="confirmDelete(row.budget)"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="item-figures">
+                    <span class="figure-spent">{{ row.spent | signedMoney }}</span>
+                    <span class="figure-limit">of {{ row.budget.amount | signedMoney }}</span>
+                    <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
+                  </div>
+
+                  <div class="progress-track">
+                    <div
+                      class="progress-fill"
+                      [attr.data-tone]="row.tone"
+                      [style.width.%]="barWidth(row.percent)"
+                    ></div>
+                  </div>
+
+                  <div class="item-foot">
+                    @if (row.remaining >= 0) {
+                      <span>{{ row.remaining | signedMoney }} left</span>
+                    } @else {
+                      <span class="overspend-text">
+                        <lucide-icon name="alert-circle" />
+                        Overspent by {{ -row.remaining | signedMoney }}
+                      </span>
+                    }
+                    @if (row.tone === 'warning') {
+                      <span class="warn-text">Getting close to the limit</span>
+                    }
+                  </div>
+                </li>
+              }
+            </app-history-list>
           </section>
         }
 
@@ -220,24 +213,17 @@ function monthRange(year: number, month: number): { start: string; end: string }
                     </span>
                   </div>
                   <div class="item-actions">
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-btn"
-                      aria-label="Edit budget"
-                      (click)="openEdit(row.budget)"
-                    >
-                      <lucide-icon name="pencil" />
-                    </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-btn danger"
-                      aria-label="Delete budget"
-                      (click)="confirmDelete(row.budget)"
-                    >
-                      <lucide-icon name="trash-2" />
-                    </button>
+                    <app-icon-action
+                      icon="pencil"
+                      ariaLabel="Edit budget"
+                      (clicked)="openEdit(row.budget)"
+                    />
+                    <app-icon-action
+                      icon="trash-2"
+                      tone="danger"
+                      ariaLabel="Delete budget"
+                      (clicked)="confirmDelete(row.budget)"
+                    />
                   </div>
                 </div>
 
@@ -263,30 +249,6 @@ function monthRange(year: number, month: number): { start: string; end: string }
           </section>
         }
 
-        <!-- Monthly comparison -------------------------------------------- -->
-        <section class="app-card budget-card" aria-label="Monthly spending comparison">
-          <app-section-heading eyebrow="Comparison" title="Monthly spending" icon="trending-up" />
-
-          @for (month of monthCompare().months; track month.label) {
-            <div class="cmp-row">
-              <span class="cmp-label">{{ month.label }}</span>
-              <div class="cmp-track">
-                <div class="cmp-fill" [style.width.%]="month.width"></div>
-              </div>
-              <span class="cmp-value">{{ month.spent | signedMoney }}</span>
-            </div>
-          }
-
-          @let delta = monthCompare().delta;
-          @if (delta !== null) {
-            <p class="cmp-delta" [class.up]="delta > 0" [class.down]="delta < 0">
-              {{ delta > 0 ? '+' : '' }}{{ delta }}% vs last month
-            </p>
-          } @else {
-            <p class="cmp-delta">No spending recorded last month.</p>
-          }
-        </section>
-
         <!-- History --------------------------------------------------------- -->
         @if (historyRows().length > 0) {
           <section class="app-card budget-card" aria-label="Budget history">
@@ -310,24 +272,17 @@ function monthRange(year: number, month: number): { start: string; end: string }
                 </div>
                 <div class="history-end">
                   <span class="figure-pct" [attr.data-tone]="row.tone">{{ row.percent }}%</span>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn"
-                    aria-label="Edit budget"
-                    (click)="openEdit(row.budget)"
-                  >
-                    <lucide-icon name="pencil" />
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="row-btn danger"
-                    aria-label="Delete budget"
-                    (click)="confirmDelete(row.budget)"
-                  >
-                    <lucide-icon name="trash-2" />
-                  </button>
+                  <app-icon-action
+                    icon="pencil"
+                    ariaLabel="Edit budget"
+                    (clicked)="openEdit(row.budget)"
+                  />
+                  <app-icon-action
+                    icon="trash-2"
+                    tone="danger"
+                    ariaLabel="Delete budget"
+                    (clicked)="confirmDelete(row.budget)"
+                  />
                 </div>
               </div>
             }
@@ -344,8 +299,8 @@ function monthRange(year: number, month: number): { start: string; end: string }
   `,
   styles: [
     `
-      .budget-card + .budget-card {
-        margin-top: 16px;
+      .budget-card {
+        margin-bottom: 16px;
       }
 
       .over-banner {
@@ -366,29 +321,42 @@ function monthRange(year: number, month: number): { start: string; end: string }
         flex: 0 0 auto;
       }
 
-      /* ------------------------------------------------------------ overview */
-      .overview-figures {
+      /* -------------------------------------------------------- main summary */
+      .main-summary-figures {
         display: flex;
         align-items: baseline;
         gap: 7px;
         margin-bottom: 12px;
       }
-      .overview-spent {
+      .main-spent {
         color: var(--app-ink);
         font-size: 26px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-        letter-spacing: -0.01em;
+        letter-spacing: -0.02em;
       }
-      .overview-limit {
+      .main-limit {
         color: var(--app-ink-muted);
         font-size: 13px;
         font-variant-numeric: tabular-nums;
       }
-      .overview-foot {
-        margin: 10px 0 0;
+      .main-summary-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
         color: var(--app-ink-muted);
         font-size: 12.5px;
+      }
+      .main-count {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--app-ink-subtle);
+      }
+      .budget-item:first-child {
+        border-top: 0;
+        padding-top: 8px;
       }
 
       /* ------------------------------------------------------- progress bar */
@@ -462,22 +430,9 @@ function monthRange(year: number, month: number): { start: string; end: string }
       }
       .item-actions {
         display: flex;
-        gap: 2px;
+        align-items: center;
+        gap: 6px;
         flex: 0 0 auto;
-      }
-
-      .row-btn {
-        width: 32px;
-        height: 32px;
-        padding: 0;
-        color: var(--app-ink-subtle);
-      }
-      .row-btn lucide-icon {
-        width: 15px;
-        height: 15px;
-      }
-      .row-btn.danger:hover {
-        color: var(--app-negative);
       }
 
       .item-figures {
@@ -544,58 +499,6 @@ function monthRange(year: number, month: number): { start: string; end: string }
       .warn-text {
         color: #b45309;
         font-weight: 600;
-      }
-
-      /* ----------------------------------------------------- monthly compare */
-      .cmp-row {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 7px 0;
-      }
-      .cmp-label {
-        width: 76px;
-        flex: 0 0 auto;
-        color: var(--app-ink);
-        font-size: 12.5px;
-        font-weight: 600;
-      }
-      .cmp-track {
-        flex: 1 1 auto;
-        height: 8px;
-        border-radius: 999px;
-        background: var(--app-input-bg);
-        overflow: hidden;
-      }
-      .cmp-fill {
-        height: 100%;
-        border-radius: 999px;
-        background: var(--app-accent);
-        transition: width 0.35s ease;
-      }
-      .cmp-row:last-of-type .cmp-fill {
-        background: var(--app-ink-subtle);
-      }
-      .cmp-value {
-        width: 78px;
-        flex: 0 0 auto;
-        text-align: right;
-        color: var(--app-ink);
-        font-size: 12.5px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-      }
-      .cmp-delta {
-        margin: 10px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12.5px;
-        font-weight: 600;
-      }
-      .cmp-delta.up {
-        color: var(--app-negative);
-      }
-      .cmp-delta.down {
-        color: var(--app-positive);
       }
 
       /* ------------------------------------------------------------- history */
@@ -702,29 +605,6 @@ export class BudgetsPage {
     });
   }
 
-  /** Spending this calendar month vs the previous one (same accounting rules). */
-  readonly monthCompare = computed(() => {
-    const now = new Date();
-    const current = monthRange(now.getFullYear(), now.getMonth());
-    const previous = monthRange(
-      now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear(),
-      now.getMonth() === 0 ? 11 : now.getMonth() - 1,
-    );
-
-    const spent = this.budgetsService.spentIn(current.start, current.end);
-    const prevSpent = this.budgetsService.spentIn(previous.start, previous.end);
-    const max = Math.max(spent, prevSpent, 1);
-    const delta = prevSpent > 0 ? Math.round(((spent - prevSpent) / prevSpent) * 100) : null;
-
-    return {
-      months: [
-        { label: 'This month', spent, width: (spent / max) * 100 },
-        { label: 'Last month', spent: prevSpent, width: (prevSpent / max) * 100 },
-      ],
-      delta,
-    };
-  });
-
   barWidth(percent: number): number {
     return Math.min(Math.max(percent, 0), 100);
   }
@@ -733,7 +613,7 @@ export class BudgetsPage {
     const category = this.categoryFor(row.budget);
     if (category) {
       const color = colorFor(category.name);
-      return { name: iconFor(category.name), color, bg: `${color}1f` };
+      return { name: iconFor(category.name, category.icon), color, bg: `${color}1f` };
     }
     return { name: 'wallet', color: 'var(--app-accent)', bg: 'var(--app-accent-soft)' };
   }

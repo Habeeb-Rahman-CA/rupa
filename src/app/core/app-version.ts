@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.4.1';
+export const APP_VERSION = '1.4.2';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Polished screens and smoother experience',
-    body: 'Refined visual consistency across sign-in, settings, cards, wallets, and transfers, along with under-the-hood improvements for a faster, more reliable app.',
+    title: 'Interactive Cards & Wallets',
+    body: 'Tap any bank card or wallet to flip it over for quick edit and delete options, enjoy a cleaner balance-first card design, and customize card, wallet, and subscription details right on the preview.',
+  },
+  {
+    title: 'Custom Category Icons & Modern Colors',
+    body: 'Pick from 20 icons and a fresh color palette for your categories and profile avatar, with your avatar now shown in the top bar.',
+  },
+  {
+    title: 'Smoother Animations & Cleaner Controls',
+    body: 'Added a smooth light/dark theme transition, slide-up sheets, refreshed dropdowns and date pickers, collapsible history lists, and a cleaner voice entry preview.',
+  },
+  {
+    title: 'Fixes & Reliability',
+    body: 'Fixed voice recording controls and live recording wave, loading indicators across the app, and added the ability to delete empty wallets.',
   },
 ];

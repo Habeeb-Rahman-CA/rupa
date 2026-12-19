@@ -16,6 +16,7 @@
   width: min(100vw, 520px) !important;
   padding-top: 12px !important;
   padding-bottom: env(safe-area-inset-bottom) !important;
+  animation: rupa-sheet-slide-up 320ms var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
 
   // Small drag handle at the top.
   // Decorative only — sheets rendering a real, draggable `.sheet-handle`
@@ -165,6 +166,159 @@
   }
 }
 
+// Floating select dropdown panel used by `<app-select-field>`
+.mat-mdc-menu-panel.sf-select-panel {
+  margin-top: 6px !important;
+  margin-bottom: 6px !important;
+  border-radius: 16px !important;
+  padding: 6px !important;
+  min-width: 180px !important;
+  max-width: calc(100vw - 24px) !important;
+  background: var(--app-surface) !important;
+  border: 1px solid var(--app-hairline) !important;
+  box-shadow: var(--app-shadow-lg) !important;
+  overflow: hidden !important;
+
+  .sf-menu-inner {
+    max-width: 100%;
+    box-sizing: border-box;
+    max-height: 264px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-menu-inner::-webkit-scrollbar {
+    width: 5px;
+  }
+  .sf-menu-inner::-webkit-scrollbar-thumb {
+    background: var(--app-hairline);
+    border-radius: 999px;
+  }
+  .mat-mdc-menu-item {
+    width: 100% !important;
+    min-height: 42px !important;
+    padding: 0 11px !important;
+    border-radius: 10px !important;
+    box-sizing: border-box !important;
+  }
+  &.sf-multi-panel .mat-mdc-menu-item {
+    min-height: 36px !important;
+    margin: 5px 0 !important;
+
+    &:first-child {
+      margin-top: 0 !important;
+    }
+    &:last-child {
+      margin-bottom: 0 !important;
+    }
+  }
+  .mat-mdc-menu-item-text {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .sf-item-icon {
+    width: 17px !important;
+    height: 17px !important;
+    margin-right: 0 !important;
+    color: var(--app-ink-muted);
+    flex: 0 0 auto;
+  }
+  .sf-item-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-check {
+    width: 16px !important;
+    height: 16px !important;
+    margin-right: 0 !important;
+    margin-left: auto;
+    color: var(--app-accent) !important;
+    flex: 0 0 auto;
+  }
+  .mat-mdc-menu-item.selected {
+    background: var(--app-accent-soft) !important;
+    color: var(--app-accent) !important;
+    .sf-item-label {
+      font-weight: 600;
+    }
+    .sf-item-icon {
+      color: var(--app-accent) !important;
+    }
+  }
+}
+
+// Compact Month/Year expiry picker menu used on the live bank card preview
+.mat-mdc-menu-panel.expiry-picker-panel {
+  width: 248px !important;
+  min-width: 248px !important;
+  padding: 10px !important;
+
+  .expiry-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .expiry-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--app-ink-muted);
+    padding: 0 2px;
+  }
+  .expiry-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .expiry-cell,
+  .expiry-cell.mat-mdc-menu-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    border: 1px solid var(--app-hairline) !important;
+    border-radius: 9px !important;
+    background: var(--app-input-bg) !important;
+    color: var(--app-ink) !important;
+    font: inherit !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-color 140ms ease;
+
+    .mat-mdc-menu-item-text {
+      justify-content: center !important;
+    }
+    &:hover {
+      background: var(--app-hairline) !important;
+    }
+    &.active {
+      background: var(--app-ink-dark) !important;
+      border-color: var(--app-ink-dark) !important;
+      color: var(--mat-sys-on-primary) !important;
+    }
+  }
+}
+
 // ---------- Select panel (native mat-select — mostly unused now) ------------
 .mat-mdc-select-panel {
   border-radius: var(--app-radius-md) !important;
@@ -179,56 +333,150 @@
 
 // ---------- Datepicker calendar popup ---------------------------------------
 .mat-datepicker-content {
-  border-radius: var(--app-radius-lg) !important;
-  box-shadow: var(--app-shadow-lg) !important;
+  margin-top: 8px !important;
+  border-radius: 20px !important;
+  box-shadow:
+    0 18px 42px rgba(15, 17, 20, 0.16),
+    0 4px 12px rgba(15, 17, 20, 0.08) !important;
   background: var(--app-surface) !important;
   color: var(--app-ink) !important;
-  border: 1px solid var(--app-hairline);
-  --mat-datepicker-calendar-container-shape: var(--app-radius-lg);
-  // Date numbers — must be set explicitly. Without it Material falls back to
-  // var(--mat-sys-on-surface), which body{color-scheme:light} pins to the light
-  // branch (near-black), making dates invisible on our dark popup background.
+  border: 1px solid rgba(15, 17, 20, 0.12) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  --mat-datepicker-calendar-container-shape: 20px;
   --mat-datepicker-calendar-date-text-color: var(--app-ink);
   --mat-datepicker-calendar-date-disabled-state-text-color: var(--app-ink-subtle);
   --mat-datepicker-calendar-date-selected-state-background-color: var(--app-ink-dark);
   --mat-datepicker-calendar-date-selected-state-text-color: var(--mat-sys-on-primary);
-  --mat-datepicker-calendar-date-today-outline-color: var(--app-ink-dark);
-  --mat-datepicker-calendar-date-focus-state-background-color: var(--app-ink-dark-soft);
-  --mat-datepicker-calendar-date-hover-state-background-color: var(--app-ink-dark-soft);
+  --mat-datepicker-calendar-date-today-outline-color: var(--app-ink-muted);
+  --mat-datepicker-calendar-date-focus-state-background-color: var(--app-hairline);
+  --mat-datepicker-calendar-date-hover-state-background-color: var(--app-hairline);
   --mat-datepicker-calendar-date-in-range-state-background-color: var(--app-ink-dark-soft);
   --mat-datepicker-calendar-header-text-color: var(--app-ink);
   --mat-datepicker-calendar-body-label-text-color: var(--app-ink-muted);
   --mat-datepicker-calendar-period-button-text-color: var(--app-ink);
   --mat-datepicker-calendar-navigation-button-icon-color: var(--app-ink);
+
+  .mat-calendar {
+    width: 308px !important;
+    height: auto !important;
+  }
+}
+
+html.dark .mat-datepicker-content {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.55),
+    0 4px 12px rgba(0, 0, 0, 0.35) !important;
+}
+
+// Tinted header bar (month/year selector + prev/next + weekday row)
+.mat-calendar-header {
+  padding: 12px 12px 0 !important;
+  background: var(--app-canvas) !important;
+  border-bottom: 1px solid var(--app-hairline);
+}
+
+.mat-calendar-controls {
+  margin: 0 0 10px !important;
+  align-items: center;
+  gap: 6px;
+}
+
+.mat-calendar-period-button {
+  height: 34px !important;
+  padding: 0 10px !important;
+  background: var(--app-surface) !important;
+  border: 1px solid var(--app-hairline) !important;
+  border-radius: 10px !important;
+  color: var(--app-ink) !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.mat-calendar-controls .mdc-icon-button {
+  width: 34px !important;
+  height: 34px !important;
+  padding: 5px !important;
+  background: var(--app-surface) !important;
+  border: 1px solid var(--app-hairline) !important;
+  border-radius: 10px !important;
+  color: var(--app-ink) !important;
 }
 
 .mat-calendar-arrow {
-  fill: var(--app-ink) !important;
+  fill: var(--app-ink-muted) !important;
+}
+
+.mat-calendar-table-header th {
+  color: var(--app-ink-muted) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 0 8px !important;
+}
+
+.mat-calendar-table-header-divider {
+  display: none !important;
+}
+
+// Date grid area
+.mat-calendar-content {
+  padding: 10px 10px 12px !important;
+  background: var(--app-surface) !important;
+}
+
+// Hide the redundant inline "DEC" row (already shown in the header pill)
+.mat-calendar-body-label {
+  display: none !important;
 }
 
 .mat-calendar-body-cell-content {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 10px !important;
+  background: var(--app-input-bg);
   color: var(--app-ink);
+  font-size: 13px !important;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
 }
+
+.mat-calendar-body-cell:not(.mat-calendar-body-disabled):hover
+  > .mat-calendar-body-cell-content:not(.mat-calendar-body-selected) {
+  background: var(--app-hairline) !important;
+}
+
+.mat-calendar-body-disabled > .mat-calendar-body-cell-content {
+  background: transparent !important;
+  color: var(--app-ink-subtle) !important;
+}
+
+// Today (when not selected): crisp muted-gray outline on surface
+.mat-calendar-body-today:not(.mat-calendar-body-selected) {
+  background: var(--app-surface) !important;
+  border: 1.5px solid var(--app-ink-muted) !important;
+  color: var(--app-ink) !important;
+  font-weight: 700 !important;
+}
+
+// Selected date: bold high-contrast dark pill with subtle elevation
 .mat-calendar-body-selected {
   background-color: var(--app-ink-dark) !important;
   color: var(--mat-sys-on-primary) !important;
   border-color: var(--app-ink-dark) !important;
-}
-.mat-calendar-body-in-range::before {
-  background: var(--app-ink-dark-soft) !important;
+  font-weight: 700 !important;
+  box-shadow: 0 3px 10px rgba(11, 13, 16, 0.22);
 }
 
-.mat-calendar-table-header th {
-  color: var(--app-ink-muted);
-  font-weight: 500;
-}
-.mat-calendar-controls .mdc-icon-button {
-  color: var(--app-ink) !important;
-}
-.mat-calendar-period-button {
-  color: var(--app-ink) !important;
-  font-weight: 600;
+.mat-calendar-body-in-range::before {
+  background: var(--app-ink-dark-soft) !important;
 }
 
 // ---------- Snack bar -------------------------------------------------------
@@ -441,7 +689,7 @@
   font-weight: 500 !important;
 }
 
-// Filled ("New", "Add", "Save") — always monochrome dark
+// Filled ("New", "Add", "Save") — always monochrome dark when enabled
 .mat-mdc-filled-button,
 .mat-mdc-filled-button.mat-primary,
 .mat-mdc-filled-button.mat-accent,
@@ -454,10 +702,19 @@
 .mat-mdc-unelevated-button[color='accent'] {
   --mdc-filled-button-container-color: var(--app-ink-dark) !important;
   --mdc-filled-button-label-text-color: var(--mat-sys-on-primary) !important;
-  --mdc-filled-button-disabled-container-color: #e7e7ea !important;
-  --mdc-filled-button-disabled-label-text-color: #9ca3af !important;
+  --mdc-filled-button-disabled-container-color: var(--app-input-bg) !important;
+  --mdc-filled-button-disabled-label-text-color: var(--app-ink-subtle) !important;
   background-color: var(--app-ink-dark) !important;
   color: var(--mat-sys-on-primary) !important;
+
+  &:disabled,
+  &.mat-mdc-button-disabled {
+    background-color: var(--app-input-bg) !important;
+    color: var(--app-ink-subtle) !important;
+    box-shadow: none !important;
+    opacity: 0.85;
+    cursor: not-allowed !important;
+  }
 }
 
 // Text ("Cancel", "See all", secondary actions) — dark text
@@ -470,6 +727,24 @@
   --mat-mdc-button-persistent-ripple-color: var(--app-ink-dark) !important;
   --mat-mdc-button-ripple-color: rgba(11, 13, 16, 0.1) !important;
   color: var(--app-ink) !important;
+
+  &:disabled,
+  &.mat-mdc-button-disabled {
+    color: var(--app-ink-subtle) !important;
+    opacity: 0.55;
+    cursor: not-allowed !important;
+  }
+}
+
+.mat-mdc-outlined-button:disabled,
+.mat-mdc-outlined-button.mat-mdc-button-disabled,
+.mat-mdc-raised-button:disabled,
+.mat-mdc-raised-button.mat-mdc-button-disabled,
+.mat-mdc-icon-button:disabled,
+.mat-mdc-icon-button.mat-mdc-button-disabled {
+  color: var(--app-ink-subtle) !important;
+  opacity: 0.55;
+  cursor: not-allowed !important;
 }
 
 // Icon buttons — visible in both themes
@@ -630,11 +905,12 @@
   overflow-x: hidden !important;
 }
 
-// ---------- View Transitions (Smooth 60fps/120fps Route Swaps) --------------
+// ---------- View Transitions (Smooth 120Hz GPU Route Swaps) -----------------
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 0.18s;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  animation-duration: 0.22s;
+  animation-timing-function: var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  will-change: transform, opacity;
 }
 
 ::view-transition-old(root) {
@@ -648,21 +924,120 @@
 @keyframes rupa-fade-out {
   from {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0);
   }
   to {
     opacity: 0;
-    transform: scale(0.985);
+    transform: translate3d(0, -4px, 0);
   }
 }
 
 @keyframes rupa-fade-in {
   from {
     opacity: 0;
-    transform: scale(1.008);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rupa-sheet-slide-up {
+  from {
+    opacity: 0.6;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rupa-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+// ---------- Global 120Hz Micro-Motion & GPU Compositing ---------------------
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mat-mdc-button,
+.mat-mdc-outlined-button,
+.mat-mdc-unelevated-button,
+.mat-mdc-raised-button,
+.mat-mdc-icon-button,
+.header-add-btn,
+.add-btn {
+  transition:
+    transform var(--app-dur-fast, 140ms) var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--app-dur-fast, 140ms) ease,
+    border-color var(--app-dur-fast, 140ms) ease,
+    color var(--app-dur-fast, 140ms) ease,
+    opacity var(--app-dur-fast, 140ms) ease;
+
+  &:active:not(:disabled):not(.mat-mdc-button-disabled) {
+    transform: scale(0.965);
+  }
+}
+
+.mat-mdc-menu-panel,
+.mat-datepicker-content {
+  transform-origin: top center;
+  animation: rupa-pop-in 180ms var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+}
+
+.cdk-overlay-dark-backdrop {
+  background: rgba(11, 13, 16, 0.38) !important;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  transition: opacity var(--app-dur-med, 240ms) var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) !important;
+}
+
+.app-card {
+  transition:
+    transform var(--app-dur-med, 240ms) var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--app-dur-med, 240ms) var(--app-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--app-dur-fast, 140ms) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .mat-mdc-menu-panel,
+  .mat-datepicker-content {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+// ---------- Theme Circular Wipe Transition ----------------------------------
+html[data-theme-wipe='true'] {
+  // Keep header & bottom nav in the single root layer so the wave wipes across
+  // the entire viewport seamlessly.
+  * {
+    view-transition-name: none !important;
+  }
+
+  &::view-transition-old(root),
+  &::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  &::view-transition-old(root) {
+    z-index: 1;
+  }
+
+  &::view-transition-new(root) {
+    z-index: 9999;
   }
 }

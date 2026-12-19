@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { getAvatarColor, getInitial } from '../utils/avatar-utils';
+import { getAvatarColor, getInitial, resolveAvatarBackground } from '../utils/avatar-utils';
 
 /**
  * Single shared avatar: a coloured circle with the person's initials.
@@ -16,7 +16,7 @@ import { getAvatarColor, getInitial } from '../utils/avatar-utils';
     <div
       class="avatar"
       [attr.title]="name() || undefined"
-      [style.background-color]="avatarColor() || undefined"
+      [style.background]="avatarColor() || undefined"
       [style.width.px]="size()"
       [style.height.px]="size()"
       [style.font-size.px]="fontSize()"
@@ -37,9 +37,11 @@ import { getAvatarColor, getInitial } from '../utils/avatar-utils';
         display: grid;
         place-items: center;
         background: var(--app-accent);
-        color: var(--app-ink-inverse);
+        color: #ffffff;
         font-weight: 700;
         font-size: 15px;
+        letter-spacing: 0.02em;
+        box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22);
         flex: 0 0 auto;
         overflow: hidden;
       }
@@ -61,8 +63,8 @@ export class AppAvatarComponent {
   /** Optional image URL; when set, renders an `img` instead of initials. */
   readonly image = input<string>('');
 
-  readonly avatarColor = computed(
-    () => this.color() || (this.name() ? getAvatarColor(this.name()) : ''),
+  readonly avatarColor = computed(() =>
+    resolveAvatarBackground(this.color() || (this.name() ? getAvatarColor(this.name()) : '')),
   );
   readonly initial = computed(
     () => this.initials() || (this.name() ? getInitial(this.name()) : '?'),

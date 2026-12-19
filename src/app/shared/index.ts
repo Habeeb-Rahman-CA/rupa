@@ -8,6 +8,11 @@ export { AppSpinnerComponent } from './ui/app-spinner.component';
 export { AuthShellComponent } from './ui/auth-shell.component';
 export { ButtonComponent } from './ui/button.component';
 export { EmptyStateComponent } from './ui/empty-state.component';
+export {
+  IconActionButtonComponent,
+  type IconActionSize,
+  type IconActionTone,
+} from './ui/icon-action-button.component';
 export { LoadingStateComponent } from './ui/loading-state.component';
 export { OverviewCardComponent } from './ui/overview-card.component';
 export { PageHeaderComponent } from './ui/page-header.component';
@@ -16,11 +21,16 @@ export { PageHeaderComponent } from './ui/page-header.component';
 export { AmountFieldComponent } from './forms/amount-field.component';
 export { DateFieldComponent } from './forms/date-field.component';
 export { FormActionsComponent } from './forms/form-actions.component';
+export {
+  IconPickerFieldComponent,
+  type IconPickerOption,
+} from './forms/icon-picker-field.component';
 export { PaymentModeFieldComponent } from './forms/payment-mode-field.component';
 export {
   NEW_PERSON_SENTINEL,
   PersonPickerFieldComponent,
 } from './forms/person-picker-field.component';
+export { RadioFieldComponent, type RadioOption } from './forms/radio-field.component';
 export { SegmentedFieldComponent, type SegmentedOption } from './forms/segmented-field.component';
 export { SelectFieldComponent, type SelectOption } from './forms/select-field.component';
 export { TextFieldComponent } from './forms/text-field.component';

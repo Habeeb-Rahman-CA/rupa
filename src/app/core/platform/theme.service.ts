@@ -47,24 +47,82 @@ export class ThemeService {
     }
   }
 
-  setTheme(theme: Theme): void {
-    this.storedTheme.set(theme);
+  setTheme(theme: Theme, event?: MouseEvent): void {
+    const prevResolved = this.resolveTheme(this.storedTheme());
+    const nextResolved = this.resolveTheme(theme);
+
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(THEME_KEY, theme);
     }
+
+    const canAnimate =
+      prevResolved !== nextResolved &&
+      typeof document !== 'undefined' &&
+      typeof window !== 'undefined' &&
+      'startViewTransition' in document &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!canAnimate) {
+      this.storedTheme.set(theme);
+      return;
+    }
+
+    const x = event && event.clientX > 0 ? event.clientX : window.innerWidth / 2;
+    const y = event && event.clientY > 0 ? event.clientY : window.innerHeight / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const html = document.documentElement;
+    html.setAttribute('data-theme-wipe', 'true');
+
+    const doc = document as Document & {
+      startViewTransition: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
+    };
+
+    const transition = doc.startViewTransition(() => {
+      this.storedTheme.set(theme);
+      this.applyTheme(theme);
+    });
+
+    transition.ready
+      .then(() => {
+        html.animate(
+          {
+            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
+          },
+          {
+            duration: 480,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {
+        // Fallback silently if transition is interrupted.
+      });
+
+    transition.finished.finally(() => {
+      html.removeAttribute('data-theme-wipe');
+    });
+  }
+
+  private resolveTheme(theme: Theme): 'light' | 'dark' {
+    if (theme === 'system') {
+      return typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
+    }
+    return theme;
   }
 
   private applyTheme(theme: Theme): void {
     if (typeof document === 'undefined') return;
 
     const html = document.documentElement;
-    let resolved: 'light' | 'dark';
-
-    if (theme === 'system') {
-      resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    } else {
-      resolved = theme;
-    }
+    const resolved = this.resolveTheme(theme);
 
     this.isDark.set(resolved === 'dark');
 
