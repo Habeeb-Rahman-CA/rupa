@@ -6,10 +6,10 @@ import {
   computeBudgetSpent,
   nextPeriodRange,
   periodRange,
-  toIsoDate,
   todayIso,
   usagePercent,
 } from './budget-utils';
+import { toIsoDate } from './date-utils';
 
 function txn(partial: Partial<Transaction> & { id: string }): Transaction {
   return {

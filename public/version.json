@@ -1,10 +1,10 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "channel": "stable",
   "notes": [
     {
-      "title": "Enhanced consistency and reliability of application functionality.",
-      "body": "This release makes the app more consistent and reliable across your money management, with smoother behavior everywhere you track spending."
+      "title": "Smoother, more consistent experience across the app",
+      "body": "Adding and editing entries, cards, budgets, subscriptions, and settings now feel cleaner and more uniform on both mobile and desktop, along with general polish and reliability improvements."
     }
   ]
 }

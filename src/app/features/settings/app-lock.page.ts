@@ -6,8 +6,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
+import { AppChipComponent } from '../../shared/components/app-chip.component';
 import { MpinService } from '../../core/services/mpin.service';
 import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
+import { OverlayService } from '../../core/ui/overlay.service';
 
 /**
  * App Lock (MPIN) configuration — reached from the Settings menu item.
@@ -17,7 +19,13 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
   selector: 'app-app-lock-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatButtonToggleModule, LucideAngularModule, PageHeaderComponent],
+  imports: [
+    MatButtonModule,
+    MatButtonToggleModule,
+    LucideAngularModule,
+    PageHeaderComponent,
+    AppChipComponent,
+  ],
   template: `
     <app-page-header title="App lock" subtitle="Protect rūpa with a 6-digit MPIN" />
 
@@ -28,9 +36,10 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
           <h2>App lock (MPIN)</h2>
           <p>Require a PIN when the app launches or returns from the background.</p>
         </div>
-        <span class="status-chip" [attr.data-status]="mpin.isConfigured() ? 'active' : 'off'">
-          {{ mpin.isConfigured() ? 'On' : 'Off' }}
-        </span>
+        <app-chip
+          [status]="mpin.isConfigured() ? 'active' : null"
+          [label]="mpin.isConfigured() ? 'On' : 'Off'"
+        />
       </div>
 
       @if (mpin.isConfigured()) {
@@ -124,21 +133,6 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
         line-height: 1.4;
       }
 
-      .status-chip {
-        flex: 0 0 auto;
-        padding: 3px 9px;
-        border-radius: 999px;
-        background: var(--app-input-bg);
-        color: var(--app-ink-muted);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-      .status-chip[data-status='active'] {
-        background: var(--app-positive-soft, rgba(16, 163, 127, 0.12));
-        color: var(--app-positive);
-      }
       .danger-btn {
         color: var(--app-negative, #dc2626) !important;
       }
@@ -186,7 +180,7 @@ import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
 export class AppLockPage {
   readonly mpin = inject(MpinService);
 
-  private readonly dialog = inject(MatDialog);
+  private readonly overlays = inject(OverlayService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -197,7 +191,7 @@ export class AppLockPage {
     // bootstrap), so this one runs second and re-replaces the popped entry
     // with /dashboard.
     const redirectBack = () => {
-      this.dialog.closeAll();
+      this.overlays.dismissSheet();
       void this.router.navigate(['/dashboard'], { replaceUrl: true });
     };
     window.addEventListener('popstate', redirectBack);
@@ -205,7 +199,7 @@ export class AppLockPage {
   }
 
   openMpin(mode: MpinDialogMode): void {
-    this.dialog.open(MpinDialogComponent, {
+    this.overlays.openSheet(MpinDialogComponent, {
       data: { mode },
       disableClose: true,
     });

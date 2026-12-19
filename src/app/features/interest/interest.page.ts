@@ -9,24 +9,26 @@ import {
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { InterestEntry } from '../../core/models/domain.models';
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { InterestService } from '../../core/services/interest.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
+import { AppSettingsService } from '../../core/services/app-settings.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
+import { AppChipComponent } from '../../shared/components/app-chip.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
+import { formatMoney } from '../../shared/utils/currency-utils';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { errorText } from '../../shared/utils/error-utils';
-import { InterestDialogComponent } from './interest-dialog.component';
-import { RecordDisposalDialogComponent } from './record-disposal-dialog.component';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
+import { ToastService } from '../../core/ui/toast.service';
 
 @Component({
   selector: 'app-interest-page',
@@ -37,7 +39,8 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
     MatButtonModule,
     LucideAngularModule,
     PageHeaderComponent,
-    OwedTabsComponent,
+    AppSectionTabsComponent,
+    AppChipComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SwipeableRowComponent,
@@ -61,7 +64,13 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
         </button>
       </app-page-header>
 
-      <app-owed-tabs />
+      <app-section-tabs
+        [tabs]="[
+          { icon: 'handshake', label: 'Owed', hint: 'Loans and IOUs', link: '/debts' },
+          { icon: 'wallet', label: 'Held', hint: 'For other people', link: '/money-held' },
+          { icon: 'percent', label: 'Interest', hint: 'Riba tracker', link: '/interest' },
+        ]"
+      />
 
       @if (!isAvailable()) {
         <app-empty-state
@@ -76,12 +85,11 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
           icon="percent"
           title="No interest recorded yet"
           message="Log interest your bank actually credits, then dispose of it whenever you give it away. Nothing here is ever counted as income."
-        />
-        <div class="empty-actions">
-          <button mat-flat-button color="primary" (click)="openAdd()">
+        >
+          <button actions mat-flat-button color="primary" (click)="openAdd()">
             <lucide-icon name="plus" /> Add interest
           </button>
-        </div>
+        </app-empty-state>
       } @else {
         <!-- TOTAL INTEREST + REMAINING DISPOSAL BALANCE -->
         <section class="balance-card app-card" aria-label="Interest totals">
@@ -134,13 +142,11 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
                     }
                   </span>
                   @if (disposedFor(entry) > 0) {
-                    <span class="status-chip" [class.done]="remainingFor(entry) <= 0">
-                      @if (remainingFor(entry) <= 0) {
-                        <lucide-icon name="check" /> Disposed
-                      } @else {
-                        {{ remainingFor(entry) | signedMoney }} to dispose
-                      }
-                    </span>
+                    <app-chip
+                      [status]="remainingFor(entry) <= 0 ? 'active' : null"
+                      [icon]="remainingFor(entry) <= 0 ? 'check' : null"
+                      [label]="remainingFor(entry) <= 0 ? 'Disposed' : disposeLabel(entry)"
+                    />
                   }
                 </div>
                 <strong class="entry-amount">{{ entry.amount | signedMoney }}</strong>
@@ -200,19 +206,6 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
       .guide-btn lucide-icon {
         width: 17px;
         height: 17px;
-      }
-      .empty-actions {
-        display: flex;
-        justify-content: center;
-        margin-top: 16px;
-      }
-      .empty-actions button {
-        border-radius: 999px;
-      }
-      .empty-actions lucide-icon {
-        width: 17px;
-        height: 17px;
-        margin-right: 5px;
       }
 
       /* Totals */
@@ -367,30 +360,6 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .status-chip {
-        display: inline-flex;
-        align-items: center;
-        align-self: flex-start;
-        gap: 4px;
-        margin-top: 3px;
-        padding: 3px 8px;
-        border-radius: 999px;
-        background: var(--app-input-bg);
-        color: var(--app-ink-muted);
-        font-size: 10.5px;
-        font-weight: 700;
-        letter-spacing: 0.03em;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-      .status-chip.done {
-        background: var(--app-positive-soft, rgba(16, 163, 127, 0.12));
-        color: var(--app-positive);
-      }
-      .status-chip lucide-icon {
-        width: 11px;
-        height: 11px;
-      }
       .entry-amount {
         color: var(--app-positive);
         font-size: 17px;
@@ -427,10 +396,12 @@ import { RibaGuideDialogComponent } from './riba-guide-dialog.component';
   ],
 })
 export class InterestPage {
+  private readonly toast = inject(ToastService);
   private readonly interestService = inject(InterestService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly overlays = inject(OverlayService);
+  private readonly sheets = inject(AppSheetsService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly interestTrackingEnabled = computed(
@@ -451,6 +422,12 @@ export class InterestPage {
     });
   }
 
+  private readonly settings = inject(AppSettingsService);
+
+  disposeLabel(entry: InterestEntry): string {
+    return `${formatMoney(this.remainingFor(entry), this.settings.currency() ?? 'INR')} to dispose`;
+  }
+
   bankLabel(bankAccountId: string): string {
     const account = this.bankAccountsService
       .bankAccounts()
@@ -467,21 +444,15 @@ export class InterestPage {
   }
 
   openAdd(): void {
-    this.dialog.open(InterestDialogComponent, {
-      width: 'min(520px, calc(100vw - 24px))',
-    });
+    this.sheets.openAddInterest();
   }
 
   openGuide(): void {
-    this.dialog.open(RibaGuideDialogComponent, {
-      width: 'min(560px, calc(100vw - 24px))',
-    });
+    this.overlays.openSheet(RibaGuideDialogComponent);
   }
 
   openDispose(): void {
-    this.dialog.open(RecordDisposalDialogComponent, {
-      width: 'min(520px, calc(100vw - 24px))',
-    });
+    this.sheets.openRecordDisposal();
   }
 
   async confirmDeleteEntry(entry: InterestEntry): Promise<void> {
@@ -496,11 +467,9 @@ export class InterestPage {
     if (!ok) return;
     try {
       await this.interestService.deleteEntry(entry.id);
-      this.snack.open('Interest entry deleted.', undefined, { duration: 2000 });
+      this.toast.success('Interest entry deleted.');
     } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t delete the entry.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t delete the entry.');
     }
   }
 }

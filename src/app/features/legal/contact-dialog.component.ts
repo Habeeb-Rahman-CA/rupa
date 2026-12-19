@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatBottomSheet, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { CONTACT_INFO } from '../../core/contact-info';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 /**
  * Small themed dialog with two rows: mail and call.
@@ -13,84 +14,44 @@ import { CONTACT_INFO } from '../../core/contact-info';
   selector: 'app-contact-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatDialogModule, MatButtonModule, LucideAngularModule],
+  imports: [MatButtonModule, LucideAngularModule, OverlayShellComponent],
   template: `
-    <div class="dialog-container">
-      <!-- Header -->
-      <div class="dialog-header">
-        <div class="header-text-group">
-          <h2 mat-dialog-title class="dialog-title">Contact us</h2>
-          <p class="dialog-subtitle">Pick a way to reach out — we'll get back to you shortly</p>
-        </div>
+    <app-overlay-shell
+      mode="sheet"
+      [customFooter]="true"
+      title="Contact us"
+      subtitle="Pick a way to reach out — we'll get back to you shortly"
+      maxWidth="420px"
+    >
+      <div class="options">
+        <a class="opt" [href]="mailtoHref">
+          <div class="opt-icon">
+            <lucide-icon name="mail" />
+          </div>
+          <div class="opt-body">
+            <div class="opt-label">Email</div>
+            <div class="opt-value">{{ contact.email }}</div>
+          </div>
+        </a>
+
+        <a class="opt" [href]="telHref">
+          <div class="opt-icon">
+            <lucide-icon name="phone" />
+          </div>
+          <div class="opt-body">
+            <div class="opt-label">Phone</div>
+            <div class="opt-value">{{ contact.phone }}</div>
+          </div>
+        </a>
       </div>
 
-      <mat-dialog-content class="dialog-content">
-        <div class="options">
-          <a class="opt" [href]="mailtoHref">
-            <div class="opt-icon">
-              <lucide-icon name="mail" />
-            </div>
-            <div class="opt-body">
-              <div class="opt-label">Email</div>
-              <div class="opt-value">{{ contact.email }}</div>
-            </div>
-          </a>
-
-          <a class="opt" [href]="telHref">
-            <div class="opt-icon">
-              <lucide-icon name="phone" />
-            </div>
-            <div class="opt-body">
-              <div class="opt-label">Phone</div>
-              <div class="opt-value">{{ contact.phone }}</div>
-            </div>
-          </a>
-        </div>
-      </mat-dialog-content>
-
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button mat-flat-button color="primary" mat-dialog-close class="close-btn">Close</button>
-      </mat-dialog-actions>
-    </div>
+      <button overlay-actions mat-flat-button color="primary" (click)="close()" class="close-btn">
+        Close
+      </button>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        max-width: 420px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      /* Header */
-      .dialog-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        padding: 0 16px 12px 16px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .dialog-title {
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        color: var(--app-ink) !important;
-        margin: 0 !important;
-        line-height: 1.2 !important;
-        padding: 0 !important;
-      }
-      .dialog-subtitle {
-        font-size: 12px;
-        color: var(--app-ink-muted);
-        margin: 3px 0 0;
-      }
-
-      .dialog-content {
-        padding-top: 16px !important;
-        padding-bottom: 16px !important;
-        min-width: 280px;
-      }
-
       .options {
         display: flex;
         flex-direction: column;
@@ -151,9 +112,6 @@ import { CONTACT_INFO } from '../../core/contact-info';
         white-space: nowrap;
       }
 
-      .dialog-actions {
-        padding-top: 12px;
-      }
       .close-btn {
         background: var(--app-ink-dark) !important;
         color: var(--mat-sys-on-primary) !important;
@@ -164,8 +122,11 @@ import { CONTACT_INFO } from '../../core/contact-info';
   ],
 })
 export class ContactDialogComponent {
-  private readonly ref = inject(MatDialogRef<ContactDialogComponent>);
+  private readonly ref = inject(MatBottomSheetRef<ContactDialogComponent>);
   readonly contact = CONTACT_INFO;
+  close(): void {
+    this.ref.dismiss();
+  }
 
   get mailtoHref(): string {
     return `mailto:${this.contact.email}?subject=${encodeURIComponent('rūpa — hello')}`;
@@ -176,6 +137,6 @@ export class ContactDialogComponent {
 }
 
 /** Convenience helper — inject MatDialog at the call site and pass it in. */
-export function openContactDialog(dialog: MatDialog): void {
-  dialog.open(ContactDialogComponent);
+export function openContactDialog(sheet: MatBottomSheet): void {
+  sheet.open(ContactDialogComponent, { panelClass: 'app-bottom-sheet' });
 }

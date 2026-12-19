@@ -21,7 +21,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
 
@@ -56,10 +55,13 @@ import {
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { SheetDragCloseDirective } from '../../shared/directives/sheet-drag-close.directive';
-import { SetOpeningBalanceSheetComponent } from '../dashboard/set-opening-balance-sheet.component';
-import { errorText } from '../../shared/utils/error-utils';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 import { environment } from '../../../environments/environment';
+import { ToastService } from '../../core/ui/toast.service';
+import { SNACKBAR_DURATION } from '../../core/ui/snackbar-durations';
+import { withSubmit } from '../../shared/utils/with-submit';
 
 const NEW_CATEGORY = '__new__';
 
@@ -114,7 +116,6 @@ function generateUuid(): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    SheetDragCloseDirective,
     FormsModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -124,35 +125,29 @@ function generateUuid(): string {
     TextFieldComponent,
     SelectFieldComponent,
     SignedMoneyPipe,
+    OverlayShellComponent,
   ],
   template: `
-    <div class="sheet">
-      <div appSheetDragClose></div>
-      <header class="sheet-header">
-        <h2>
-          @switch (txKind()) {
-            @case ('expense') {
-              Expense
-            }
-            @case ('income') {
-              Income
-            }
-            @case ('savings') {
-              Savings
-            }
-          }
-        </h2>
-        <mat-button-toggle-group
-          [value]="txKind()"
-          (change)="setTxKind($event.value)"
-          hideSingleSelectionIndicator
-          class="direction-toggle"
-        >
-          <mat-button-toggle value="expense">Expense</mat-button-toggle>
-          <mat-button-toggle value="income">Income</mat-button-toggle>
-          <mat-button-toggle value="savings">Savings</mat-button-toggle>
-        </mat-button-toggle-group>
-      </header>
+    <app-overlay-shell
+      mode="sheet"
+      [title]="txKind() === 'expense' ? 'Expense' : txKind() === 'income' ? 'Income' : 'Savings'"
+      [primaryLabel]="txKind() === 'savings' ? 'Move to Savings' : 'Save'"
+      [loading]="submitting()"
+      [primaryDisabled]="!canSave()"
+      (cancelClick)="close()"
+      (primaryClick)="save()"
+    >
+      <mat-button-toggle-group
+        overlay-header-extra
+        [value]="txKind()"
+        (change)="setTxKind($event.value)"
+        hideSingleSelectionIndicator
+        class="direction-toggle"
+      >
+        <mat-button-toggle value="expense">Expense</mat-button-toggle>
+        <mat-button-toggle value="income">Income</mat-button-toggle>
+        <mat-button-toggle value="savings">Savings</mat-button-toggle>
+      </mat-button-toggle-group>
 
       <!-- Quick add — one tap re-fills the sheet from a recent entry. The
            chips follow the Expense/Income/Savings toggle above, so they can
@@ -469,53 +464,11 @@ function generateUuid(): string {
         (valueChange)="notes.set($event ? String($event) : '')"
         (enter)="save()"
       />
-
-      <div class="actions">
-        <button mat-button (click)="close()" [disabled]="submitting()">Cancel</button>
-        <button
-          mat-flat-button
-          color="primary"
-          (click)="save()"
-          [disabled]="!canSave() || submitting()"
-        >
-          {{ submitting() ? 'Saving…' : txKind() === 'savings' ? 'Move to Savings' : 'Save' }}
-        </button>
-      </div>
-    </div>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .sheet {
-        padding: 16px 20px 0px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-      }
-      .sheet-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      h2 {
-        margin: 0;
-        font-size: 16px;
-        font-weight: 600;
-      }
-      /* Label over the payment row — the same 13px field label the Amount
-         and Note fields use — with a tight 6px gap so the pair reads as one
-         control rather than two separate blocks. */
-      .field-group {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        min-width: 0;
-      }
-      .ft-label {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--app-ink);
-      }
+      /* Payment row & quick-add controls */
       /* Payment mode + bank choice render as one .pay-row — the styles live
          in styles.scss, shared with every other sheet that offers
          Cash / Bank, so the row is identical everywhere. */
@@ -579,7 +532,7 @@ function generateUuid(): string {
          list — and swaps into an inline input in place, so naming the
          category doesn't push the rest of the form around. */
       .cat-new-row {
-        margin-top: 8px;
+        margin-top: 0px; // change from 8px to 0px to reduce gap between category scroll and new category input
       }
       .cat-new-row mat-chip-listbox {
         display: block;
@@ -634,25 +587,6 @@ function generateUuid(): string {
       .starting-balance-link {
         font-size: 12px;
         color: var(--app-ink-muted);
-      }
-      /* Actions stay reachable: the bottom-sheet container is what scrolls
-         (max-height 80vh), so the row pins to its bottom while long forms
-         pass underneath. The surface fill keeps the buttons legible over the
-         scrolling content and the hairline marks the bar without needing a
-         scroll listener; it can only travel down to the sheet's content box,
-         so the container's safe-area padding stays clear. Full-bleed via the
-         sheet's own 20px side padding. */
-      .actions {
-        position: sticky;
-        bottom: 0;
-        z-index: 1;
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-        margin: 4px -20px 0;
-        padding: 12px 20px 12px;
-        background: var(--app-surface);
-        border-top: 1px solid var(--app-hairline);
       }
       .direction-toggle {
         transform: scale(0.9);
@@ -1306,8 +1240,10 @@ export class QuickAddSheetComponent {
   protected readonly NEW_CATEGORY = NEW_CATEGORY;
   protected readonly String = String;
 
+  private readonly toast = inject(ToastService);
   private readonly ref = inject(MatBottomSheetRef<QuickAddSheetComponent>);
   private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly sheets = inject(AppSheetsService);
   private readonly sheetData = inject<QuickAddSheetData | null>(MAT_BOTTOM_SHEET_DATA, {
     optional: true,
   });
@@ -1315,7 +1251,6 @@ export class QuickAddSheetComponent {
   private readonly transactionsService = inject(TransactionsService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly router = inject(Router);
-  private readonly snack = inject(MatSnackBar);
   private readonly billScanner = inject(BillScannerService);
   readonly theme = inject(ThemeService);
   private readonly dialog = inject(MatDialog);
@@ -1689,15 +1624,11 @@ export class QuickAddSheetComponent {
     if (this.selectedCategoryId() !== NEW_CATEGORY || this.creatingCategory()) return;
     const name = this.newCategoryName().trim();
     if (!name) {
-      this.snack.open('Category name is required.', undefined, { duration: 3000 });
+      this.toast.info('Category name is required.');
       return;
     }
     if (name.length > MAX_CATEGORY_NAME_LENGTH) {
-      this.snack.open(
-        `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`,
-        undefined,
-        { duration: 3000 },
-      );
+      this.toast.info(`Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`);
       return;
     }
 
@@ -1722,11 +1653,7 @@ export class QuickAddSheetComponent {
         this.newCategoryName.set('');
         this.selectedCategoryId.set(duplicate.id);
       } else {
-        this.snack.open(
-          errorText(e, 'Couldn’t create the category — please try again.'),
-          'Dismiss',
-          { duration: 4000 },
-        );
+        this.toast.error(e, 'Couldn’t create the category — please try again.');
       }
     } finally {
       this.creatingCategory.set(false);
@@ -1753,69 +1680,63 @@ export class QuickAddSheetComponent {
 
   async save(): Promise<void> {
     if (!this.canSave() || this.submitting()) return;
-    this.submitting.set(true);
-    try {
-      let categoryId: string | null = null;
-      if (this.selectedCategoryId() === NEW_CATEGORY) {
-        const newName = this.newCategoryName().trim();
-        if (!newName) {
-          this.snack.open('Category name is required.', undefined, { duration: 3000 });
-          this.submitting.set(false);
-          return;
+    await withSubmit(
+      this.submitting,
+      async () => {
+        let categoryId: string | null = null;
+        if (this.selectedCategoryId() === NEW_CATEGORY) {
+          const newName = this.newCategoryName().trim();
+          if (!newName) {
+            this.toast.info('Category name is required.');
+            return;
+          }
+          if (newName.length > MAX_CATEGORY_NAME_LENGTH) {
+            this.toast.info(
+              `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`,
+            );
+            return;
+          }
+          const created = await this.categoriesService.create(newName, this.txKind());
+          // Never submit the transaction without the category the user just
+          // entered — a null category_id would fall back to "Expense"/"Income".
+          if (!created?.id) {
+            throw new Error('Couldn’t create the category — please try again.');
+          }
+          categoryId = created.id;
+        } else {
+          categoryId = this.selectedCategoryId();
         }
-        if (newName.length > MAX_CATEGORY_NAME_LENGTH) {
-          this.snack.open(
-            `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or less.`,
-            undefined,
-            { duration: 3000 },
-          );
-          this.submitting.set(false);
-          return;
-        }
-        const created = await this.categoriesService.create(newName, this.txKind());
-        // Never submit the transaction without the category the user just
-        // entered — a null category_id would fall back to "Expense"/"Income".
-        if (!created?.id) {
-          throw new Error('Couldn’t create the category — please try again.');
-        }
-        categoryId = created.id;
-      } else {
-        categoryId = this.selectedCategoryId();
-      }
 
-      const direction: TxDirection = this.txKind() === 'income' ? 'in' : 'out';
-      const mode = this.paymentMode();
-      const bankAccountId = mode === 'bank' ? this.selectedBankAccountId() : null;
+        const direction: TxDirection = this.txKind() === 'income' ? 'in' : 'out';
+        const mode = this.paymentMode();
+        const bankAccountId = mode === 'bank' ? this.selectedBankAccountId() : null;
 
-      const payload = {
-        amount: Number(this.amount()),
-        direction,
-        category_id: categoryId,
-        notes: this.notes(),
-        payment_mode: mode,
-        bank_account_id: bankAccountId,
-      };
+        const payload = {
+          amount: Number(this.amount()),
+          direction,
+          category_id: categoryId,
+          notes: this.notes(),
+          payment_mode: mode,
+          bank_account_id: bankAccountId,
+        };
 
-      await this.transactionsService.create({
-        ...payload,
-        idempotency_key: this.nextSaveRequestId(payload),
-      });
+        await this.transactionsService.create({
+          ...payload,
+          idempotency_key: this.nextSaveRequestId(payload),
+        });
 
-      const message =
-        this.txKind() === 'savings'
-          ? 'Moved to savings.'
-          : this.txKind() === 'income'
-            ? 'Income recorded.'
-            : 'Expense recorded.';
+        const message =
+          this.txKind() === 'savings'
+            ? 'Moved to savings.'
+            : this.txKind() === 'income'
+              ? 'Income recorded.'
+              : 'Expense recorded.';
 
-      this.snack.open(message, undefined, { duration: 2000 });
-      this.ref.dismiss({ saved: true });
-    } catch (e: unknown) {
-      this.snack.open(errorText(e, 'Couldn’t save — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
-      this.submitting.set(false);
-    }
+        this.toast.success(message);
+        this.ref.dismiss({ saved: true });
+      },
+      (e) => this.toast.error(e, 'Couldn’t save — please try again.'),
+    );
   }
 
   /**
@@ -1833,7 +1754,7 @@ export class QuickAddSheetComponent {
 
   openStartingBalance(): void {
     this.ref.dismiss();
-    this.bottomSheet.open(SetOpeningBalanceSheetComponent);
+    this.sheets.openOpeningBalance();
   }
 
   openBankAccounts(): void {
@@ -1859,9 +1780,7 @@ export class QuickAddSheetComponent {
       if (!allowed) {
         this.aiConsent.deny();
         input.value = '';
-        this.snack.open('No problem — enter the amount and details manually.', undefined, {
-          duration: 3000,
-        });
+        this.toast.info('No problem — enter the amount and details manually.');
         return;
       }
       this.aiConsent.grant();
@@ -1905,11 +1824,9 @@ export class QuickAddSheetComponent {
           `Bill scanned: ${result.title ?? ''} ${result.total_amount ? '₹' + result.total_amount : ''}`.trim();
       }
 
-      this.snack.open(statusMsg, 'OK', { duration: snackDuration });
+      this.toast.show(statusMsg, { action: 'OK', duration: snackDuration });
     } catch (err: unknown) {
-      this.snack.open(errorText(err, 'Failed to scan bill image.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(err, 'Failed to scan bill image.');
     } finally {
       this.scanningBill.set(false);
       input.value = '';
@@ -1935,7 +1852,7 @@ export class QuickAddSheetComponent {
       const allowed = await openAiConsent(this.dialog);
       if (!allowed) {
         this.aiConsent.deny();
-        this.snack.open('No problem — enter the details manually.', undefined, { duration: 3000 });
+        this.toast.info('No problem — enter the details manually.');
         return;
       }
       this.aiConsent.grant();
@@ -1948,7 +1865,7 @@ export class QuickAddSheetComponent {
       await this.audioCapture.startRecording();
     } catch (err: unknown) {
       this.voicePhase.set('idle');
-      this.voiceError.set(errorText(err, 'Voice input unavailable.'));
+      this.voiceError.set(getErrorMessage(err, 'Voice input unavailable.'));
     }
   }
 
@@ -1961,7 +1878,7 @@ export class QuickAddSheetComponent {
       await this.transcribeVoiceAudio(result.blob);
     } catch (err: unknown) {
       this.voicePhase.set('idle');
-      this.voiceError.set(errorText(err, 'Failed to record audio.'));
+      this.voiceError.set(getErrorMessage(err, 'Failed to record audio.'));
     } finally {
       // Always drop the status line — even on failure — so the bar never looks stuck.
       this.voiceStatus.set('');
@@ -1982,7 +1899,7 @@ export class QuickAddSheetComponent {
       });
     } catch (err: unknown) {
       this.voicePhase.set('idle');
-      this.voiceError.set(errorText(err, 'Could not transcribe audio.'));
+      this.voiceError.set(getErrorMessage(err, 'Could not transcribe audio.'));
       return;
     }
 
@@ -2029,7 +1946,7 @@ export class QuickAddSheetComponent {
     } catch (err: unknown) {
       this.voiceStatus.set('');
       this.voicePhase.set('transcription');
-      this.voiceError.set(errorText(err, 'Failed to parse voice entries.'));
+      this.voiceError.set(getErrorMessage(err, 'Failed to parse voice entries.'));
       return;
     }
 
@@ -2099,7 +2016,7 @@ export class QuickAddSheetComponent {
           source: 'voice',
         });
       } catch (err: unknown) {
-        errors.push(errorText(err, 'Failed to save an entry.'));
+        errors.push(getErrorMessage(err, 'Failed to save an entry.'));
       }
     }
 
@@ -2108,15 +2025,15 @@ export class QuickAddSheetComponent {
     this.voiceError.set(null);
 
     if (errors.length > 0) {
-      this.snack.open(errors.join('; '), 'Dismiss', { duration: 5000 });
+      // Several failures at once — keep the whole list readable.
+      this.toast.show(errors.join('; '), {
+        action: 'Dismiss',
+        duration: SNACKBAR_DURATION.LONG_ERROR,
+      });
       return;
     }
 
-    this.snack.open(
-      `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} added.`,
-      undefined,
-      { duration: 2500 },
-    );
+    this.toast.success(`${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} added.`);
     this.ref.dismiss({ saved: true });
   }
 

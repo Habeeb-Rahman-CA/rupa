@@ -19,6 +19,8 @@ export const SNACKBAR_DURATION = {
   ERROR: 4000,
   /** Critical errors / failed operations. */
   CRITICAL: 4500,
+  /** Errors that stack several failures and must be read in full. */
+  LONG_ERROR: 5000,
   /** PWA update notifications. */
   PWA_UPDATE: 5000,
 } as const;

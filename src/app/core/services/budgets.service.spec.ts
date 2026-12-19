@@ -7,7 +7,8 @@ import { BudgetsService } from './budgets.service';
 import { CategoriesService } from './categories.service';
 import { SupabaseService } from './supabase.service';
 import { TransactionsService } from './transactions.service';
-import { periodRange, todayIso, toIsoDate } from '../../shared/utils/budget-utils';
+import { periodRange, todayIso } from '../../shared/utils/budget-utils';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 interface QueryCall {
   table: string;

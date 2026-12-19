@@ -1,16 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import {
-  MAT_DIALOG_DATA,
-  MatDialog,
-  MatDialogModule,
-  MatDialogRef,
-} from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { SNACKBAR_DURATION } from '../../core/ui/snackbar-durations';
-import { LucideAngularModule } from 'lucide-angular';
 
 import { Budget } from '../../core/models/domain.models';
 import {
@@ -22,12 +14,16 @@ import { CategoriesService } from '../../core/services/categories.service';
 import { DateFieldComponent } from '../../shared/components/date-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { BUDGET_THRESHOLDS, periodRange, toIsoDate } from '../../shared/utils/budget-utils';
+import { AmountFieldComponent } from '../../shared/components/amount-field.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
+import { BUDGET_THRESHOLDS, periodRange } from '../../shared/utils/budget-utils';
 import { parseIsoDateLocal } from '../../shared/utils/date-utils';
 import { roundCurrency } from '../../shared/utils/currency-utils';
-import { errorText } from '../../shared/utils/error-utils';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { iconFor } from '../../shared/utils/category-utils';
+import { withSubmit } from '../../shared/utils/with-submit';
+import { ToastService } from '../../core/ui/toast.service';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 export interface BudgetDialogData {
   budget?: Budget;
@@ -45,242 +41,155 @@ type Scope = 'overall' | 'category';
   standalone: true,
   imports: [
     DatePipe,
-    MatDialogModule,
-    MatButtonModule,
     MatButtonToggleModule,
-    LucideAngularModule,
     DateFieldComponent,
     SelectFieldComponent,
     TextFieldComponent,
+    AmountFieldComponent,
+    OverlayShellComponent,
   ],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div class="header-icon">
-          <lucide-icon [name]="isEdit ? 'pencil' : 'gauge'" />
+    <app-overlay-shell
+      mode="sheet"
+      [icon]="isEdit ? 'pencil' : 'gauge'"
+      [title]="isEdit ? 'Edit Budget' : 'Add Budget'"
+      subtitle="Set a spending limit for all expenses or for one category."
+      maxWidth="480px"
+      [primaryLabel]="isEdit ? 'Save changes' : 'Add budget'"
+      [loading]="submitting()"
+      [primaryDisabled]="!canSave()"
+      (cancelClick)="close()"
+      (primaryClick)="save()"
+    >
+      <div class="form-grid">
+        <div class="full field-group">
+          <label class="ft-label">Budget type</label>
+          <mat-button-toggle-group
+            [value]="scope()"
+            (change)="scope.set($event.value)"
+            aria-label="Budget type"
+            hideSingleSelectionIndicator
+            class="wide-toggle"
+          >
+            <mat-button-toggle value="overall">Overall spending</mat-button-toggle>
+            <mat-button-toggle value="category">One category</mat-button-toggle>
+          </mat-button-toggle-group>
         </div>
-        <div class="header-text">
-          <h2 mat-dialog-title>{{ isEdit ? 'Edit Budget' : 'Add Budget' }}</h2>
-          <p class="dialog-subtitle">Set a spending limit for all expenses or for one category.</p>
-        </div>
-      </header>
 
-      <mat-dialog-content class="dialog-content">
-        <div class="form-grid">
-          <div class="full field-group">
-            <label class="ft-label">Budget type</label>
-            <mat-button-toggle-group
-              [value]="scope()"
-              (change)="scope.set($event.value)"
-              aria-label="Budget type"
-              hideSingleSelectionIndicator
-              class="wide-toggle"
-            >
-              <mat-button-toggle value="overall">Overall spending</mat-button-toggle>
-              <mat-button-toggle value="category">One category</mat-button-toggle>
-            </mat-button-toggle-group>
-          </div>
-
-          @if (scope() === 'category') {
-            <div class="full">
-              <app-select-field
-                label="Category"
-                placeholder="Choose an expense category"
-                [options]="expenseCategoryOptions()"
-                [value]="categoryId()"
-                [invalid]="touched() && !categoryId()"
-                (valueChange)="categoryId.set($any($event))"
-              />
-            </div>
-          }
-
+        @if (scope() === 'category') {
           <div class="full">
-            <app-text-field
-              label="Name"
-              placeholder="e.g. Food budget"
-              leadIcon="tag"
-              [value]="name()"
-              (valueChange)="name.set($any($event) ?? '')"
+            <app-select-field
+              label="Category"
+              placeholder="Choose an expense category"
+              [options]="expenseCategoryOptions()"
+              [value]="categoryId()"
+              [invalid]="touched() && !categoryId()"
+              (valueChange)="categoryId.set($any($event))"
             />
           </div>
+        }
 
-          <!-- Full-width so all four periods stay visible on every screen. -->
-          <div class="full field-group">
-            <label class="ft-label">Period</label>
-            <mat-button-toggle-group
-              [value]="period()"
-              (change)="onPeriodChange($event.value)"
-              aria-label="Budget period"
-              hideSingleSelectionIndicator
-              class="wide-toggle"
-            >
-              <mat-button-toggle value="weekly">Weekly</mat-button-toggle>
-              <mat-button-toggle value="monthly">Monthly</mat-button-toggle>
-              <mat-button-toggle value="yearly">Yearly</mat-button-toggle>
-              <mat-button-toggle value="custom">Custom</mat-button-toggle>
-            </mat-button-toggle-group>
-          </div>
+        <div class="full">
+          <app-text-field
+            label="Name"
+            placeholder="e.g. Food budget"
+            leadIcon="tag"
+            [value]="name()"
+            (valueChange)="name.set($any($event) ?? '')"
+          />
+        </div>
 
-          <div>
-            <app-text-field
-              label="Limit"
-              placeholder="0.00"
-              type="number"
-              inputmode="decimal"
-              [min]="0"
-              [step]="1"
-              [value]="amount()"
-              [invalid]="touched() && !amountValid()"
-              (valueChange)="amount.set(toNumber($event))"
-              ><span prefix>₹</span></app-text-field
-            >
-          </div>
+        <!-- Full-width so all four periods stay visible on every screen. -->
+        <div class="full field-group">
+          <label class="ft-label">Period</label>
+          <mat-button-toggle-group
+            [value]="period()"
+            (change)="onPeriodChange($event.value)"
+            aria-label="Budget period"
+            hideSingleSelectionIndicator
+            class="wide-toggle"
+          >
+            <mat-button-toggle value="weekly">Weekly</mat-button-toggle>
+            <mat-button-toggle value="monthly">Monthly</mat-button-toggle>
+            <mat-button-toggle value="yearly">Yearly</mat-button-toggle>
+            <mat-button-toggle value="custom">Custom</mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
 
+        <div>
+          <app-amount-field
+            label="Limit"
+            [step]="1"
+            [value]="amount()"
+            [invalid]="touched() && !amountValid()"
+            (valueChange)="amount.set($event)"
+          />
+        </div>
+
+        <div>
+          <app-date-field
+            label="Start date"
+            [value]="startDate()"
+            (valueChange)="startDate.set($event)"
+          />
+        </div>
+
+        @if (period() === 'custom') {
           <div>
             <app-date-field
-              label="Start date"
-              [value]="startDate()"
-              (valueChange)="startDate.set($event)"
+              label="End date"
+              [value]="endDate()"
+              [invalid]="touched() && !endDateValid()"
+              (valueChange)="endDate.set($event)"
             />
           </div>
+        }
 
-          @if (period() === 'custom') {
-            <div>
-              <app-date-field
-                label="End date"
-                [value]="endDate()"
-                [invalid]="touched() && !endDateValid()"
-                (valueChange)="endDate.set($event)"
-              />
-            </div>
+        @if (period() !== 'custom' && previewRange(); as range) {
+          <p class="full range-hint">
+            Period: {{ range.start | date: 'MMM d' }} – {{ range.end | date: 'MMM d, y' }}
+          </p>
+        }
+
+        <div class="full field-group">
+          <label class="ft-label">Repeat</label>
+          <mat-button-toggle-group
+            [value]="recurring()"
+            (change)="recurring.set($event.value)"
+            aria-label="Budget recurrence"
+            hideSingleSelectionIndicator
+            class="wide-toggle"
+          >
+            <mat-button-toggle [value]="false">One-time</mat-button-toggle>
+            <mat-button-toggle [value]="true">Repeats automatically</mat-button-toggle>
+          </mat-button-toggle-group>
+          @if (recurring()) {
+            <p class="hint">The next period's budget is created for you when this one ends.</p>
           }
-
-          @if (period() !== 'custom' && previewRange(); as range) {
-            <p class="full range-hint">
-              Period: {{ range.start | date: 'MMM d' }} – {{ range.end | date: 'MMM d, y' }}
-            </p>
-          }
-
-          <div class="full field-group">
-            <label class="ft-label">Repeat</label>
-            <mat-button-toggle-group
-              [value]="recurring()"
-              (change)="recurring.set($event.value)"
-              aria-label="Budget recurrence"
-              hideSingleSelectionIndicator
-              class="wide-toggle"
-            >
-              <mat-button-toggle [value]="false">One-time</mat-button-toggle>
-              <mat-button-toggle [value]="true">Repeats automatically</mat-button-toggle>
-            </mat-button-toggle-group>
-            @if (recurring()) {
-              <p class="hint">The next period's budget is created for you when this one ends.</p>
-            }
-          </div>
-
-          <div class="full field-group">
-            <label class="ft-label">Notify me when I've spent</label>
-            <mat-button-toggle-group
-              multiple
-              [value]="thresholds()"
-              (change)="thresholds.set($event.value)"
-              aria-label="Alert thresholds"
-              hideMultipleSelectionIndicator
-              class="wide-toggle"
-            >
-              <mat-button-toggle [value]="50">50%</mat-button-toggle>
-              <mat-button-toggle [value]="75">75%</mat-button-toggle>
-              <mat-button-toggle [value]="90">90%</mat-button-toggle>
-              <mat-button-toggle [value]="100">100%</mat-button-toggle>
-            </mat-button-toggle-group>
-            <p class="hint">
-              Push alerts at these milestones (any 0–100 %, needs notifications on).
-            </p>
-          </div>
         </div>
-      </mat-dialog-content>
 
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button
-          mat-button
-          type="button"
-          class="cancel-btn"
-          [disabled]="submitting()"
-          (click)="close()"
-        >
-          Cancel
-        </button>
-        <button
-          mat-flat-button
-          color="primary"
-          type="button"
-          [disabled]="!canSave() || submitting()"
-          (click)="save()"
-        >
-          {{ submitting() ? 'Saving…' : isEdit ? 'Save changes' : 'Add budget' }}
-        </button>
-      </mat-dialog-actions>
-    </div>
+        <div class="full field-group">
+          <label class="ft-label">Notify me when I've spent</label>
+          <mat-button-toggle-group
+            multiple
+            [value]="thresholds()"
+            (change)="thresholds.set($event.value)"
+            aria-label="Alert thresholds"
+            hideMultipleSelectionIndicator
+            class="wide-toggle"
+          >
+            <mat-button-toggle [value]="50">50%</mat-button-toggle>
+            <mat-button-toggle [value]="75">75%</mat-button-toggle>
+            <mat-button-toggle [value]="90">90%</mat-button-toggle>
+            <mat-button-toggle [value]="100">100%</mat-button-toggle>
+          </mat-button-toggle-group>
+          <p class="hint">Push alerts at these milestones (any 0–100 %, needs notifications on).</p>
+        </div>
+      </div>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        max-width: 480px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .header-icon {
-        display: grid;
-        place-items: center;
-        width: 38px;
-        height: 38px;
-        flex: 0 0 auto;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .header-icon lucide-icon {
-        width: 19px;
-        height: 19px;
-      }
-      .header-text {
-        min-width: 0;
-      }
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-      }
-      .dialog-subtitle {
-        margin: 4px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-
-      .dialog-content {
-        padding: 16px !important;
-      }
-      .full {
-        grid-column: 1 / -1;
-      }
-      .ft-label {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--app-ink);
-      }
       /* Same behaviour as the subscription dialog: fill the row, scroll only
          when a group genuinely cannot fit (very narrow phones). */
       .wide-toggle {
@@ -311,22 +220,7 @@ type Scope = 'overall' | 'category';
         line-height: 1.4;
       }
 
-      .dialog-actions {
-        padding: 0 16px 12px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      .cancel-btn {
-        color: var(--app-ink-muted) !important;
-      }
-
       @media (max-width: 540px) {
-        /* minmax(0, …) stops the toggle group's min-content from expanding the
-           track, which would otherwise scroll the whole dialog horizontally. */
-        .form-grid {
-          grid-template-columns: minmax(0, 1fr);
-        }
         /* Trim toggle padding so four options still fit on a phone.
            !important matches the global rule in styles.scss. */
         .wide-toggle ::ng-deep .mat-button-toggle-label-content {
@@ -338,12 +232,12 @@ type Scope = 'overall' | 'category';
   ],
 })
 export class BudgetDialogComponent {
-  private readonly ref = inject<MatDialogRef<BudgetDialogComponent>>(MatDialogRef);
+  private readonly ref = inject<MatBottomSheetRef<BudgetDialogComponent>>(MatBottomSheetRef);
+  private readonly toast = inject(ToastService);
   private readonly dialog = inject(MatDialog);
-  private readonly data = inject<BudgetDialogData>(MAT_DIALOG_DATA, { optional: true }) ?? {};
+  private readonly data = inject<BudgetDialogData>(MAT_BOTTOM_SHEET_DATA, { optional: true }) ?? {};
   private readonly budgetsService = inject(BudgetsService);
   private readonly categoriesService = inject(CategoriesService);
-  private readonly snack = inject(MatSnackBar);
 
   readonly isEdit = !!this.data.budget;
   readonly submitting = signal(false);
@@ -427,69 +321,68 @@ export class BudgetDialogComponent {
 
   async save(): Promise<void> {
     this.touched.set(true);
-    if (!this.canSave() || this.submitting()) return;
-    this.submitting.set(true);
+    if (!this.canSave()) return;
 
-    try {
-      const range = this.previewRange();
-      if (!range) throw new Error('Pick a valid date range.');
-      const categoryId = this.scope() === 'category' ? this.categoryId() : null;
-      const input: BudgetInput = {
-        name: this.name().trim() || this.autoName(categoryId),
-        category_id: categoryId,
-        amount: roundCurrency(Number(this.amount())),
-        period: this.period(),
-        start_date: range.start,
-        end_date: range.end,
-        recurring: this.recurring(),
-        thresholds: [...BUDGET_THRESHOLDS]
-          .filter((t) => this.thresholds().includes(t))
-          .sort((a, b) => a - b),
-      };
+    await withSubmit(
+      this.submitting,
+      async () => {
+        const range = this.previewRange();
+        if (!range) throw new Error('Pick a valid date range.');
+        const categoryId = this.scope() === 'category' ? this.categoryId() : null;
+        const input: BudgetInput = {
+          name: this.name().trim() || this.autoName(categoryId),
+          category_id: categoryId,
+          amount: roundCurrency(Number(this.amount())),
+          period: this.period(),
+          start_date: range.start,
+          end_date: range.end,
+          recurring: this.recurring(),
+          thresholds: [...BUDGET_THRESHOLDS]
+            .filter((t) => this.thresholds().includes(t))
+            .sort((a, b) => a - b),
+        };
 
-      if (this.isEdit) {
-        try {
-          await this.budgetsService.update(this.data.budget!.id, input);
-        } catch (error: unknown) {
-          if (error instanceof CategoryChangeConfirmationRequired) {
-            const oldCat = this.categoriesService
-              .categories()
-              .find((c) => c.id === error.oldCategoryId);
-            const newCat = this.categoriesService
-              .categories()
-              .find((c) => c.id === error.newCategoryId);
-            const confirmed = await openConfirm(this.dialog, {
-              title: 'Change budget category?',
-              message: `This budget currently tracks ${oldCat ? oldCat.name : 'all spending'} and will now track ${newCat ? newCat.name : 'all spending'}. Its spending history will be recalculated for the new category.`,
-              confirmLabel: 'Change category',
-            });
-            if (!confirmed) {
-              this.submitting.set(false);
-              return;
+        if (this.isEdit) {
+          try {
+            await this.budgetsService.update(this.data.budget!.id, input);
+          } catch (error: unknown) {
+            if (error instanceof CategoryChangeConfirmationRequired) {
+              const oldCat = this.categoriesService
+                .categories()
+                .find((c) => c.id === error.oldCategoryId);
+              const newCat = this.categoriesService
+                .categories()
+                .find((c) => c.id === error.newCategoryId);
+              const confirmed = await openConfirm(this.dialog, {
+                title: 'Change budget category?',
+                message: `This budget currently tracks ${oldCat ? oldCat.name : 'all spending'} and will now track ${newCat ? newCat.name : 'all spending'}. Its spending history will be recalculated for the new category.`,
+                confirmLabel: 'Change category',
+              });
+              if (!confirmed) {
+                return;
+              }
+              await this.budgetsService.update(this.data.budget!.id, input, {
+                confirmCategoryChange: true,
+              });
+            } else {
+              throw error;
             }
-            await this.budgetsService.update(this.data.budget!.id, input, {
-              confirmCategoryChange: true,
-            });
-          } else {
-            throw error;
           }
+          this.toast.success('Budget updated.');
+        } else {
+          await this.budgetsService.create(input);
+          this.toast.success('Budget added.');
         }
-        this.snack.open('Budget updated.', undefined, { duration: SNACKBAR_DURATION.SHORT });
-      } else {
-        await this.budgetsService.create(input);
-        this.snack.open('Budget added.', undefined, { duration: SNACKBAR_DURATION.SHORT });
-      }
-      this.ref.close({ saved: true });
-    } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t save the budget.'), 'Dismiss', {
-        duration: SNACKBAR_DURATION.ERROR,
-      });
-      this.submitting.set(false);
-    }
+        this.ref.dismiss({ saved: true });
+      },
+      (error) => {
+        this.toast.error(error, 'Couldn’t save the budget.');
+      },
+    );
   }
 
   close(): void {
-    this.ref.close();
+    this.ref.dismiss();
   }
 
   private autoName(categoryId: string | null): string {

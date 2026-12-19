@@ -7,10 +7,9 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { MatBottomSheet } from '@angular/material/bottom-sheet';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { Wallet, WalletTransaction } from '../../core/models/domain.models';
@@ -20,14 +19,13 @@ import { EmptyStateComponent } from '../../shared/components/empty-state.compone
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
-import { errText } from '../../shared/utils/error-utils';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { CardsTabsComponent } from '../../shared/components/cards-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
+import { HistoryListComponent } from '../../shared/components/history-list.component';
+import { ListRowComponent } from '../../shared/components/list-row.component';
 import { WalletDialogComponent, WalletDialogData } from './wallet-dialog.component';
-import {
-  WalletTransactionSheetComponent,
-  WalletTransactionSheetData,
-} from './wallet-transaction-sheet.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
 
 @Component({
   selector: 'app-wallets-page',
@@ -41,7 +39,9 @@ import {
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
-    CardsTabsComponent,
+    AppSectionTabsComponent,
+    HistoryListComponent,
+    ListRowComponent,
   ],
   template: `
     @if (walletsEnabled()) {
@@ -52,7 +52,18 @@ import {
         </button>
       </app-page-header>
 
-      <app-cards-tabs />
+      <app-section-tabs
+        [tabs]="[
+          {
+            icon: 'credit-card',
+            label: 'Cards',
+            hint: 'Bank accounts and cards',
+            link: '/bank-accounts',
+          },
+          { icon: 'wallet', label: 'Wallets', hint: 'Prepaid balances', link: '/wallets' },
+          { icon: 'repeat', label: 'Subs', hint: 'Recurring plans', link: '/subscriptions' },
+        ]"
+      />
 
       @if (!isAvailable()) {
         <app-empty-state
@@ -63,21 +74,15 @@ import {
       } @else if (isLoading() && wallets().length === 0) {
         <app-loading-state label="Loading wallets…" />
       } @else if (wallets().length === 0) {
-        <section class="intro-card app-card">
-          <div class="intro-icon"><lucide-icon name="wallet" /></div>
-          <div>
-            <h2>Keep every wallet in one place</h2>
-            <p>
-              Track Amazon Pay, Paytm, metro cards, and other prepaid balances without mixing
-              recharges with income.
-            </p>
-          </div>
-        </section>
-        <div class="empty-actions">
-          <button mat-flat-button color="primary" (click)="openAddWallet()">
+        <app-empty-state
+          icon="wallet"
+          title="Keep every wallet in one place"
+          message="Track Amazon Pay, Paytm, metro cards, and other prepaid balances without mixing recharges with income."
+        >
+          <button actions mat-flat-button color="primary" (click)="openAddWallet()">
             <lucide-icon name="plus" /> Add your first wallet
           </button>
-        </div>
+        </app-empty-state>
       } @else {
         <section class="overview app-card">
           <div class="overview-icon"><lucide-icon name="wallet" /></div>
@@ -162,40 +167,29 @@ import {
                 </button>
               </div>
 
-              <div class="history-heading">
-                <span>Recent activity</span>
-                <span>{{ walletTransactions(wallet.id).length }}</span>
-              </div>
               @if (walletTransactions(wallet.id).length > 0) {
-                <ul class="history-list">
+                <app-history-list
+                  heading="Recent activity"
+                  [count]="walletTransactions(wallet.id).length"
+                >
                   @for (transaction of walletTransactions(wallet.id); track transaction.id) {
-                    <li class="history-row">
-                      <div class="history-icon" [class.spend]="transaction.kind === 'spend'">
-                        <lucide-icon
-                          [name]="transaction.kind === 'recharge' ? 'arrow-down' : 'arrow-up'"
-                        />
-                      </div>
-                      <div class="history-main">
-                        <strong>{{
-                          transaction.kind === 'recharge' ? 'Recharge' : 'Wallet spending'
-                        }}</strong>
-                        <span>
-                          {{ transaction.occurred_on | date: 'MMM d, y' }}
-                          @if (transaction.kind === 'recharge' && transaction.funding_mode) {
-                            · {{ transaction.funding_mode === 'bank' ? 'Bank' : 'Cash' }}
-                          }
-                          @if (transaction.notes) {
-                            · {{ transaction.notes }}
-                          }
-                        </span>
-                      </div>
-                      <strong class="history-amount" [class.spend]="transaction.kind === 'spend'">
-                        {{
-                          transaction.amount
-                            | signedMoney: (transaction.kind === 'recharge' ? 'in' : 'out')
-                        }}
-                      </strong>
-                      <div class="history-actions">
+                    <app-list-row
+                      [icon]="transaction.kind === 'recharge' ? 'arrow-down' : 'arrow-up'"
+                      [tone]="transaction.kind === 'recharge' ? 'positive' : 'negative'"
+                      [title]="transaction.kind === 'recharge' ? 'Recharge' : 'Wallet spending'"
+                      [meta]="
+                        (transaction.occurred_on | date: 'MMM d, y') +
+                        (transaction.kind === 'recharge' && transaction.funding_mode
+                          ? ' · ' + (transaction.funding_mode === 'bank' ? 'Bank' : 'Cash')
+                          : '') +
+                        (transaction.notes ? ' · ' + transaction.notes : '')
+                      "
+                      [amount]="
+                        transaction.amount
+                          | signedMoney: (transaction.kind === 'recharge' ? 'in' : 'out')
+                      "
+                    >
+                      <ng-container row-actions>
                         <button
                           mat-icon-button
                           type="button"
@@ -212,10 +206,10 @@ import {
                         >
                           <lucide-icon name="trash-2" />
                         </button>
-                      </div>
-                    </li>
+                      </ng-container>
+                    </app-list-row>
                   }
-                </ul>
+                </app-history-list>
               } @else {
                 <div class="history-empty">No wallet activity yet.</div>
               }
@@ -286,19 +280,6 @@ import {
         color: var(--app-ink-muted);
         font-size: 12px;
         line-height: 1.45;
-      }
-      .empty-actions {
-        display: flex;
-        justify-content: center;
-        margin-top: 16px;
-      }
-      .empty-actions button {
-        border-radius: 999px;
-      }
-      .empty-actions lucide-icon {
-        width: 17px;
-        height: 17px;
-        margin-right: 5px;
       }
       .overview {
         display: flex;
@@ -551,77 +532,6 @@ import {
         height: 16px;
         margin-right: 4px;
       }
-      .history-heading {
-        display: flex;
-        justify-content: space-between;
-        margin-top: 18px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--app-hairline);
-        color: var(--app-ink-muted);
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .history-list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      .history-row {
-        display: grid;
-        grid-template-columns: 30px minmax(0, 1fr) auto auto;
-        gap: 9px;
-        align-items: center;
-        padding: 10px 0;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .history-row:last-child {
-        border-bottom: 0;
-      }
-      .history-icon.spend {
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-      }
-      .history-main strong {
-        display: block;
-        overflow: hidden;
-        color: var(--app-ink);
-        font-size: 13px;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .history-main span {
-        display: block;
-        overflow: hidden;
-        margin-top: 2px;
-        color: var(--app-ink-muted);
-        font-size: 11px;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .history-amount {
-        color: var(--app-positive);
-        font-size: 13px;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-      .history-amount.spend {
-        color: var(--app-negative);
-      }
-      .history-actions {
-        display: flex;
-        gap: 0;
-      }
-      .history-actions button {
-        width: 32px;
-        height: 32px;
-        color: var(--app-ink-muted);
-      }
-      .history-actions lucide-icon {
-        width: 16px;
-        height: 16px;
-      }
       @media (max-width: 480px) {
         .add-wallet-btn span {
           display: none;
@@ -637,27 +547,16 @@ import {
         .wallet-threshold {
           display: none;
         }
-        .history-row {
-          grid-template-columns: 30px minmax(0, 1fr) auto;
-        }
-        .history-actions {
-          grid-column: 3;
-          grid-row: 1;
-        }
-        .history-amount {
-          grid-column: 2;
-          grid-row: 2;
-          justify-self: start;
-        }
       }
     `,
   ],
 })
 export class WalletsPage {
+  private readonly toast = inject(ToastService);
   private readonly walletsService = inject(WalletsService);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly sheets = inject(AppSheetsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly overlays = inject(OverlayService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly walletsEnabled = computed(
@@ -689,28 +588,21 @@ export class WalletsPage {
   }
 
   openAddWallet(): void {
-    this.dialog.open(WalletDialogComponent, { width: '430px' });
+    this.overlays.openSheet(WalletDialogComponent);
   }
 
   openEditWallet(wallet: Wallet): void {
-    this.dialog.open(WalletDialogComponent, {
-      width: '430px',
+    this.overlays.openSheet(WalletDialogComponent, {
       data: { wallet } satisfies WalletDialogData,
     });
   }
 
   openAddTransaction(wallet: Wallet, kind: 'recharge' | 'spend'): void {
-    this.bottomSheet.open(WalletTransactionSheetComponent, {
-      panelClass: 'quick-add-sheet',
-      data: { wallet, kind } satisfies WalletTransactionSheetData,
-    });
+    this.sheets.openWalletTransaction({ wallet, kind });
   }
 
   openEditTransaction(wallet: Wallet, transaction: WalletTransaction): void {
-    this.bottomSheet.open(WalletTransactionSheetComponent, {
-      panelClass: 'quick-add-sheet',
-      data: { wallet, kind: transaction.kind, transaction } satisfies WalletTransactionSheetData,
-    });
+    this.sheets.openWalletTransaction({ wallet, kind: transaction.kind, transaction });
   }
 
   async confirmDelete(transaction: WalletTransaction): Promise<void> {
@@ -724,11 +616,9 @@ export class WalletsPage {
     if (!ok) return;
     try {
       await this.walletsService.deleteTransaction(transaction);
-      this.snack.open('Wallet entry deleted.', undefined, { duration: 2000 });
+      this.toast.success('Wallet entry deleted.');
     } catch (error: unknown) {
-      this.snack.open(errText(error, 'Could not delete the wallet entry.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Could not delete the wallet entry.');
     }
   }
 }

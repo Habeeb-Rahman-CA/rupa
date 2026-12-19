@@ -9,7 +9,6 @@ import {
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LucideAngularModule } from 'lucide-angular';
 
@@ -26,15 +25,16 @@ import {
 import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { CardsTabsComponent } from '../../shared/components/cards-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { todayIso } from '../../shared/utils/budget-utils';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { errorText } from '../../shared/utils/error-utils';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
 import { SubscriptionDialogComponent } from './subscription-dialog.component';
-import { RecordSubscriptionPaymentDialogComponent } from './record-subscription-payment-dialog.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { OverlayService } from '../../core/ui/overlay.service';
 
 @Component({
   selector: 'app-subscriptions-page',
@@ -46,7 +46,7 @@ import { RecordSubscriptionPaymentDialogComponent } from './record-subscription-
     MatTooltipModule,
     LucideAngularModule,
     PageHeaderComponent,
-    CardsTabsComponent,
+    AppSectionTabsComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
@@ -62,7 +62,18 @@ import { RecordSubscriptionPaymentDialogComponent } from './record-subscription-
         </button>
       </app-page-header>
 
-      <app-cards-tabs />
+      <app-section-tabs
+        [tabs]="[
+          {
+            icon: 'credit-card',
+            label: 'Cards',
+            hint: 'Bank accounts and cards',
+            link: '/bank-accounts',
+          },
+          { icon: 'wallet', label: 'Wallets', hint: 'Prepaid balances', link: '/wallets' },
+          { icon: 'repeat', label: 'Subs', hint: 'Recurring plans', link: '/subscriptions' },
+        ]"
+      />
 
       @if (isLoading() && subscriptions().length === 0) {
         <app-loading-state label="Loading subscriptions…" />
@@ -777,10 +788,12 @@ import { RecordSubscriptionPaymentDialogComponent } from './record-subscription-
   ],
 })
 export class SubscriptionsPage {
+  private readonly toast = inject(ToastService);
   private readonly subscriptionsService = inject(SubscriptionsService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly overlays = inject(OverlayService);
+  private readonly sheets = inject(AppSheetsService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly subscriptionsEnabled = computed(
@@ -865,21 +878,17 @@ export class SubscriptionsPage {
   }
 
   openAdd(): void {
-    this.dialog.open(SubscriptionDialogComponent, { width: 'min(620px, calc(100vw - 24px))' });
+    this.overlays.openSheet(SubscriptionDialogComponent);
   }
 
   openEdit(subscription: Subscription): void {
-    this.dialog.open(SubscriptionDialogComponent, {
+    this.overlays.openSheet(SubscriptionDialogComponent, {
       data: { subscription: { ...subscription, status: this.statusFor(subscription) } },
-      width: 'min(620px, calc(100vw - 24px))',
     });
   }
 
   renew(subscription: Subscription): void {
-    this.dialog.open(RecordSubscriptionPaymentDialogComponent, {
-      data: { subscription },
-      width: 'min(520px, calc(100vw - 24px))',
-    });
+    this.sheets.openRenewSubscription(subscription);
   }
 
   async togglePaused(subscription: Subscription): Promise<void> {
@@ -887,15 +896,9 @@ export class SubscriptionsPage {
       this.statusFor(subscription) === 'paused' ? 'active' : 'paused';
     try {
       await this.subscriptionsService.update(subscription.id, { status: next });
-      this.snack.open(
-        next === 'paused' ? 'Subscription paused.' : 'Subscription resumed.',
-        undefined,
-        { duration: 2000 },
-      );
+      this.toast.success(next === 'paused' ? 'Subscription paused.' : 'Subscription resumed.');
     } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t update subscription.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t update subscription.');
     }
   }
 
@@ -910,11 +913,9 @@ export class SubscriptionsPage {
     if (!confirmed) return;
     try {
       await this.subscriptionsService.update(subscription.id, { status: 'cancelled' });
-      this.snack.open('Subscription cancelled and kept in history.', undefined, { duration: 2500 });
+      this.toast.success('Subscription cancelled and kept in history.');
     } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t cancel subscription.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t cancel subscription.');
     }
   }
 
@@ -930,11 +931,9 @@ export class SubscriptionsPage {
     if (!confirmed) return;
     try {
       await this.subscriptionsService.delete(subscription.id);
-      this.snack.open('Subscription deleted.', undefined, { duration: 2000 });
+      this.toast.success('Subscription deleted.');
     } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t delete subscription.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t delete subscription.');
     }
   }
 

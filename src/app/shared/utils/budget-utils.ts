@@ -15,6 +15,7 @@ import {
   isSavingsCategory,
 } from '../../core/models/domain.models';
 import { roundCurrency } from './currency-utils';
+import { toIsoDate } from './date-utils';
 
 /** Push-notification milestones the user can toggle per budget. */
 export const BUDGET_THRESHOLDS = [50, 75, 90, 100] as const;
@@ -42,14 +43,6 @@ export type BudgetPhase = 'past' | 'current' | 'upcoming';
 const NON_SPEND_SOURCES = new Set(['opening', 'transfer', 'wallet_recharge']);
 
 // --------------------------------------------------------------- date math
-
-/** Local `YYYY-MM-DD` for a Date (per-file pattern — never `toISOString()`). */
-export function toIsoDate(value: Date): string {
-  const y = value.getFullYear();
-  const m = String(value.getMonth() + 1).padStart(2, '0');
-  const d = String(value.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 /** Today's local date as `YYYY-MM-DD`. */
 export function todayIso(): string {

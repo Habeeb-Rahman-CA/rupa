@@ -31,8 +31,9 @@ import {
   ExtractionResult,
 } from './bill-scanner.service';
 import { openAiConsent } from '../../shared/components/ai-consent-dialog.component';
-import { errText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 import { generateUuid } from '../../shared/utils/uuid-utils';
+import { formatInr } from '../../shared/utils/currency-utils';
 
 export type AiRole = 'user' | 'assistant' | 'system';
 
@@ -377,7 +378,7 @@ export class AiFinancialAssistantService {
       this._conversations.set(merged);
       this._error.set(null);
     } catch (err) {
-      this._error.set(errText(err, 'Could not load your conversations.'));
+      this._error.set(getErrorMessage(err, 'Could not load your conversations.'));
     }
     return this._conversations();
   }
@@ -465,7 +466,7 @@ export class AiFinancialAssistantService {
       this._messages.set(merged);
     } catch (err) {
       // Keep whatever is already on screen rather than clearing the thread.
-      this._error.set(errText(err, 'Could not load this conversation.'));
+      this._error.set(getErrorMessage(err, 'Could not load this conversation.'));
     }
   }
 
@@ -545,7 +546,7 @@ export class AiFinancialAssistantService {
       void this.touchConversation(conversation.id, conversation.title);
       return reply;
     } catch (err) {
-      const message = errText(err, 'The assistant could not reply. Please try again.');
+      const message = getErrorMessage(err, 'The assistant could not reply. Please try again.');
       this._error.set(message);
       throw err instanceof Error ? err : new Error(message);
     } finally {
@@ -640,7 +641,7 @@ export class AiFinancialAssistantService {
       });
       void this.touchConversation(conversation.id, conversation.title);
     } catch (err) {
-      this._error.set(errText(err, 'Could not read that bill.'));
+      this._error.set(getErrorMessage(err, 'Could not read that bill.'));
     } finally {
       this._isLoading.set(false);
     }
@@ -693,7 +694,7 @@ export class AiFinancialAssistantService {
       await this.context.build(true);
       this.pendingRound = null;
     } catch (err) {
-      const message = errText(err, 'Could not save that change.');
+      const message = getErrorMessage(err, 'Could not save that change.');
       this.updateAction(actionId, { status: 'failed', error: message });
       this.pendingRound = null;
 
@@ -711,7 +712,7 @@ export class AiFinancialAssistantService {
       try {
         await this.driveToolLoop(request, round.conversationId, 1);
       } catch (replyErr) {
-        this._error.set(errText(replyErr, 'The AI service is not available right now.'));
+        this._error.set(getErrorMessage(replyErr, 'The AI service is not available right now.'));
       }
       this._streamingContent.set('');
       this._isLoading.set(false);
@@ -736,7 +737,7 @@ export class AiFinancialAssistantService {
       await this.driveToolLoop(request, round.conversationId, 1);
     } catch (err) {
       this._error.set(
-        `Saved (${resultText}), but ${errText(err, 'the AI service is not available right now.')}`,
+        `Saved (${resultText}), but ${getErrorMessage(err, 'the AI service is not available right now.')}`,
       );
     } finally {
       this._streamingContent.set('');
@@ -827,7 +828,7 @@ export class AiFinancialAssistantService {
           // retry with fixed arguments or ask the user the missing question.
           // Logged too — this is the line that explains a turn that ends in
           // "it isn't going through" instead of a confirmation card.
-          failure = { call, message: errText(err, 'I could not prepare that change.') };
+          failure = { call, message: getErrorMessage(err, 'I could not prepare that change.') };
           break;
         }
       }
@@ -998,7 +999,7 @@ export class AiFinancialAssistantService {
         throw new Error('The assistant returned an unreadable response. Please try again.');
       return parsed;
     } catch (err) {
-      const message = errText(err, 'The assistant could not answer right now.');
+      const message = getErrorMessage(err, 'The assistant could not answer right now.');
       this._error.set(message);
       throw err instanceof Error ? err : new Error(message);
     } finally {
@@ -1712,7 +1713,7 @@ function normalizeMessagesForJsonFallback(messages: ProviderMessage[]): Provider
 function billScanSummary(extraction: ExtractionResult, category?: string): string {
   const bits: string[] = [];
   if (extraction.title?.trim()) bits.push(extraction.title.trim());
-  if (extraction.total_amount) bits.push(`₹${extraction.total_amount}`);
+  if (extraction.total_amount) bits.push(formatInr(Number(extraction.total_amount)));
   if (category) bits.push(category);
   return `Bill scanned: ${bits.join(' · ')}.`;
 }

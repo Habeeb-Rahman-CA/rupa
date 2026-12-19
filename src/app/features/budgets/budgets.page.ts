@@ -10,10 +10,10 @@ import {
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
+import { AppSectionHeadingComponent } from '../../shared/components/app-section-heading.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
@@ -23,9 +23,11 @@ import { Budget, Category } from '../../core/models/domain.models';
 import { BudgetRow, BudgetsService } from '../../core/services/budgets.service';
 import { CategoriesService } from '../../core/services/categories.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { errorText } from '../../shared/utils/error-utils';
 import { colorFor, iconFor } from '../../shared/utils/category-utils';
-import { toIsoDate } from '../../shared/utils/budget-utils';
+
+import { ToastService } from '../../core/ui/toast.service';
+import { OverlayService } from '../../core/ui/overlay.service';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 /** First → last day of a calendar month, as local date-only strings. */
 function monthRange(year: number, month: number): { start: string; end: string } {
@@ -44,6 +46,7 @@ function monthRange(year: number, month: number): { start: string; end: string }
     MatButtonModule,
     LucideAngularModule,
     PageHeaderComponent,
+    AppSectionHeadingComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
@@ -82,15 +85,11 @@ function monthRange(year: number, month: number): { start: string; end: string }
 
         @if (activeRows().length > 0) {
           <section class="app-card budget-card" aria-label="Budget overview">
-            <div class="section-heading">
-              <div>
-                <span class="micro-label">Current budgets</span>
-                <h2>Overall usage</h2>
-              </div>
+            <app-section-heading eyebrow="Current budgets" title="Overall usage">
               <span class="figure-pct" [attr.data-tone]="overview().tone"
                 >{{ overview().percent }}%</span
               >
-            </div>
+            </app-section-heading>
 
             <div class="overview-figures">
               <span class="overview-spent">{{ overview().spent | signedMoney }}</span>
@@ -120,13 +119,7 @@ function monthRange(year: number, month: number): { start: string; end: string }
 
         @if (activeRows().length > 0) {
           <section class="app-card budget-card" aria-label="Current budgets">
-            <div class="section-heading">
-              <div>
-                <span class="micro-label">In progress</span>
-                <h2>Current budgets</h2>
-              </div>
-              <lucide-icon name="gauge" />
-            </div>
+            <app-section-heading eyebrow="In progress" title="Current budgets" icon="gauge" />
 
             @for (row of activeRows(); track row.budget.id) {
               <div class="budget-item" [class.over]="row.tone === 'over'">
@@ -204,13 +197,7 @@ function monthRange(year: number, month: number): { start: string; end: string }
 
         @if (upcomingRows().length > 0) {
           <section class="app-card budget-card" aria-label="Upcoming budgets">
-            <div class="section-heading">
-              <div>
-                <span class="micro-label">Starting soon</span>
-                <h2>Upcoming</h2>
-              </div>
-              <lucide-icon name="calendar" />
-            </div>
+            <app-section-heading eyebrow="Starting soon" title="Upcoming" icon="calendar" />
 
             @for (row of upcomingRows(); track row.budget.id) {
               <div class="budget-item">
@@ -278,13 +265,7 @@ function monthRange(year: number, month: number): { start: string; end: string }
 
         <!-- Monthly comparison -------------------------------------------- -->
         <section class="app-card budget-card" aria-label="Monthly spending comparison">
-          <div class="section-heading">
-            <div>
-              <span class="micro-label">Comparison</span>
-              <h2>Monthly spending</h2>
-            </div>
-            <lucide-icon name="trending-up" />
-          </div>
+          <app-section-heading eyebrow="Comparison" title="Monthly spending" icon="trending-up" />
 
           @for (month of monthCompare().months; track month.label) {
             <div class="cmp-row">
@@ -309,13 +290,7 @@ function monthRange(year: number, month: number): { start: string; end: string }
         <!-- History --------------------------------------------------------- -->
         @if (historyRows().length > 0) {
           <section class="app-card budget-card" aria-label="Budget history">
-            <div class="section-heading">
-              <div>
-                <span class="micro-label">Past periods</span>
-                <h2>History</h2>
-              </div>
-              <lucide-icon name="clock" />
-            </div>
+            <app-section-heading eyebrow="Past periods" title="History" icon="clock" />
 
             @for (row of historyRows(); track row.budget.id) {
               <div class="history-row">
@@ -389,23 +364,6 @@ function monthRange(year: number, month: number): { start: string; end: string }
         width: 17px;
         height: 17px;
         flex: 0 0 auto;
-      }
-
-      .section-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 14px;
-      }
-      .section-heading h2 {
-        margin: 2px 0 0;
-        color: var(--app-ink);
-        font-size: 15px;
-        font-weight: 700;
-      }
-      .section-heading > lucide-icon {
-        color: var(--app-ink-subtle);
       }
 
       /* ------------------------------------------------------------ overview */
@@ -717,8 +675,9 @@ function monthRange(year: number, month: number): { start: string; end: string }
   ],
 })
 export class BudgetsPage {
+  private readonly toast = inject(ToastService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly overlays = inject(OverlayService);
   private readonly categoriesService = inject(CategoriesService);
 
   private readonly budgetsService = inject(BudgetsService);
@@ -780,15 +739,12 @@ export class BudgetsPage {
   }
 
   openAdd(): void {
-    this.dialog.open(BudgetDialogComponent, {
-      width: 'min(620px, calc(100vw - 24px))',
-    });
+    this.overlays.openSheet(BudgetDialogComponent);
   }
 
   openEdit(budget: Budget): void {
-    this.dialog.open(BudgetDialogComponent, {
+    this.overlays.openSheet(BudgetDialogComponent, {
       data: { budget },
-      width: 'min(620px, calc(100vw - 24px))',
     });
   }
 
@@ -803,11 +759,9 @@ export class BudgetsPage {
     if (!confirmed) return;
     try {
       await this.budgetsService.delete(budget.id);
-      this.snack.open('Budget deleted.', undefined, { duration: 2000 });
+      this.toast.success('Budget deleted.');
     } catch (error: unknown) {
-      this.snack.open(errorText(error, 'Couldn’t delete the budget.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t delete the budget.');
     }
   }
 

@@ -1,8 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import {
@@ -22,7 +20,11 @@ import { BankAccountsService } from '../../core/services/bank-accounts.service';
 import { DateFieldComponent } from '../../shared/components/date-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { errorText } from '../../shared/utils/error-utils';
+import { AmountFieldComponent } from '../../shared/components/amount-field.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { toIsoDate, parseIsoDateOrNull } from '../../shared/utils/date-utils';
+import { withSubmit } from '../../shared/utils/with-submit';
 
 export interface SubscriptionDialogData {
   subscription?: Subscription;
@@ -33,221 +35,166 @@ export interface SubscriptionDialogData {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    MatDialogModule,
-    MatButtonModule,
     MatButtonToggleModule,
     LucideAngularModule,
     DateFieldComponent,
     SelectFieldComponent,
     TextFieldComponent,
+    AmountFieldComponent,
+    OverlayShellComponent,
   ],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div>
-          <h2 mat-dialog-title>{{ isEdit ? 'Edit Subscription' : 'Add Subscription' }}</h2>
-          <p class="dialog-subtitle">Configure subscription plan, expiry, and billing details.</p>
-        </div>
-      </header>
-
-      <mat-dialog-content class="dialog-content">
-        <div class="form-grid">
-          <div class="full">
-            <app-text-field
-              label="Name"
-              placeholder="e.g. Claude, Spotify, ChatGPT, Gym, Apple Music"
-              leadIcon="tag"
-              [value]="name()"
-              [invalid]="touched() && !name().trim()"
-              (valueChange)="onNameChange($any($event) ?? '')"
-              [autofocus]="true"
-            />
-          </div>
-
-          <!-- Theme Color Swatches -->
-          <div class="full field-group theme-group">
-            <div class="theme-header">
-              <label class="ft-label">Theme Color</label>
-              <span class="current-theme-label">{{ currentThemeTitle() }}</span>
-            </div>
-            <div class="theme-picker">
-              @for (t of themeOptions; track t.id) {
-                <button
-                  type="button"
-                  class="theme-swatch"
-                  [attr.data-theme]="t.id"
-                  [class.active]="theme() === t.id"
-                  (click)="selectTheme(t.id)"
-                  [title]="t.name + ' · ' + t.subtitle"
-                  [attr.aria-label]="t.name"
-                >
-                  @if (theme() === t.id) {
-                    <lucide-icon name="check" class="check-icon" />
-                  }
-                </button>
-              }
-            </div>
-          </div>
-
+    <app-overlay-shell
+      mode="sheet"
+      [title]="isEdit ? 'Edit Subscription' : 'Add Subscription'"
+      subtitle="Configure subscription plan, expiry, and billing details."
+      maxWidth="640px"
+      [primaryLabel]="isEdit ? 'Save changes' : 'Add Subscription'"
+      [loading]="submitting()"
+      [primaryDisabled]="!canSave()"
+      (cancelClick)="close()"
+      (primaryClick)="save()"
+    >
+      <div class="form-grid">
+        <div class="full">
           <app-text-field
-            label="Category"
-            placeholder="e.g. AI, Audio, Fitness, Entertainment"
-            leadIcon="layers-3"
-            [value]="category()"
-            (valueChange)="onCategoryChange($any($event) ?? '')"
+            label="Name"
+            placeholder="e.g. Claude, Spotify, ChatGPT, Gym, Apple Music"
+            leadIcon="tag"
+            [value]="name()"
+            [invalid]="touched() && !name().trim()"
+            (valueChange)="onNameChange($any($event) ?? '')"
+            [autofocus]="true"
           />
-          <app-text-field
-            label="Amount"
-            placeholder="0.00"
-            type="number"
-            inputmode="decimal"
-            [min]="0"
-            [step]="0.01"
-            leadIcon="wallet"
-            [value]="amount()"
-            [invalid]="touched() && !amountValid()"
-            (valueChange)="amount.set(toNumber($event))"
-            ><span prefix>₹</span></app-text-field
+        </div>
+
+        <!-- Theme Color Swatches -->
+        <div class="full field-group theme-group">
+          <div class="theme-header">
+            <label class="ft-label">Theme Color</label>
+            <span class="current-theme-label">{{ currentThemeTitle() }}</span>
+          </div>
+          <div class="theme-picker">
+            @for (t of themeOptions; track t.id) {
+              <button
+                type="button"
+                class="theme-swatch"
+                [attr.data-theme]="t.id"
+                [class.active]="theme() === t.id"
+                (click)="selectTheme(t.id)"
+                [title]="t.name + ' · ' + t.subtitle"
+                [attr.aria-label]="t.name"
+              >
+                @if (theme() === t.id) {
+                  <lucide-icon name="check" class="check-icon" />
+                }
+              </button>
+            }
+          </div>
+        </div>
+
+        <app-text-field
+          label="Category"
+          placeholder="e.g. AI, Audio, Fitness, Entertainment"
+          leadIcon="layers-3"
+          [value]="category()"
+          (valueChange)="onCategoryChange($any($event) ?? '')"
+        />
+        <app-amount-field
+          leadIcon="wallet"
+          [value]="amount()"
+          [invalid]="touched() && !amountValid()"
+          (valueChange)="amount.set($event)"
+        />
+
+        <div class="full field-group">
+          <label class="ft-label">Billing cycle</label>
+          <mat-button-toggle-group
+            [value]="billingCycle()"
+            (change)="billingCycle.set($event.value)"
+            hideSingleSelectionIndicator
+            class="cycle-toggle"
           >
-
-          <div class="full field-group">
-            <label class="ft-label">Billing cycle</label>
-            <mat-button-toggle-group
-              [value]="billingCycle()"
-              (change)="billingCycle.set($event.value)"
-              hideSingleSelectionIndicator
-              class="cycle-toggle"
-            >
-              <mat-button-toggle value="weekly">Weekly</mat-button-toggle>
-              <mat-button-toggle value="monthly">Monthly</mat-button-toggle>
-              <mat-button-toggle value="quarterly">Quarterly</mat-button-toggle>
-              <mat-button-toggle value="yearly">Yearly</mat-button-toggle>
-            </mat-button-toggle-group>
-          </div>
-
-          <app-date-field
-            label="Start date"
-            placeholder="When it started"
-            [value]="startDate()"
-            [invalid]="touched() && !startDate()"
-            (valueChange)="startDate.set($event)"
-          />
-          <app-date-field
-            label="Expiry date"
-            placeholder="When the plan ends"
-            [value]="endDate()"
-            [invalid]="touched() && !endDateValid()"
-            (valueChange)="endDate.set($event)"
-          />
-
-          <div class="full">
-            <app-select-field
-              label="Payment account"
-              placeholder="Select an account"
-              [options]="accountOptions()"
-              [value]="paymentAccountId()"
-              [invalid]="touched() && !paymentAccountId()"
-              (valueChange)="paymentAccountId.set($any($event) || null)"
-            />
-          </div>
-
-          <div class="full field-group">
-            <label class="ft-label">Status</label>
-            <mat-button-toggle-group
-              [value]="status()"
-              (change)="setStatus($event.value)"
-              hideSingleSelectionIndicator
-              class="status-toggle"
-            >
-              @for (option of statusOptions; track option.value) {
-                <mat-button-toggle [value]="option.value">{{ option.label }}</mat-button-toggle>
-              }
-            </mat-button-toggle-group>
-          </div>
-
-          @if (status() === 'cancelled') {
-            <div class="full">
-              <app-date-field
-                label="Cancelled on"
-                placeholder="Cancellation date"
-                [value]="cancelledOn()"
-                (valueChange)="cancelledOn.set($event)"
-              />
-            </div>
-          }
-
-          <div class="full">
-            <app-text-field
-              label="Notes (optional)"
-              placeholder="Trial details, plan tier, cancellation terms, or perks"
-              leadIcon="sticky-note"
-              [maxlength]="240"
-              [value]="notes()"
-              (valueChange)="notes.set($any($event) ?? '')"
-            />
-          </div>
-
-          @if (isEdit && amountChanged()) {
-            <div class="full price-notice">
-              <lucide-icon name="trending-up" />
-              <span>The amount change will be added to the price history.</span>
-            </div>
-          }
+            <mat-button-toggle value="weekly">Weekly</mat-button-toggle>
+            <mat-button-toggle value="monthly">Monthly</mat-button-toggle>
+            <mat-button-toggle value="quarterly">Quarterly</mat-button-toggle>
+            <mat-button-toggle value="yearly">Yearly</mat-button-toggle>
+          </mat-button-toggle-group>
         </div>
-      </mat-dialog-content>
 
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button mat-button type="button" (click)="close()" [disabled]="submitting()">Cancel</button>
-        <button
-          mat-flat-button
-          color="primary"
-          type="button"
-          (click)="save()"
-          [disabled]="!canSave() || submitting()"
-        >
-          {{ submitting() ? 'Saving…' : isEdit ? 'Save changes' : 'Add Subscription' }}
-        </button>
-      </mat-dialog-actions>
-    </div>
+        <app-date-field
+          label="Start date"
+          placeholder="When it started"
+          [value]="startDate()"
+          [invalid]="touched() && !startDate()"
+          (valueChange)="startDate.set($event)"
+        />
+        <app-date-field
+          label="Expiry date"
+          placeholder="When the plan ends"
+          [value]="endDate()"
+          [invalid]="touched() && !endDateValid()"
+          (valueChange)="endDate.set($event)"
+        />
+
+        <div class="full">
+          <app-select-field
+            label="Payment account"
+            placeholder="Select an account"
+            [options]="accountOptions()"
+            [value]="paymentAccountId()"
+            [invalid]="touched() && !paymentAccountId()"
+            (valueChange)="paymentAccountId.set($any($event) || null)"
+          />
+        </div>
+
+        <div class="full field-group">
+          <label class="ft-label">Status</label>
+          <mat-button-toggle-group
+            [value]="status()"
+            (change)="setStatus($event.value)"
+            hideSingleSelectionIndicator
+            class="status-toggle"
+          >
+            @for (option of statusOptions; track option.value) {
+              <mat-button-toggle [value]="option.value">{{ option.label }}</mat-button-toggle>
+            }
+          </mat-button-toggle-group>
+        </div>
+
+        @if (status() === 'cancelled') {
+          <div class="full">
+            <app-date-field
+              label="Cancelled on"
+              placeholder="Cancellation date"
+              [value]="cancelledOn()"
+              (valueChange)="cancelledOn.set($event)"
+            />
+          </div>
+        }
+
+        <div class="full">
+          <app-text-field
+            label="Notes (optional)"
+            placeholder="Trial details, plan tier, cancellation terms, or perks"
+            leadIcon="sticky-note"
+            [maxlength]="240"
+            [value]="notes()"
+            (valueChange)="notes.set($any($event) ?? '')"
+          />
+        </div>
+
+        @if (isEdit && amountChanged()) {
+          <div class="full price-notice">
+            <lucide-icon name="trending-up" />
+            <span>The amount change will be added to the price history.</span>
+          </div>
+        }
+      </div>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-      }
-      .dialog-container {
-        max-width: 640px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-      }
-      .dialog-header {
-        display: flex;
-        gap: 12px;
-        align-items: flex-start;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .dialog-title {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-      }
-      .dialog-subtitle {
-        margin: 3px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-      .dialog-content {
-        max-height: 75vh;
-        padding: 16px !important;
-      }
-
       /* Swatches */
       .theme-header {
         display: flex;
@@ -321,14 +268,6 @@ export interface SubscriptionDialogData {
       .theme-swatch[data-theme='violet'] {
         background: linear-gradient(135deg, #6366f1, #312e81);
       }
-      .full {
-        grid-column: 1 / -1;
-      }
-      .ft-label {
-        color: var(--app-ink);
-        font-size: 13px;
-        font-weight: 500;
-      }
       .cycle-toggle,
       .status-toggle {
         display: flex;
@@ -358,27 +297,16 @@ export interface SubscriptionDialogData {
         flex: 0 0 auto;
         color: var(--app-accent);
       }
-      .dialog-actions {
-        padding: 0 16px 14px !important;
-        gap: 8px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      @media (max-width: 540px) {
-        .form-grid {
-          grid-template-columns: 1fr;
-        }
-      }
     `,
   ],
 })
 export class SubscriptionDialogComponent {
-  private readonly ref = inject(MatDialogRef<SubscriptionDialogComponent>);
-  private readonly data = inject<SubscriptionDialogData>(MAT_DIALOG_DATA, { optional: true }) ?? {};
+  private readonly toast = inject(ToastService);
+  private readonly ref = inject(MatBottomSheetRef<SubscriptionDialogComponent>);
+  private readonly data =
+    inject<SubscriptionDialogData>(MAT_BOTTOM_SHEET_DATA, { optional: true }) ?? {};
   private readonly subscriptionsService = inject(SubscriptionsService);
   private readonly bankAccountsService = inject(BankAccountsService);
-  private readonly snack = inject(MatSnackBar);
 
   readonly isEdit = !!this.data.subscription;
   readonly submitting = signal(false);
@@ -390,17 +318,19 @@ export class SubscriptionDialogComponent {
     this.data.subscription?.billing_cycle ?? 'monthly',
   );
   readonly startDate = signal<Date | null>(
-    parseIsoDate(this.data.subscription?.start_date) ?? new Date(),
+    parseIsoDateOrNull(this.data.subscription?.start_date) ?? new Date(),
   );
   readonly endDate = signal<Date | null>(
-    parseIsoDate(this.data.subscription?.end_date) ??
-      parseIsoDate(this.data.subscription?.next_renewal_date),
+    parseIsoDateOrNull(this.data.subscription?.end_date) ??
+      parseIsoDateOrNull(this.data.subscription?.next_renewal_date),
   );
   readonly paymentAccountId = signal<string | null>(
     this.data.subscription?.payment_account_id ?? null,
   );
   readonly status = signal<SubscriptionStatus>(this.data.subscription?.status ?? 'active');
-  readonly cancelledOn = signal<Date | null>(parseIsoDate(this.data.subscription?.cancelled_on));
+  readonly cancelledOn = signal<Date | null>(
+    parseIsoDateOrNull(this.data.subscription?.cancelled_on),
+  );
   readonly notes = signal(this.data.subscription?.notes ?? '');
 
   readonly theme = signal<SubscriptionTheme>(
@@ -493,7 +423,7 @@ export class SubscriptionDialogComponent {
   async save(): Promise<void> {
     this.touched.set(true);
     if (!this.canSave() || this.submitting()) return;
-    this.submitting.set(true);
+
     const base = {
       name: this.name(),
       category: this.category(),
@@ -509,40 +439,27 @@ export class SubscriptionDialogComponent {
       notes: this.notes(),
     } satisfies CreateSubscriptionInput;
 
-    try {
-      if (this.isEdit && this.data.subscription) {
-        const changes: UpdateSubscriptionInput = {
-          ...base,
-          price_change_effective_on: toIsoDate(new Date()),
-        };
-        await this.subscriptionsService.update(this.data.subscription.id, changes);
-        this.snack.open('Subscription updated.', undefined, { duration: 2000 });
-      } else {
-        await this.subscriptionsService.create(base);
-        this.snack.open('Subscription added.', undefined, { duration: 2000 });
-      }
-      this.ref.close({ saved: true });
-    } catch (error: unknown) {
-      this.snack.open(
-        errorText(error, 'Couldn’t save subscription — please try again.'),
-        'Dismiss',
-        { duration: 4000 },
-      );
-      this.submitting.set(false);
-    }
+    await withSubmit(
+      this.submitting,
+      async () => {
+        if (this.isEdit && this.data.subscription) {
+          const changes: UpdateSubscriptionInput = {
+            ...base,
+            price_change_effective_on: toIsoDate(new Date()),
+          };
+          await this.subscriptionsService.update(this.data.subscription.id, changes);
+          this.toast.success('Subscription updated.');
+        } else {
+          await this.subscriptionsService.create(base);
+          this.toast.success('Subscription added.');
+        }
+        this.ref.dismiss({ saved: true });
+      },
+      (error) => this.toast.error(error, 'Couldn’t save subscription — please try again.'),
+    );
   }
 
   close(): void {
-    this.ref.close();
+    this.ref.dismiss();
   }
-}
-
-function parseIsoDate(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function toIsoDate(value: Date): string {
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
 }

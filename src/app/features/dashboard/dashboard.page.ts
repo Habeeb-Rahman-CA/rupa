@@ -13,7 +13,8 @@ import { FormsModule } from '@angular/forms';
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatBottomSheet, MatBottomSheetModule } from '@angular/material/bottom-sheet';
+import { MatBottomSheetModule } from '@angular/material/bottom-sheet';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
@@ -29,7 +30,7 @@ import {
   StatsTransaction,
   isSavingsCategory,
 } from '../../core/models/domain.models';
-import { SetOpeningBalanceSheetComponent } from './set-opening-balance-sheet.component';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
 import { getCategoryColor, getCategoryIcon } from '../../shared/utils/category-utils';
 import { txOriginBadge } from '../../shared/utils/transaction-utils';
 import { QuickAddSheetComponent } from '../transactions/quick-add-sheet.component';
@@ -422,13 +423,8 @@ type Range = 'week' | 'month' | 'year';
         width: 16px;
         height: 16px;
       }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
       .refresh-icon.spin {
-        animation: spin 1s linear infinite;
+        animation: app-spin 1s linear infinite;
       }
 
       .chart-wrap {
@@ -750,7 +746,8 @@ export class DashboardPage {
   private readonly txService = inject(TransactionsService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly debtsService = inject(DebtsService);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly overlays = inject(OverlayService);
+  private readonly sheets = inject(AppSheetsService);
   private readonly auth = inject(AuthService);
   private readonly appSettings = inject(AppSettingsService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
@@ -979,17 +976,16 @@ export class DashboardPage {
   });
 
   openSetBalance(): void {
-    this.bottomSheet.open(SetOpeningBalanceSheetComponent);
+    this.sheets.openOpeningBalance();
   }
 
   openQuickAdd(): void {
-    this.bottomSheet.open(QuickAddSheetComponent, { panelClass: 'quick-add-sheet' });
+    this.overlays.openSheet(QuickAddSheetComponent);
   }
 
   openMoveToSavings(): void {
-    this.bottomSheet.open(QuickAddSheetComponent, {
+    this.overlays.openSheet(QuickAddSheetComponent, {
       data: { defaultKind: 'savings' },
-      panelClass: 'quick-add-sheet',
     });
   }
 

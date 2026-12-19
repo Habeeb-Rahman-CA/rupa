@@ -19,7 +19,8 @@ import {
   isSavingsCategory,
 } from '../models/domain.models';
 import { roundCurrency } from '../../shared/utils/currency-utils';
-import { todayIso, toIsoDate } from '../../shared/utils/budget-utils';
+import { todayIso } from '../../shared/utils/budget-utils';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 /** One calendar month's cash-flow totals (local month of `occurred_on`). */
 export interface MonthTotals {

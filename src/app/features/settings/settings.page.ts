@@ -9,16 +9,19 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog } from '@angular/material/dialog';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
+import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
+import { AppChipComponent } from '../../shared/components/app-chip.component';
+import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
 import { PushCategory, PushService, PushStatus } from '../../core/services/push.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ProfileDialogComponent } from './profile-dialog.component';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { MpinService } from '../../core/services/mpin.service';
 import { MpinDialogComponent, MpinDialogMode } from './mpin-dialog.component';
 import { ResetDataDialogComponent } from './reset-data-dialog.component';
@@ -63,7 +66,9 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
   imports: [
     MatButtonModule,
     MatSlideToggleModule,
-    MatProgressSpinnerModule,
+    AppSpinnerComponent,
+    AppChipComponent,
+    AppAvatarComponent,
     MatButtonToggleModule,
     LucideAngularModule,
     PageHeaderComponent,
@@ -77,11 +82,12 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
     <!-- ------------------------------ Profile ------------------- -->
     <section class="app-card settings-card profile-card" aria-label="Profile">
       <div class="profile-head">
-        <div class="avatar-wrapper">
-          <div class="avatar-circle" [style.background]="avatarColor()">
-            {{ initials() }}
-          </div>
-        </div>
+        <app-avatar
+          [name]="displayName()"
+          [color]="avatarColor()"
+          [initials]="initials()"
+          [size]="56"
+        />
         <div class="profile-info">
           <h2 class="profile-name">{{ displayName() }}</h2>
           <p class="profile-email">{{ userEmail() }}</p>
@@ -105,7 +111,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         <div class="heading-text">
           <h2>Appearance</h2>
         </div>
-        <span class="status-chip">{{ themeLabel() }}</span>
+        <app-chip [label]="themeLabel()" />
       </div>
 
       <p class="status-hint">
@@ -135,9 +141,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <div class="heading-text">
             <h2>Push notifications</h2>
           </div>
-          <span class="status-chip" [attr.data-status]="push.status()">
-            {{ statusMeta().label }}
-          </span>
+          <app-chip [status]="push.status()" [label]="statusMeta().label" />
         </div>
 
         <p class="status-hint">{{ statusMeta().hint }}</p>
@@ -151,7 +155,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
             @if (push.checking() && push.permission() === 'granted') {
               <!-- Already permitted: init() is still confirming the stored subscription. -->
               <button mat-stroked-button type="button" class="pill-btn" disabled>
-                <mat-spinner diameter="16" class="btn-spinner" />
+                <app-spinner size="button" />
                 Checking this device…
               </button>
             } @else {
@@ -164,7 +168,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
                 (click)="push.enable()"
               >
                 @if (push.busy()) {
-                  <mat-spinner diameter="16" class="btn-spinner" />
+                  <app-spinner size="button" />
                 } @else {
                   <lucide-icon name="bell" />
                 }
@@ -305,9 +309,10 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <div class="heading-text">
             <h2>App lock (MPIN)</h2>
           </div>
-          <span class="status-chip" [attr.data-status]="mpin.isConfigured() ? 'active' : 'off'">
-            {{ mpin.isConfigured() ? 'On' : 'Off' }}
-          </span>
+          <app-chip
+            [status]="mpin.isConfigured() ? 'active' : null"
+            [label]="mpin.isConfigured() ? 'On' : 'Off'"
+          />
         </div>
 
         @if (mpin.isConfigured()) {
@@ -377,7 +382,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <div class="heading-text">
             <h2>Reset user data</h2>
           </div>
-          <span class="status-chip" data-status="denied">Danger</span>
+          <app-chip status="denied" label="Danger" />
         </div>
 
         <p class="status-hint">
@@ -406,7 +411,7 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
           <div class="heading-text">
             <h2>Export &amp; import</h2>
           </div>
-          <span class="status-chip">Export</span>
+          <app-chip label="Export" />
         </div>
 
         <p class="status-hint">
@@ -454,25 +459,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         display: flex;
         align-items: center;
         gap: 16px;
-      }
-      .avatar-wrapper {
-        position: relative;
-        display: grid;
-        place-items: center;
-        width: 56px;
-        height: 56px;
-        flex: 0 0 auto;
-      }
-      .avatar-circle {
-        width: 56px;
-        height: 56px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        color: #fff;
-        font-size: 22px;
-        font-weight: 700;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
       }
       .edit-card-btn {
         position: absolute;
@@ -544,29 +530,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         line-height: 1.4;
       }
 
-      .status-chip {
-        flex: 0 0 auto;
-        padding: 3px 9px;
-        border-radius: 999px;
-        background: var(--app-input-bg);
-        color: var(--app-ink-muted);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-      .status-chip[data-status='active'] {
-        background: var(--app-positive-soft, rgba(16, 163, 127, 0.12));
-        color: var(--app-positive);
-      }
-      .status-chip[data-status='denied'] {
-        background: var(--app-negative-soft, rgba(239, 68, 68, 0.1));
-        color: var(--app-negative, #dc2626);
-      }
-      .status-chip[data-status='dev'] {
-        background: rgba(99, 102, 241, 0.12);
-        color: var(--app-info, #3f4bb8);
-      }
       .feedback {
         margin: 8px 0 0;
         padding: 9px 11px;
@@ -579,10 +542,6 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
       .feedback.error {
         background: var(--app-negative-soft, rgba(239, 68, 68, 0.1));
         color: var(--app-negative, #dc2626);
-      }
-      .btn-spinner {
-        display: inline-block;
-        margin-right: 8px;
       }
 
       .category-list {
@@ -715,6 +674,7 @@ export class SettingsPage {
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
   readonly mpin = inject(MpinService);
   private readonly dialog = inject(MatDialog);
+  private readonly overlays = inject(OverlayService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly user = this.auth.user;
@@ -742,10 +702,10 @@ export class SettingsPage {
     if (!email) return '—';
     return email.split('@')[0];
   });
-  readonly avatarColor = computed(() => {
+  readonly avatarColor = computed<string>(() => {
     const color =
       typeof this.meta()['avatar_color'] === 'string' ? this.meta()['avatar_color'] : '';
-    return color || getAvatarColor(this.displayName());
+    return String(color || getAvatarColor(this.displayName()));
   });
   readonly initials = computed(() => getInitial(this.displayName()));
 
@@ -758,7 +718,7 @@ export class SettingsPage {
   }
 
   openProfileDialog(): void {
-    this.dialog.open(ProfileDialogComponent, {
+    this.overlays.openSheet(ProfileDialogComponent, {
       data: {
         name: this.displayName(),
         email: this.userEmail(),
@@ -768,14 +728,14 @@ export class SettingsPage {
   }
 
   openMpin(mode: MpinDialogMode): void {
-    this.dialog.open(MpinDialogComponent, {
+    this.overlays.openSheet(MpinDialogComponent, {
       data: { mode },
       disableClose: true,
     });
   }
 
   openResetDialog(): void {
-    this.dialog.open(ResetDataDialogComponent, { disableClose: true });
+    this.overlays.openSheet(ResetDataDialogComponent, { disableClose: true });
   }
 
   async exportData(): Promise<void> {
@@ -816,7 +776,7 @@ export class SettingsPage {
   );
 
   openImportDialog(): void {
-    this.dialog.open(ImportDataDialogComponent, { disableClose: true });
+    this.overlays.openSheet(ImportDataDialogComponent, { disableClose: true });
   }
 
   async onImportFile(event: Event): Promise<void> {

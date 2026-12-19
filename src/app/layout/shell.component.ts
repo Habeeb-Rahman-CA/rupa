@@ -20,7 +20,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatListModule } from '@angular/material/list';
-import { MatBottomSheet } from '@angular/material/bottom-sheet';
+import { OverlayService } from '../core/ui/overlay.service';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
 
@@ -77,7 +77,7 @@ interface NavItem {
 })
 export class ShellComponent implements AfterViewInit {
   private readonly breakpoints = inject(BreakpointObserver);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly overlays = inject(OverlayService);
   private readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   private readonly pwaUpdateService = inject(PwaUpdateService);
@@ -302,7 +302,7 @@ export class ShellComponent implements AfterViewInit {
   }
 
   openQuickAdd(): void {
-    this.bottomSheet.open(QuickAddSheetComponent, { panelClass: 'quick-add-sheet' });
+    this.overlays.openSheet(QuickAddSheetComponent);
   }
 
   onTabClick(event: MouseEvent, path: string): void {

@@ -1,53 +1,51 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 
+export interface SectionTab {
+  icon: string;
+  label: string;
+  hint: string;
+  link: string;
+}
+
 /**
- * Tab strip for the Manage Data section (Categories / People).
- * Follows the same convention as CardsTabsComponent: one tab per route,
- * rendered directly under the page header on each page of the section.
+ * Single shared section tab strip. Replaces app-cards-tabs, app-owed-tabs and
+ * app-manage-data-tabs, which were identical except for their hardcoded tabs
+ * and column count. Callers supply their tabs via the `tabs` input.
  */
 @Component({
-  selector: 'app-manage-data-tabs',
+  selector: 'app-section-tabs',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, RouterLinkActive, LucideAngularModule],
   template: `
-    <nav class="section-tabs" aria-label="Manage data section">
-      <a
-        class="section-tab"
-        routerLink="/categories"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        ariaCurrentWhenActive="page"
-      >
-        <span class="tab-icon"><lucide-icon name="tags" /></span>
-        <span class="tab-copy">
-          <strong>Categories</strong>
-          <span>Income &amp; expense groups</span>
-        </span>
-      </a>
-
-      <a
-        class="section-tab"
-        routerLink="/people"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-        ariaCurrentWhenActive="page"
-      >
-        <span class="tab-icon"><lucide-icon name="users" /></span>
-        <span class="tab-copy">
-          <strong>People</strong>
-          <span>Friends &amp; family</span>
-        </span>
-      </a>
+    <nav
+      class="section-tabs"
+      [style.grid-template-columns]="'repeat(' + columns() + ', minmax(0, 1fr))'"
+      aria-label="Section tabs"
+    >
+      @for (tab of tabs(); track tab.link) {
+        <a
+          class="section-tab"
+          [routerLink]="tab.link"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          ariaCurrentWhenActive="page"
+        >
+          <span class="tab-icon"><lucide-icon [name]="tab.icon" /></span>
+          <span class="tab-copy">
+            <strong>{{ tab.label }}</strong>
+            <span>{{ tab.hint }}</span>
+          </span>
+        </a>
+      }
     </nav>
   `,
   styles: [
     `
       .section-tabs {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 5px;
         margin: -4px 0 20px;
         padding: 5px;
@@ -96,4 +94,8 @@ import { LucideAngularModule } from 'lucide-angular';
     `,
   ],
 })
-export class ManageDataTabsComponent {}
+export class AppSectionTabsComponent {
+  readonly tabs = input<SectionTab[]>([]);
+
+  readonly columns = computed(() => this.tabs().length || 1);
+}

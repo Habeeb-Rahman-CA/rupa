@@ -4,7 +4,7 @@ import { SupabaseService } from './supabase.service';
 import { AuthService } from './auth.service';
 import { APP_VERSION } from '../app-version';
 import { Category, isSavingsCategory } from '../models/domain.models';
-import { errorText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 
 export type DataSheet =
   | 'categories'
@@ -83,7 +83,7 @@ export class DataTransferService {
     if (!uid) throw new Error('Not signed in.');
 
     const { data, error } = await this.supabase.client.rpc('export_user_data');
-    if (error) throw new Error(errorText(error, 'Could not export your data.'));
+    if (error) throw new Error(getErrorMessage(error, 'Could not export your data.'));
     const payload = data as unknown as Record<string, unknown>;
 
     const savingsIds = categories
@@ -149,7 +149,7 @@ export class DataTransferService {
       p_payload: payload,
       p_confirm: IMPORT_CONFIRM,
     });
-    if (error) throw new Error(errorText(error, 'Could not import your data.'));
+    if (error) throw new Error(getErrorMessage(error, 'Could not import your data.'));
 
     return ((data as unknown as { imported: ImportCounts }).imported ?? {}) as ImportCounts;
   }
@@ -157,7 +157,7 @@ export class DataTransferService {
   /** Probe whether the signed-in account already has data (for the import warning). */
   async accountHasData(): Promise<boolean> {
     const { data, error } = await this.supabase.client.rpc('user_data_counts');
-    if (error) throw new Error(errorText(error, 'Could not check account data.'));
+    if (error) throw new Error(getErrorMessage(error, 'Could not check account data.'));
     const counts = data as unknown as Record<string, number>;
     return Object.values(counts).some((n) => n > 0);
   }

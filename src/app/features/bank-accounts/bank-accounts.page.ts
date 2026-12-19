@@ -12,7 +12,6 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LucideAngularModule } from 'lucide-angular';
 
@@ -26,7 +25,9 @@ import { LoadingStateComponent } from '../../shared/components/loading-state.com
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { BankAccountDialogComponent } from './bank-account-dialog.component';
-import { CardsTabsComponent } from '../../shared/components/cards-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { OverlayService } from '../../core/ui/overlay.service';
 
 @Component({
   selector: 'app-bank-accounts-page',
@@ -42,7 +43,7 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
-    CardsTabsComponent,
+    AppSectionTabsComponent,
   ],
   template: `
     @if (bankAccountsEnabled()) {
@@ -59,7 +60,18 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
         </button>
       </app-page-header>
 
-      <app-cards-tabs />
+      <app-section-tabs
+        [tabs]="[
+          {
+            icon: 'credit-card',
+            label: 'Cards',
+            hint: 'Bank accounts and cards',
+            link: '/bank-accounts',
+          },
+          { icon: 'wallet', label: 'Wallets', hint: 'Prepaid balances', link: '/wallets' },
+          { icon: 'repeat', label: 'Subs', hint: 'Recurring plans', link: '/subscriptions' },
+        ]"
+      />
 
       <!-- Cards Display Grid -->
       @if (isLoading() && cards().length === 0) {
@@ -69,9 +81,9 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
           icon="credit-card"
           title="No bank accounts or cards yet"
           message="Add your first card to organize your bank accounts, debit, and credit cards."
-        />
-        <div class="empty-actions-wrap">
+        >
           <button
+            actions
             mat-flat-button
             color="primary"
             (click)="openAddDialog()"
@@ -80,7 +92,7 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
             <lucide-icon name="plus" />
             Add Your First Card
           </button>
-        </div>
+        </app-empty-state>
       } @else {
         <section class="overview app-card">
           <div class="overview-icon"><lucide-icon name="credit-card" /></div>
@@ -242,11 +254,6 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
           justify-content: center;
           padding: 0;
         }
-      }
-      .empty-actions-wrap {
-        display: flex;
-        justify-content: center;
-        margin-top: 16px;
       }
       .primary-action-btn {
         border-radius: 999px !important;
@@ -566,10 +573,11 @@ import { CardsTabsComponent } from '../../shared/components/cards-tabs.component
   ],
 })
 export class BankAccountsPage {
+  private readonly toast = inject(ToastService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly transactionsService = inject(TransactionsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly overlays = inject(OverlayService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
@@ -596,46 +604,42 @@ export class BankAccountsPage {
     const isFirstCard = this.cards().length === 0;
     const currentBalance = this.transactionsService.balance();
 
-    const ref = this.dialog.open(BankAccountDialogComponent, {
-      width: '520px',
+    const ref = this.overlays.openSheet(BankAccountDialogComponent, {
       data: { isFirstCard, currentBalance },
     });
 
     ref
-      .afterClosed()
+      .afterDismissed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(async (result) => {
         if (result) {
           try {
             await this.bankAccountsService.create(result);
-            this.snack.open(
+            this.toast.info(
               isFirstCard ? 'Primary card created & balance linked!' : 'Card added successfully!',
-              undefined,
-              { duration: 3000 },
             );
           } catch {
-            this.snack.open('Failed to add card', 'Dismiss', { duration: 3000 });
+            this.toast.error('Failed to add card');
           }
         }
       });
   }
 
   openEditDialog(card: BankAccount): void {
-    const ref = this.dialog.open(BankAccountDialogComponent, {
-      width: '520px',
+    const ref = this.overlays.openSheet(BankAccountDialogComponent, {
       data: { account: card },
     });
 
     ref
-      .afterClosed()
+      .afterDismissed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(async (result) => {
         if (result) {
           try {
             await this.bankAccountsService.update(card.id, result);
-            this.snack.open('Card updated successfully!', undefined, { duration: 2500 });
+            this.toast.success('Card updated successfully!');
           } catch {
-            this.snack.open('Failed to update card', 'Dismiss', { duration: 3000 });
+            this.toast.error('Failed to update card');
           }
         }
       });
@@ -644,9 +648,9 @@ export class BankAccountsPage {
   async setPrimary(card: BankAccount): Promise<void> {
     try {
       await this.bankAccountsService.setPrimary(card.id);
-      this.snack.open(`Set ${card.bank_name} as primary card`, undefined, { duration: 2500 });
+      this.toast.success(`Set ${card.bank_name} as primary card`);
     } catch {
-      this.snack.open('Could not update primary status', 'Dismiss', { duration: 3000 });
+      this.toast.error('Could not update primary status');
     }
   }
 
@@ -662,10 +666,10 @@ export class BankAccountsPage {
     if (ok) {
       try {
         await this.bankAccountsService.delete(card.id);
-        this.snack.open('Card removed', undefined, { duration: 2500 });
+        this.toast.success('Card removed');
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Could not remove card';
-        this.snack.open(msg, 'Dismiss', { duration: 4000 });
+        this.toast.error(msg);
       }
     }
   }

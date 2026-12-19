@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 import { AiConsentService } from './ai-consent.service';
 import { Category } from '../../core/models/domain.models';
 import { DEFAULT_EXTRACTION_PROMPT, buildCategoryAwarePrompt } from './prompts';
@@ -422,7 +423,7 @@ export class BillScannerService {
     // Timeout covers the ~2MB lazy chunk download + WASM decode — without
     // it a stalled load would hang the scan spinner forever.
     const modern = await this.withTimeout(this.heicDecodeToJpeg(file), 30000, 'heic-decode').catch(
-      (err) => ({ blob: null, error: this.errText(err) }),
+      (err) => ({ blob: null, error: getErrorMessage(err) }),
     );
     if (modern.blob) return modern.blob;
     if (modern.error) failures.push(`heic-decode: ${modern.error}`);
@@ -443,7 +444,7 @@ export class BillScannerService {
       if (converted) return converted;
       failures.push('heic2any: no output');
     } catch (err) {
-      failures.push(`heic2any: ${this.errText(err)}`);
+      failures.push(`heic2any: ${getErrorMessage(err)}`);
     }
 
     throw new Error(
@@ -498,7 +499,7 @@ export class BillScannerService {
       const jpeg = await this.rgbaToJpeg(width, height, data);
       return jpeg ? { blob: jpeg } : { blob: null, error: 'decoded, but JPEG encoding failed' };
     } catch (err) {
-      return { blob: null, error: this.errText(err) };
+      return { blob: null, error: getErrorMessage(err) };
     }
   }
 
@@ -570,7 +571,7 @@ export class BillScannerService {
             0.85,
           );
         } catch (err) {
-          finish({ blob: null, error: this.errText(err) });
+          finish({ blob: null, error: getErrorMessage(err) });
         }
       };
       img.onerror = () => finish({ blob: null, error: 'image could not be decoded' });
@@ -622,20 +623,6 @@ export class BillScannerService {
       reader.onerror = () => reject(reader.error ?? new Error('Could not read file'));
       reader.readAsArrayBuffer(file);
     });
-  }
-
-  /** Human-readable text for thrown values incl. libheif's {code, message}. */
-  private errText(err: unknown): string {
-    if (err instanceof Error) return err.message;
-    if (err && typeof err === 'object') {
-      const e = err as { message?: unknown; code?: unknown };
-      const parts = [
-        typeof e.message === 'string' ? e.message : null,
-        e.code != null ? `code ${String(e.code)}` : null,
-      ].filter((p): p is string => p !== null);
-      if (parts.length > 0) return parts.join(' ');
-    }
-    return String(err);
   }
 
   /**

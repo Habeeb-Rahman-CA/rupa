@@ -1,16 +1,17 @@
 import { Injectable, DestroyRef, inject, signal } from '@angular/core';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { filter } from 'rxjs';
 import { APP_VERSION, APP_CHANNEL, RELEASE_NOTES, ReleaseNote } from '../app-version';
+import { ToastService } from '../ui/toast.service';
+import { SNACKBAR_DURATION } from '../ui/snackbar-durations';
 
 /** Longest we ever hold the update banner back while fetching version.json. */
 const HOSTED_RELEASE_TIMEOUT_MS = 3000;
 
 @Injectable({ providedIn: 'root' })
 export class PwaUpdateService {
+  private readonly toast = inject(ToastService);
   private readonly swUpdate = inject(SwUpdate);
-  private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly updateAvailable = signal(false);
@@ -124,11 +125,10 @@ export class PwaUpdateService {
   async checkForUpdate(manual = true): Promise<void> {
     if (!this.swUpdate.isEnabled) {
       if (manual) {
-        const ref = this.snackBar.open(
-          `Running v${this.currentVersion}. Reload app now?`,
-          'Reload',
-          { duration: 5000 },
-        );
+        const ref = this.toast.show(`Running v${this.currentVersion}. Reload app now?`, {
+          action: 'Reload',
+          duration: SNACKBAR_DURATION.PWA_UPDATE,
+        });
         ref.onAction().subscribe(() => this.forceReload());
       }
       return;
@@ -140,15 +140,16 @@ export class PwaUpdateService {
       if (hasUpdate) {
         void this.announceUpdate();
       } else if (manual) {
-        this.snackBar.open(`You're on the latest version (v${this.currentVersion}).`, 'OK', {
-          duration: 3000,
+        this.toast.show(`You're on the latest version (v${this.currentVersion}).`, {
+          action: 'OK',
         });
       }
     } catch (err) {
       console.warn('PWA update check failed:', err);
       if (manual) {
-        const ref = this.snackBar.open(`Unable to check updates. Reload app?`, 'Reload', {
-          duration: 5000,
+        const ref = this.toast.show(`Unable to check updates. Reload app?`, {
+          action: 'Reload',
+          duration: SNACKBAR_DURATION.PWA_UPDATE,
         });
         ref.onAction().subscribe(() => this.forceReload());
       }

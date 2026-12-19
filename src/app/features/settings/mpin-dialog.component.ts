@@ -6,14 +6,14 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { LucideAngularModule } from 'lucide-angular';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 
 import { MpinKeypadComponent, MpinLength } from '../../shared/components/mpin-keypad.component';
 import { MpinService } from '../../core/services/mpin.service';
-import { errorText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
+import { ToastService } from '../../core/ui/toast.service';
+import { AppNoticeComponent } from '../../shared/components/app-notice.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 export type MpinDialogMode = 'setup' | 'change' | 'disable' | 'reset';
 
@@ -45,172 +45,43 @@ type Stage = 'verify' | 'enter' | 'confirm';
   selector: 'app-mpin-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatDialogModule, MatButtonModule, LucideAngularModule, MpinKeypadComponent],
+  imports: [MpinKeypadComponent, AppNoticeComponent, OverlayShellComponent],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div class="header-icon" [class.destructive]="data.mode === 'disable'">
-          <lucide-icon [name]="icon()" />
-        </div>
-        <div class="header-text">
-          <h2 mat-dialog-title>{{ title() }}</h2>
-          @if (subtitle(); as subtitle) {
-            <p class="dialog-subtitle">{{ subtitle }}</p>
-          }
-        </div>
-      </header>
+    <app-overlay-shell
+      mode="sheet"
+      [title]="title()"
+      [subtitle]="subtitle()"
+      [icon]="icon()"
+      [iconTone]="data.mode === 'disable' ? 'danger' : 'accent'"
+      maxWidth="380px"
+      [showPrimary]="false"
+      [loading]="busy()"
+      (cancelClick)="ref.dismiss(false)"
+    >
+      @if (error(); as error) {
+        <app-notice type="error" icon="alert-circle" [message]="error" />
+      }
 
-      <mat-dialog-content class="dialog-content">
-        @if (error(); as error) {
-          <div class="error-notice" role="alert">
-            <lucide-icon name="alert-circle" />
-            <span>{{ error }}</span>
-          </div>
+      @if (stage() === 'verify' || stage() === 'enter' || stage() === 'confirm') {
+        <!-- One view per tick: re-created (new shuffle) whenever the stage
+             or a failed attempt bumps the counter. -->
+        @for (tick of [keypadTick()]; track tick) {
+          <app-mpin-keypad
+            [length]="entryLength()"
+            [disabled]="busy()"
+            (completed)="onCompleted($event)"
+          />
         }
-
-        @if (stage() === 'verify' || stage() === 'enter' || stage() === 'confirm') {
-          <!-- One view per tick: re-created (new shuffle) whenever the stage
-               or a failed attempt bumps the counter. -->
-          @for (tick of [keypadTick()]; track tick) {
-            <app-mpin-keypad
-              [length]="entryLength()"
-              [disabled]="busy()"
-              (completed)="onCompleted($event)"
-            />
-          }
-        }
-      </mat-dialog-content>
-
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button
-          mat-button
-          type="button"
-          [disabled]="busy()"
-          (click)="ref.close(false)"
-          class="cancel-btn"
-        >
-          Cancel
-        </button>
-      </mat-dialog-actions>
-    </div>
+      }
+    </app-overlay-shell>
   `,
-  styles: [
-    `
-      .dialog-container {
-        padding: 4px;
-        min-width: 300px;
-        max-width: 380px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      /* Header — same structure as the other app dialogs */
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .header-icon {
-        display: grid;
-        place-items: center;
-        width: 38px;
-        height: 38px;
-        flex: 0 0 auto;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .header-icon.destructive {
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-      }
-      .header-icon lucide-icon {
-        width: 19px;
-        height: 19px;
-      }
-      .header-text {
-        min-width: 0;
-      }
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-        color: var(--app-ink) !important;
-      }
-      .dialog-subtitle {
-        margin: 4px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-
-      .dialog-content {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        min-width: 300px;
-        padding: 16px !important;
-      }
-      .error-notice {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 10px 12px;
-        border-radius: 12px;
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 1.35;
-      }
-      .error-notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        flex: 0 0 auto;
-      }
-      .ft-label {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--app-ink);
-      }
-      .length-toggle {
-        width: 100%;
-        display: flex;
-      }
-      .length-toggle mat-button-toggle {
-        flex: 1;
-      }
-      .hint {
-        margin: 8px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.45;
-      }
-
-      .dialog-actions {
-        padding: 0 16px 12px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      .dialog-actions .cancel-btn {
-        color: var(--app-ink-muted) !important;
-      }
-    `,
-  ],
 })
 export class MpinDialogComponent {
-  readonly ref = inject<MatDialogRef<MpinDialogComponent, boolean>>(MatDialogRef);
-  readonly data = inject<MpinDialogData>(MAT_DIALOG_DATA);
+  readonly ref = inject<MatBottomSheetRef<MpinDialogComponent, boolean>>(MatBottomSheetRef);
+  readonly data = inject<MpinDialogData>(MAT_BOTTOM_SHEET_DATA);
 
+  private readonly toast = inject(ToastService);
   private readonly mpin = inject(MpinService);
-  private readonly snackBar = inject(MatSnackBar);
 
   readonly stage = signal<Stage>(
     this.data.mode === 'setup' || this.data.mode === 'reset' ? 'enter' : 'verify',
@@ -287,8 +158,8 @@ export class MpinDialogComponent {
         if (result.ok) {
           if (this.data.mode === 'disable') {
             this.mpin.disable();
-            this.snackBar.open('App Lock turned off.', undefined, { duration: 2500 });
-            this.ref.close(true);
+            this.toast.success('App Lock turned off.');
+            this.ref.dismiss(true);
             return;
           }
           this.stage.set('enter');
@@ -329,14 +200,10 @@ export class MpinDialogComponent {
     this.busy.set(true);
     try {
       await this.mpin.setPin(pin);
-      this.snackBar.open(
-        this.data.mode === 'change' ? 'MPIN changed.' : 'App Lock enabled.',
-        undefined,
-        { duration: 2500 },
-      );
-      this.ref.close(true);
+      this.toast.success(this.data.mode === 'change' ? 'MPIN changed.' : 'App Lock enabled.');
+      this.ref.dismiss(true);
     } catch (err: unknown) {
-      this.error.set(errorText(err, 'Couldn’t save the MPIN.'));
+      this.error.set(getErrorMessage(err, 'Couldn’t save the MPIN.'));
       this.stage.set('enter');
       this.firstPin = null;
       this.bumpKeypad();

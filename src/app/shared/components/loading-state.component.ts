@@ -27,12 +27,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
         border: 2px solid var(--app-hairline);
         border-top-color: var(--app-accent);
         border-radius: 999px;
-        animation: spin 0.7s linear infinite;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+        animation: app-spin 0.7s linear infinite;
       }
     `,
   ],

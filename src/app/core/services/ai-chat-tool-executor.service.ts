@@ -34,10 +34,11 @@ import {
   Transaction,
   Wallet,
 } from '../models/domain.models';
-import { roundCurrency, isGreaterCurrency } from '../../shared/utils/currency-utils';
-import { periodRange, todayIso, toIsoDate } from '../../shared/utils/budget-utils';
+import { formatInr, roundCurrency, isGreaterCurrency } from '../../shared/utils/currency-utils';
+import { periodRange, todayIso } from '../../shared/utils/budget-utils';
 import { MAX_CATEGORY_NAME_LENGTH } from '../../shared/utils/category-utils';
 import { generateUuid } from '../../shared/utils/uuid-utils';
+import { toIsoDate, parseIsoDateOrNull } from '../../shared/utils/date-utils';
 
 /** What a tool handler prepares: display text plus resolved arguments. */
 interface PreparedAction {
@@ -53,10 +54,7 @@ interface ToolHandler {
 
 /** `₹1,234.50` — the app's display currency (no symbols are sent to the model). */
 function money(value: number): string {
-  const rounded = roundCurrency(Number(value));
-  const [whole, fraction] = rounded.toFixed(2).split('.');
-  const grouped = Number(whole).toLocaleString('en-IN');
-  return fraction === '00' ? `₹${grouped}` : `₹${grouped}.${fraction}`;
+  return formatInr(roundCurrency(Number(value))).replace(/\.00$/, '');
 }
 
 function field(label: string, value: string): ChatActionField {
@@ -1952,8 +1950,8 @@ function capitalize(value: string): string {
 
 /** One billing cycle after an ISO date (clamped to the target month's end). */
 function addCycle(startIso: string, cycle: SubscriptionBillingCycle): string {
-  const [year, month, day] = startIso.split('-').map(Number);
-  const base = new Date(year, month - 1, day);
+  const base = parseIsoDateOrNull(startIso)!;
+  const day = base.getDate();
   switch (cycle) {
     case 'weekly':
       return toIsoDate(new Date(base.getFullYear(), base.getMonth(), base.getDate() + 7));

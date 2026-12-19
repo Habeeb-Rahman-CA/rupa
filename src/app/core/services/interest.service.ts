@@ -4,6 +4,7 @@ import { InterestDisposal, InterestEntry, InterestStage } from '../models/domain
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import {
+  formatInr,
   isGreaterCurrency,
   isEqualCurrency,
   roundCurrency,
@@ -229,7 +230,7 @@ export class InterestService {
     if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
     const pending = this.pendingBalance();
     if (isGreaterCurrency(amount, pending)) {
-      throw new Error(`Disposal cannot exceed the available balance of ₹${pending.toFixed(2)}.`);
+      throw new Error(`Disposal cannot exceed the available balance of ${formatInr(pending)}.`);
     }
 
     const occurredOn = input.occurred_on ?? todayIso();

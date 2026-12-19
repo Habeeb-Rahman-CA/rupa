@@ -1,6 +1,10 @@
 /**
  * Central error parsing utility.
  * Safely extracts a human-readable error message from an unknown thrown error.
+ *
+ * This is the only name for this job: it used to be exported as `errorText`
+ * and `errText` too, which let the same helper drift under three spellings
+ * across the app. Always import `getErrorMessage`.
  */
 export function getErrorMessage(err: unknown, fallback = 'An unexpected error occurred.'): string {
   if (typeof err === 'string' && err.trim().length > 0) {
@@ -14,9 +18,3 @@ export function getErrorMessage(err: unknown, fallback = 'An unexpected error oc
   }
   return fallback;
 }
-
-/**
- * Backwards compatible alias for getErrorMessage
- */
-export const errText = getErrorMessage;
-export const errorText = getErrorMessage;

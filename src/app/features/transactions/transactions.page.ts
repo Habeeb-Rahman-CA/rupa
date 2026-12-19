@@ -16,7 +16,6 @@ import { Router } from '@angular/router';
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
@@ -41,16 +40,17 @@ import {
   getCategoryIcon,
   isWalletSpendingCategory,
 } from '../../shared/utils/category-utils';
-import { errText } from '../../shared/utils/error-utils';
 import { txOriginBadge } from '../../shared/utils/transaction-utils';
 import {
   filterTransactions,
   relativeDayLabel,
   WALLET_CATEGORY_ID,
   summarizeTransactions,
-  toIsoDate,
 } from './transaction-filters';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
+import { ToastService } from '../../core/ui/toast.service';
+import { toIsoDate } from '../../shared/utils/date-utils';
+import { formatInr } from '../../shared/utils/currency-utils';
 
 export interface EnrichedTransaction extends Transaction {
   label: string;
@@ -436,11 +436,11 @@ export interface DayGroup {
   ],
 })
 export class TransactionsPage {
+  private readonly toast = inject(ToastService);
   private readonly service = inject(TransactionsService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly bankAccountsService = inject(BankAccountsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
@@ -679,14 +679,12 @@ export class TransactionsPage {
 
   async confirmRemove(t: EnrichedTransaction): Promise<void> {
     if (this.isLinked(t)) {
-      this.snack.open('This linked entry must be managed from its dedicated screen.', undefined, {
-        duration: 3000,
-      });
+      this.toast.info('This linked entry must be managed from its dedicated screen.');
       return;
     }
     const ok = await openConfirm(this.dialog, {
       title: 'Delete transaction?',
-      message: `Are you sure you want to delete ${t.label} entry of ₹${Number(t.amount).toFixed(2)}?`,
+      message: `Are you sure you want to delete ${t.label} entry of ${formatInr(Number(t.amount))}?`,
       confirmLabel: 'Delete',
       destructive: true,
       icon: 'trash-2',
@@ -700,9 +698,9 @@ export class TransactionsPage {
     try {
       await this.service.delete(t.id);
       await this.service.refresh();
-      this.snack.open('Deleted.', undefined, { duration: 2000 });
+      this.toast.success('Deleted.');
     } catch (e: unknown) {
-      this.snack.open(errText(e, 'Could not delete.'), 'Dismiss', { duration: 4000 });
+      this.toast.error(e, 'Could not delete.');
     }
   }
 }

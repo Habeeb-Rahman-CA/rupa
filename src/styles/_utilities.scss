@@ -1,0 +1,198 @@
+// =============================================================================
+// Lucide icons — global sizing/alignment so <lucide-icon> behaves like text
+// =============================================================================
+lucide-icon,
+lucide-angular {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: inherit;
+  width: 20px;
+  height: 20px;
+  line-height: 0;
+  flex: 0 0 auto;
+
+  > svg {
+    width: 100%;
+    height: 100%;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+}
+
+// Inside Material icon buttons, tighten and re-center the icon.
+.mat-mdc-icon-button lucide-icon {
+  width: 22px;
+  height: 22px;
+}
+
+// =============================================================================
+// Utility helpers
+// =============================================================================
+.money-positive {
+  color: var(--app-positive);
+  font-variant-numeric: tabular-nums;
+}
+.money-negative {
+  color: var(--app-negative);
+  font-variant-numeric: tabular-nums;
+}
+.money-savings {
+  color: var(--app-savings);
+  font-variant-numeric: tabular-nums;
+}
+.money-neutral {
+  color: var(--app-ink);
+  font-variant-numeric: tabular-nums;
+}
+.money-muted {
+  color: var(--app-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-card {
+  background: var(--app-surface);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-md);
+  padding: 20px;
+}
+.app-card-tight {
+  background: var(--app-surface);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-md);
+}
+.micro-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--app-ink-muted);
+}
+
+// Pastel stat chip — used on Dashboard hero
+.stat-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--app-mint-soft);
+  color: var(--app-ink);
+  min-width: 0;
+
+  .chip-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: #fff;
+    display: grid;
+    place-items: center;
+    color: var(--app-mint);
+    flex: 0 0 auto;
+
+    mat-icon,
+    lucide-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  > div:not(.chip-icon),
+  .chip-content {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .chip-label {
+    font-size: 11.5px;
+    color: var(--app-ink-muted);
+    font-weight: 500;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip-value {
+    font-size: clamp(12.5px, 3.6vw, 15px);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.negative {
+    background: var(--app-peach-soft);
+    .chip-icon {
+      color: var(--app-peach);
+    }
+  }
+  &.savings {
+    background: var(--app-savings-soft);
+    .chip-icon {
+      color: var(--app-savings);
+    }
+  }
+}
+
+// Uniform "add" button — a small circular black button with just a plus icon.
+// Used in page headers and inline forms across the app so every "add" action
+// looks and behaves the same. Pair with `aria-label` for accessibility.
+.add-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--app-ink-dark);
+  color: var(--mat-sys-on-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition:
+    transform 0.1s ease,
+    opacity 0.15s ease;
+
+  lucide-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  &:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+// Dashed empty tile — for "add" affordances inside cards
+.dashed-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--app-ink-subtle);
+  background: transparent;
+  color: var(--app-ink-muted);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+
+  &:hover {
+    background: var(--app-canvas);
+    border-color: var(--app-ink-muted);
+    color: var(--app-ink);
+  }
+}

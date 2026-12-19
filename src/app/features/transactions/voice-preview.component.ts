@@ -7,10 +7,13 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { LucideAngularModule } from 'lucide-angular';
+
+import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
+import { AppNoticeComponent } from '../../shared/components/app-notice.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
@@ -47,9 +50,10 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    MatDialogModule,
     MatButtonModule,
-    MatProgressSpinnerModule,
+    AppSpinnerComponent,
+    AppNoticeComponent,
+    OverlayShellComponent,
     FormsModule,
     LucideAngularModule,
     TextFieldComponent,
@@ -57,155 +61,147 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
     SignedMoneyPipe,
   ],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div class="header-text">
-          <h2 mat-dialog-title>Voice entries</h2>
-          <p class="dialog-subtitle">Review each entry before saving</p>
-        </div>
-      </header>
+    <app-overlay-shell
+      mode="dialog"
+      title="Voice entries"
+      subtitle="Review each entry before saving"
+      maxWidth="480px"
+      [customFooter]="true"
+    >
+      <div class="field-group">
+        <app-text-field
+          label="Transcribed text"
+          placeholder="Edit what was heard if needed"
+          [value]="rawText()"
+          (valueChange)="rawText.set($any($event))"
+        />
+      </div>
 
-      <mat-dialog-content class="dialog-content">
-        <div class="field-group">
-          <app-text-field
-            label="Transcribed text"
-            placeholder="Edit what was heard if needed"
-            [value]="rawText()"
-            (valueChange)="rawText.set($any($event))"
-          />
+      @if (error(); as err) {
+        <app-notice type="error" icon="alert-circle" [message]="err" />
+      }
+
+      <!-- Payment details apply to every entry being saved — the same
+             single Cash / Bank row the quick-add sheet and the pay-debt
+             dialog use, so the flow reads identically everywhere. -->
+      <div class="field-group">
+        <div class="ft-label">Payment Mode</div>
+        <div class="pay-row" role="group" aria-label="Payment mode">
+          <button
+            type="button"
+            class="pay-mode"
+            (click)="togglePaymentMode()"
+            [attr.aria-label]="modeToggleAria()"
+          >
+            <lucide-icon
+              class="pay-mode-icon"
+              [name]="paymentMode() === 'bank' ? 'landmark' : 'wallet'"
+              aria-hidden="true"
+            />
+            <span>{{ paymentMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
+          </button>
+
+          <div class="pay-detail">
+            @if (paymentMode() === 'bank') {
+              @if (bankAccountOptions().length > 0) {
+                <app-select-field
+                  class="pay-select"
+                  placeholder="Select Bank Account"
+                  [options]="bankAccountOptions()"
+                  [value]="selectedBankAccountId()"
+                  (valueChange)="selectedBankAccountId.set($any($event))"
+                />
+              } @else {
+                <button type="button" class="pay-empty" (click)="openBankAccounts()">
+                  <span>No accounts yet</span>
+                  <span class="pay-empty-cta">Add</span>
+                </button>
+              }
+            } @else {
+              <span class="pay-static">Paid as cash</span>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="entries-block">
+        <div class="entries-head">
+          <span class="micro-label">Entries</span>
+          <span class="entries-total">
+            {{ selectedEntries().size }} of {{ entries().length }} selected •
+            {{ totalOut() | signedMoney: 'out' }} spent • {{ totalIn() | signedMoney: 'in' }} income
+          </span>
         </div>
 
-        @if (error(); as err) {
-          <div class="error-notice" role="alert">
-            <lucide-icon name="alert-circle" />
-            <span>{{ err }}</span>
+        @if (entries().length === 0) {
+          <p class="empty-hint">No entries parsed yet. Try speaking again.</p>
+        }
+
+        @for (entry of entries(); track entryIdx(entry, $index); let i = $index) {
+          <div class="entry-card">
+            <div class="entry-head">
+              <input
+                type="checkbox"
+                [checked]="selectedEntries().has(i)"
+                (change)="toggleEntry(i)"
+                [attr.aria-label]="'Include entry ' + (i + 1)"
+              />
+              <span class="micro-label">Entry {{ i + 1 }}</span>
+              <button
+                type="button"
+                class="remove-btn"
+                title="Remove entry"
+                [attr.aria-label]="'Remove entry ' + (i + 1)"
+                (click)="removeEntry(i)"
+              >
+                <lucide-icon name="trash-2" />
+              </button>
+            </div>
+
+            <div class="form-grid">
+              <app-text-field
+                label="Amount"
+                type="number"
+                inputmode="decimal"
+                [min]="0"
+                [step]="0.01"
+                [value]="entryAmount(i)"
+                (valueChange)="setAmount(i, $event)"
+                ><span prefix>₹</span></app-text-field
+              >
+
+              <app-select-field
+                label="Type"
+                [options]="directionOptions()"
+                [value]="selectedDirection(i)"
+                (valueChange)="setDirection(i, $event)"
+              />
+
+              <app-select-field
+                class="full"
+                label="Category"
+                [options]="categoryOptions()"
+                [value]="selectedCategory(i)"
+                (valueChange)="setCategory(i, $event)"
+              />
+
+              <app-text-field
+                class="full"
+                label="Note (optional)"
+                placeholder="e.g. Rashif bill share"
+                [value]="entry.notes ?? ''"
+                (valueChange)="setNotes(i, $event)"
+              />
+            </div>
           </div>
         }
 
-        <!-- Payment details apply to every entry being saved — the same
-             single Cash / Bank row the quick-add sheet and the pay-debt
-             dialog use, so the flow reads identically everywhere. -->
-        <div class="field-group">
-          <div class="ft-label">Payment Mode</div>
-          <div class="pay-row" role="group" aria-label="Payment mode">
-            <button
-              type="button"
-              class="pay-mode"
-              (click)="togglePaymentMode()"
-              [attr.aria-label]="modeToggleAria()"
-            >
-              <lucide-icon
-                class="pay-mode-icon"
-                [name]="paymentMode() === 'bank' ? 'landmark' : 'wallet'"
-                aria-hidden="true"
-              />
-              <span>{{ paymentMode() === 'bank' ? 'Bank' : 'Cash' }}</span>
-            </button>
-
-            <div class="pay-detail">
-              @if (paymentMode() === 'bank') {
-                @if (bankAccountOptions().length > 0) {
-                  <app-select-field
-                    class="pay-select"
-                    placeholder="Select Bank Account"
-                    [options]="bankAccountOptions()"
-                    [value]="selectedBankAccountId()"
-                    (valueChange)="selectedBankAccountId.set($any($event))"
-                  />
-                } @else {
-                  <button type="button" class="pay-empty" (click)="openBankAccounts()">
-                    <span>No accounts yet</span>
-                    <span class="pay-empty-cta">Add</span>
-                  </button>
-                }
-              } @else {
-                <span class="pay-static">Paid as cash</span>
-              }
-            </div>
-          </div>
-        </div>
-
-        <div class="entries-block">
-          <div class="entries-head">
-            <span class="micro-label">Entries</span>
-            <span class="entries-total">
-              {{ selectedEntries().size }} of {{ entries().length }} selected •
-              {{ totalOut() | signedMoney: 'out' }} spent •
-              {{ totalIn() | signedMoney: 'in' }} income
-            </span>
-          </div>
-
-          @if (entries().length === 0) {
-            <p class="empty-hint">No entries parsed yet. Try speaking again.</p>
-          }
-
-          @for (entry of entries(); track entryIdx(entry, $index); let i = $index) {
-            <div class="entry-card">
-              <div class="entry-head">
-                <input
-                  type="checkbox"
-                  [checked]="selectedEntries().has(i)"
-                  (change)="toggleEntry(i)"
-                  [attr.aria-label]="'Include entry ' + (i + 1)"
-                />
-                <span class="micro-label">Entry {{ i + 1 }}</span>
-                <button
-                  type="button"
-                  class="remove-btn"
-                  title="Remove entry"
-                  [attr.aria-label]="'Remove entry ' + (i + 1)"
-                  (click)="removeEntry(i)"
-                >
-                  <lucide-icon name="trash-2" />
-                </button>
-              </div>
-
-              <div class="form-grid">
-                <app-text-field
-                  label="Amount"
-                  type="number"
-                  inputmode="decimal"
-                  [min]="0"
-                  [step]="0.01"
-                  [value]="entryAmount(i)"
-                  (valueChange)="setAmount(i, $event)"
-                  ><span prefix>₹</span></app-text-field
-                >
-
-                <app-select-field
-                  label="Type"
-                  [options]="directionOptions()"
-                  [value]="selectedDirection(i)"
-                  (valueChange)="setDirection(i, $event)"
-                />
-
-                <app-select-field
-                  class="full"
-                  label="Category"
-                  [options]="categoryOptions()"
-                  [value]="selectedCategory(i)"
-                  (valueChange)="setCategory(i, $event)"
-                />
-
-                <app-text-field
-                  class="full"
-                  label="Note (optional)"
-                  placeholder="e.g. Rashif bill share"
-                  [value]="entry.notes ?? ''"
-                  (valueChange)="setNotes(i, $event)"
-                />
-              </div>
-            </div>
-          }
-
-          <button type="button" class="add-entry-btn" (click)="addEntry()">
-            <lucide-icon name="plus" />
-            <span>Add entry</span>
-          </button>
-        </div>
-      </mat-dialog-content>
-
-      <mat-dialog-actions align="end" class="dialog-actions">
+        <button type="button" class="add-entry-btn" (click)="addEntry()">
+          <lucide-icon name="plus" />
+          <span>Add entry</span>
+        </button>
+      </div>
+      <ng-container overlay-actions>
         <button mat-button type="button" class="cancel-btn" (click)="close()">Cancel</button>
         <button
           mat-flat-button
@@ -215,7 +211,7 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
           (click)="confirm()"
         >
           @if (busy()) {
-            <mat-spinner diameter="16" class="btn-spinner" />
+            <app-spinner size="button" />
           } @else {
             <lucide-icon name="check" />
           }
@@ -225,67 +221,11 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
             }}</span
           >
         </button>
-      </mat-dialog-actions>
-    </div>
+      </ng-container>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        min-width: min(340px, 100%);
-        max-width: 480px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      /* Header — the app's standard dialog header (icon tile + title row). */
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .header-icon {
-        display: grid;
-        place-items: center;
-        width: 38px;
-        height: 38px;
-        flex: 0 0 auto;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .header-icon lucide-icon {
-        width: 19px;
-        height: 19px;
-      }
-      .header-text {
-        min-width: 0;
-      }
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-        color: var(--app-ink) !important;
-      }
-      .dialog-subtitle {
-        margin: 4px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-
-      .dialog-content {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        padding: 16px !important;
-      }
-
       /* Entries list — one card per parsed row; fields align on the same
          global 2-column grid every other form dialog uses. */
       .entries-block {
@@ -351,15 +291,6 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
         width: 15px;
         height: 15px;
       }
-      .full {
-        grid-column: 1 / -1;
-      }
-      .ft-label {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--app-ink);
-      }
       .empty-hint {
         margin: 0;
         color: var(--app-ink-muted);
@@ -391,39 +322,6 @@ const DIRECTION_OPTIONS: SelectOption<'in' | 'out'>[] = [
       .add-entry-btn lucide-icon {
         width: 15px;
         height: 15px;
-      }
-
-      .error-notice {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 10px 12px;
-        border-radius: 12px;
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 1.35;
-      }
-      .error-notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        flex: 0 0 auto;
-      }
-
-      .dialog-actions {
-        padding: 16px 12px;
-        gap: 8px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      .cancel-btn {
-        color: var(--app-ink-muted) !important;
-      }
-      .btn-spinner {
-        display: inline-block;
-        margin-right: 8px;
       }
 
       /* Finger-sized targets on touch devices (the PWA case). */

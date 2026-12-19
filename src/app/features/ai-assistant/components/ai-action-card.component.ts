@@ -275,12 +275,7 @@ const ENTITY_ICON: Record<ChatActionEntity, string> = {
         border-radius: 999px;
         border: 2px solid currentColor;
         border-top-color: transparent;
-        animation: spin 0.7s linear infinite;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+        animation: app-spin 0.7s linear infinite;
       }
 
       @media (max-width: 560px) {

@@ -114,7 +114,7 @@ describe('ResetDataService', () => {
     expect(mockSignIn).toHaveBeenCalledWith('user@example.com', 'nope');
   });
 
-  it('passes other errors through errorText', async () => {
+  it('passes other errors through getErrorMessage', async () => {
     mockSignIn.and.resolveTo({
       data: { session: null },
       error: { message: 'Network is offline' },

@@ -1,0 +1,232 @@
+@use '@angular/material' as mat;
+
+// Minimalist Material 3 theme — indigo accent, tuned for mobile-first iOS-style UI.
+html {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$violet-palette,
+        tertiary: mat.$violet-palette,
+      ),
+      typography: Inter,
+      density: 0,
+    )
+  );
+
+  // -------- semantic tokens ------------------------------------------------
+  --app-canvas: #f5f5f7;
+  --app-surface: #ffffff;
+  --app-ink: #0f1114;
+  --app-ink-muted: #6b7280;
+  --app-ink-subtle: #9ca3af;
+  // Inverse of --app-ink — for glyphs sitting on a colored tile.
+  --app-ink-inverse: #ffffff;
+
+  // Monochrome accent — was indigo, now near-black.
+  --app-accent: #0b0d10;
+  --app-accent-soft: rgba(11, 13, 16, 0.06);
+
+  // Money colors kept semantic
+  --app-positive: #16a34a;
+  --app-positive-soft: rgba(22, 163, 74, 0.12);
+  --app-negative: #ef4444;
+  --app-negative-soft: rgba(239, 68, 68, 0.1);
+  --app-savings: #0ea5e9;
+  --app-savings-soft: rgba(14, 165, 233, 0.12);
+  --app-mint: #16a34a;
+  --app-mint-soft: rgba(22, 163, 74, 0.14);
+  --app-peach: #ef4444;
+  --app-peach-soft: rgba(239, 68, 68, 0.12);
+
+  --app-hairline: rgba(15, 17, 20, 0.06);
+  --app-input-bg: #f2f2f4;
+
+  --app-ink-dark: #0b0d10;
+  --app-ink-dark-soft: rgba(11, 13, 16, 0.06);
+
+  // =========================================================================
+  // Material 3 primary palette override — kill all remaining indigo/violet.
+  // These vars are written by mat.theme() from the violet palette. We
+  // overwrite them AFTER the @include so every Material component that reads
+  // `primary` gets our monochrome ink-dark instead.
+  // =========================================================================
+  --mat-sys-primary: #0b0d10;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #e7e7ea;
+  --mat-sys-on-primary-container: #0b0d10;
+  --mat-sys-primary-fixed: #e7e7ea;
+  --mat-sys-primary-fixed-dim: #c9c9cd;
+  --mat-sys-on-primary-fixed: #0b0d10;
+  --mat-sys-on-primary-fixed-variant: #1f2937;
+  --mat-sys-inverse-primary: #c9c9cd;
+
+  --mat-sys-tertiary: #0b0d10;
+  --mat-sys-on-tertiary: #ffffff;
+  --mat-sys-tertiary-container: #e7e7ea;
+  --mat-sys-on-tertiary-container: #0b0d10;
+  --mat-sys-tertiary-fixed: #e7e7ea;
+  --mat-sys-tertiary-fixed-dim: #c9c9cd;
+  --mat-sys-on-tertiary-fixed: #0b0d10;
+  --mat-sys-on-tertiary-fixed-variant: #1f2937;
+
+  --mat-sys-secondary: #4b5563;
+  --mat-sys-on-secondary: #ffffff;
+  --mat-sys-secondary-container: #eeeeef;
+  --mat-sys-on-secondary-container: #1f2937;
+
+  // Ripple / hover state layers — a light gray tint instead of purple
+  --mat-sys-primary-state-layer: rgba(11, 13, 16, 0.08);
+  --mat-sys-on-surface-variant: var(--app-ink-muted);
+
+  // -------- radii ----------------------------------------------------------
+  --app-radius-sm: 10px;
+  --app-radius-md: 14px;
+  --app-radius-lg: 20px;
+  --app-radius-xl: 24px;
+
+  // -------- shadows --------------------------------------------------------
+  --app-shadow-sm: 0 1px 2px rgba(15, 17, 20, 0.04), 0 1px 1px rgba(15, 17, 20, 0.03);
+  --app-shadow-md: 0 4px 16px rgba(15, 17, 20, 0.04), 0 1px 2px rgba(15, 17, 20, 0.03);
+  --app-shadow-lg: 0 10px 30px rgba(15, 17, 20, 0.08), 0 2px 4px rgba(15, 17, 20, 0.04);
+  --app-shadow-modal: 0 30px 60px rgba(15, 17, 20, 0.2), 0 4px 10px rgba(15, 17, 20, 0.08);
+
+  // -------- backwards-compat aliases ---------------------------------------
+  --app-surface-muted: var(--app-canvas);
+  --app-border: var(--app-hairline);
+}
+
+// =============================================================================
+// Dark theme overrides
+// =============================================================================
+html[data-theme='dark'] {
+  --app-canvas: #0b0d10;
+  --app-surface: #14161b;
+  --app-ink: #f5f6f8;
+  --app-ink-muted: #9ca3af;
+  --app-ink-subtle: #6b7280;
+  --app-ink-inverse: #0b0d10;
+
+  --app-accent: #e7e7ea;
+  --app-accent-soft: rgba(231, 231, 234, 0.08);
+
+  // Money colors stay vibrant on dark
+  --app-positive: #34d399;
+  --app-positive-soft: rgba(52, 211, 153, 0.14);
+  --app-negative: #f87171;
+  --app-negative-soft: rgba(248, 113, 113, 0.12);
+  --app-savings: #60a5fa;
+  --app-savings-soft: rgba(96, 165, 250, 0.14);
+  --app-mint: #34d399;
+  --app-mint-soft: rgba(52, 211, 153, 0.16);
+  --app-peach: #f87171;
+  --app-peach-soft: rgba(248, 113, 113, 0.14);
+
+  --app-hairline: rgba(255, 255, 255, 0.06);
+  --app-input-bg: #1f2028;
+
+  --app-ink-dark: #e7e7ea;
+  --app-ink-dark-soft: rgba(231, 231, 234, 0.06);
+
+  // Material 3 dark overrides
+  --mat-sys-primary: #e7e7ea;
+  --mat-sys-on-primary: #0b0d10;
+  --mat-sys-primary-container: #2a2d35;
+  --mat-sys-on-primary-container: #e7e7ea;
+  --mat-sys-primary-fixed: #2a2d35;
+  --mat-sys-primary-fixed-dim: #4b4d54;
+  --mat-sys-on-primary-fixed: #e7e7ea;
+  --mat-sys-on-primary-fixed-variant: #c9c9cd;
+  --mat-sys-inverse-primary: #4b4d54;
+
+  --mat-sys-tertiary: #e7e7ea;
+  --mat-sys-on-tertiary: #0b0d10;
+  --mat-sys-tertiary-container: #2a2d35;
+  --mat-sys-on-tertiary-container: #e7e7ea;
+  --mat-sys-tertiary-fixed: #2a2d35;
+  --mat-sys-tertiary-fixed-dim: #4b4d54;
+  --mat-sys-on-tertiary-fixed: #e7e7ea;
+  --mat-sys-on-tertiary-fixed-variant: #c9c9cd;
+
+  --mat-sys-secondary: #9ca3af;
+  --mat-sys-on-secondary: #0b0d10;
+  --mat-sys-secondary-container: #2a2d35;
+  --mat-sys-on-secondary-container: #c9c9cd;
+
+  // Ripple / hover — lighter tint for dark surfaces
+  --mat-sys-primary-state-layer: rgba(231, 231, 234, 0.1);
+  --mat-sys-on-surface-variant: var(--app-ink-muted);
+
+  // Shadows — deeper for dark
+  --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2), 0 1px 1px rgba(0, 0, 0, 0.1);
+  --app-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.15), 0 1px 2px rgba(0, 0, 0, 0.1);
+  --app-shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.25), 0 2px 4px rgba(0, 0, 0, 0.1);
+  --app-shadow-modal: 0 30px 60px rgba(0, 0, 0, 0.35), 0 4px 10px rgba(0, 0, 0, 0.15);
+
+  --app-surface-muted: var(--app-surface);
+  --app-border: var(--app-hairline);
+}
+
+// Global box-sizing so width: 100% + padding never overflows.
+// (Tailwind preflight is disabled, so this replaces its usual reset.)
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+// Prevent iOS Mobile Safari / Android Chrome auto-zoom on input focus in PWA & enforce uniform font-family
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: 16px;
+}
+
+body {
+  color-scheme: light;
+  background-color: var(--app-canvas);
+  color: var(--app-ink);
+  font-family:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+// Every Material component reads --mat-sys-* typography tokens — force Inter
+// so we don't rely on the Roboto that mat.theme() bakes in by default.
+html {
+  --mat-sys-plain-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mat-sys-brand-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mat-sys-body-large-font: 'Inter';
+  --mat-sys-body-medium-font: 'Inter';
+  --mat-sys-body-small-font: 'Inter';
+  --mat-sys-label-large-font: 'Inter';
+  --mat-sys-label-medium-font: 'Inter';
+  --mat-sys-label-small-font: 'Inter';
+  --mat-sys-title-large-font: 'Inter';
+  --mat-sys-title-medium-font: 'Inter';
+  --mat-sys-title-small-font: 'Inter';
+  --mat-sys-headline-large-font: 'Inter';
+  --mat-sys-headline-medium-font: 'Inter';
+  --mat-sys-headline-small-font: 'Inter';
+  --mat-sys-display-large-font: 'Inter';
+  --mat-sys-display-medium-font: 'Inter';
+  --mat-sys-display-small-font: 'Inter';
+}
+
+html,
+body {
+  height: 100%;
+  overflow-x: hidden;
+}

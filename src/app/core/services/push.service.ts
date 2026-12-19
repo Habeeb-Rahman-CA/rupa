@@ -4,7 +4,7 @@ import { SwPush } from '@angular/service-worker';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
-import { errorText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 import { TIMEOUTS } from '../time/timeouts';
 
 export type PushCategory =
@@ -304,7 +304,7 @@ export class PushService {
           : 'Could not register this device for notifications.',
       );
     } catch (error: unknown) {
-      this.message.set(errorText(error, 'Couldn’t enable notifications.'));
+      this.message.set(getErrorMessage(error, 'Couldn’t enable notifications.'));
     } finally {
       this.busy.set(false);
     }
@@ -335,7 +335,7 @@ export class PushService {
       this.hasSubscription.set(false);
       this.message.set('Notifications turned off on this device.');
     } catch (error: unknown) {
-      this.message.set(errorText(error, 'Couldn’t turn off notifications.'));
+      this.message.set(getErrorMessage(error, 'Couldn’t turn off notifications.'));
     } finally {
       this.busy.set(false);
     }
@@ -366,7 +366,7 @@ export class PushService {
       if (error) throw error;
     } catch (error: unknown) {
       signal_.set(previous);
-      this.message.set(errorText(error, "Couldn't save the notification setting."));
+      this.message.set(getErrorMessage(error, "Couldn't save the notification setting."));
     } finally {
       this.categoryBusy.update((busy) => ({ ...busy, [category]: false }));
     }

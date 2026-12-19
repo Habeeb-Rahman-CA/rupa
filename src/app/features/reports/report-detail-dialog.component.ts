@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, Inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Inject, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 /** Direction passed to the signedMoney pipe: 'in' → +, 'out' → −, null → plain. */
 export type ReportDetailTone = 'in' | 'out' | null;
@@ -46,22 +47,30 @@ export interface ReportDetailData {
   selector: 'app-report-detail-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, MatDialogModule, MatButtonModule, LucideAngularModule, SignedMoneyPipe],
+  imports: [
+    CommonModule,
+    MatButtonModule,
+    LucideAngularModule,
+    SignedMoneyPipe,
+    OverlayShellComponent,
+  ],
   template: `
-    <div class="dialog-container">
-      <div class="dialog-header">
-        <div class="header-main">
-          <div>
-            <h2 mat-dialog-title class="dialog-title">{{ data.title }}</h2>
-            @if (data.subtitle) {
-              <p class="dialog-subtitle">{{ data.subtitle }}</p>
-            }
-          </div>
-        </div>
-        <button mat-icon-button mat-dialog-close aria-label="Close dialog" class="close-btn">
-          <lucide-icon name="x" style="vertical-align: unset;" />
-        </button>
-      </div>
+    <app-overlay-shell
+      mode="sheet"
+      [title]="data.title"
+      [subtitle]="data.subtitle ?? null"
+      [showFooter]="false"
+      maxWidth="480px"
+    >
+      <button
+        overlay-header-extra
+        mat-icon-button
+        (click)="close()"
+        aria-label="Close dialog"
+        class="close-btn"
+      >
+        <lucide-icon name="x" style="vertical-align: unset;" />
+      </button>
 
       @if (data.total != null) {
         <div class="summary">
@@ -76,117 +85,52 @@ export interface ReportDetailData {
         </div>
       }
 
-      <mat-dialog-content class="dialog-content" style="padding: 0 16px 12px">
-        @if (data.rows.length > 0) {
-          <ul class="detail-list">
-            @for (row of data.rows; track row.id) {
-              <li class="detail-row">
-                @if (row.icon) {
-                  @if (row.iconColor) {
-                    <span class="row-icon solid" [style.background]="row.iconColor">
-                      <lucide-icon [name]="row.icon" />
-                    </span>
-                  } @else {
-                    <span class="row-icon tint">
-                      <lucide-icon [name]="row.icon" />
-                    </span>
-                  }
-                }
-                <div class="row-body">
-                  <span class="row-title">{{ row.title }}</span>
-                  @if (row.date || row.meta) {
-                    <span class="row-meta"
-                      >{{ row.date ? (row.date | date: 'EEE, MMM d') : ''
-                      }}{{ row.date && row.meta ? ' · ' : '' }}{{ row.meta ?? '' }}</span
-                    >
-                  }
-                </div>
-                @if (row.amount != null) {
-                  <span
-                    class="row-amount"
-                    [class.pos]="row.tone === 'in'"
-                    [class.neg]="row.tone === 'out'"
-                  >
-                    {{ row.amount | signedMoney: row.tone }}
+      @if (data.rows.length > 0) {
+        <ul class="detail-list">
+          @for (row of data.rows; track row.id) {
+            <li class="detail-row">
+              @if (row.icon) {
+                @if (row.iconColor) {
+                  <span class="row-icon solid" [style.background]="row.iconColor">
+                    <lucide-icon [name]="row.icon" />
+                  </span>
+                } @else {
+                  <span class="row-icon tint">
+                    <lucide-icon [name]="row.icon" />
                   </span>
                 }
-              </li>
-            }
-          </ul>
-        } @else {
-          <div class="empty">{{ data.emptyText || 'Nothing to show here yet.' }}</div>
-        }
-      </mat-dialog-content>
-    </div>
+              }
+              <div class="row-body">
+                <span class="row-title">{{ row.title }}</span>
+                @if (row.date || row.meta) {
+                  <span class="row-meta"
+                    >{{ row.date ? (row.date | date: 'EEE, MMM d') : ''
+                    }}{{ row.date && row.meta ? ' · ' : '' }}{{ row.meta ?? '' }}</span
+                  >
+                }
+              </div>
+              @if (row.amount != null) {
+                <span
+                  class="row-amount"
+                  [class.pos]="row.tone === 'in'"
+                  [class.neg]="row.tone === 'out'"
+                >
+                  {{ row.amount | signedMoney: row.tone }}
+                </span>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="empty">{{ data.emptyText || 'Nothing to show here yet.' }}</div>
+      }
+    </app-overlay-shell>
   `,
   styles: [
     `
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-      }
-      .dialog-container {
-        padding: 0 24px 24px 24px;
-        max-width: 480px;
-        background: var(--app-surface, #ffffff);
-        color: var(--app-ink, #0f172a);
-      }
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 8px;
-      }
-      .header-main {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-width: 0;
-      }
-      .icon-badge {
-        width: 44px;
-        height: 44px;
-        flex: 0 0 auto;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .icon-badge.solid {
-        color: var(--mat-sys-on-primary);
-      }
-      .icon-badge lucide-icon {
-        width: 20px;
-        height: 20px;
-      }
-      .dialog-title {
-        margin: 0;
-        font-size: 18px;
-        font-weight: 700;
-        line-height: 1.2;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .dialog-subtitle {
-        margin: 2px 0 0;
-        font-size: 13px;
-        color: var(--app-ink-muted, #64748b);
-      }
       .close-btn {
         color: var(--app-ink-muted, #64748b);
         flex: 0 0 auto;
-      }
-
-      .dialog-content {
-        max-height: min(60vh, 460px);
-        overflow-y: auto;
       }
 
       .summary {
@@ -297,5 +241,9 @@ export interface ReportDetailData {
   ],
 })
 export class ReportDetailDialogComponent {
-  constructor(@Inject(MAT_DIALOG_DATA) public data: ReportDetailData) {}
+  private readonly ref = inject(MatBottomSheetRef<ReportDetailDialogComponent>);
+  close(): void {
+    this.ref.dismiss();
+  }
+  constructor(@Inject(MAT_BOTTOM_SHEET_DATA) public data: ReportDetailData) {}
 }

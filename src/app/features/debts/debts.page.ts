@@ -12,7 +12,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { LucideAngularModule } from 'lucide-angular';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
@@ -24,12 +23,11 @@ import { DebtsService } from '../../core/services/debts.service';
 import { PeopleService } from '../../core/services/people.service';
 import { Debt } from '../../core/models/domain.models';
 
-import { AddDebtSheetComponent } from './add-debt-sheet.component';
-import { PayDebtDialogComponent } from './pay-debt-dialog.component';
-import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
-import { errText } from '../../shared/utils/error-utils';
-import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
+import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
+import { ToastService } from '../../core/ui/toast.service';
 
 @Component({
   selector: 'app-debts-page',
@@ -43,7 +41,8 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
-    OwedTabsComponent,
+    AppSectionTabsComponent,
+    AppAvatarComponent,
   ],
   template: `
     @if (debtsEnabled()) {
@@ -53,7 +52,13 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
         </button>
       </app-page-header>
 
-      <app-owed-tabs />
+      <app-section-tabs
+        [tabs]="[
+          { icon: 'handshake', label: 'Owed', hint: 'Loans and IOUs', link: '/debts' },
+          { icon: 'wallet', label: 'Held', hint: 'For other people', link: '/money-held' },
+          { icon: 'percent', label: 'Interest', hint: 'Riba tracker', link: '/interest' },
+        ]"
+      />
 
       @if (isLoading() && debts().length === 0) {
         <app-loading-state label="Loading debts…" />
@@ -77,9 +82,7 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
                 <li class="debt-card app-card">
                   <div class="debt-head">
                     <div class="person-info">
-                      <div class="avatar" [style.background]="avatarColor(nameFor(d))">
-                        {{ initial(nameFor(d)) }}
-                      </div>
+                      <app-avatar [name]="nameFor(d)" />
                       <div class="person-copy">
                         <div class="title">{{ nameFor(d) }}</div>
                         <div class="sub">
@@ -132,9 +135,7 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
                 <li class="debt-card app-card">
                   <div class="debt-head">
                     <div class="person-info">
-                      <div class="avatar" [style.background]="avatarColor(nameFor(d))">
-                        {{ initial(nameFor(d)) }}
-                      </div>
+                      <app-avatar [name]="nameFor(d)" />
                       <div class="person-copy">
                         <div class="title">{{ nameFor(d) }}</div>
                         <div class="sub">
@@ -231,16 +232,6 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
       .person-copy {
         min-width: 0;
       }
-      .avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: 999px;
-        display: grid;
-        place-items: center;
-        color: var(--mat-sys-on-primary);
-        font-weight: 700;
-        font-size: 15px;
-      }
       .title {
         font-size: 14px;
         font-weight: 600;
@@ -332,11 +323,12 @@ import { ApplicationFeaturesService } from '../../core/services/application-feat
   ],
 })
 export class DebtsPage {
+  private readonly toast = inject(ToastService);
   private readonly debtsService = inject(DebtsService);
   private readonly peopleService = inject(PeopleService);
   private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly sheets = inject(AppSheetsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly debtsEnabled = computed(
@@ -364,17 +356,12 @@ export class DebtsPage {
     return this.peopleService.people().find((p) => p.id === debt.person_id)?.name ?? 'Unknown';
   }
 
-  readonly initial = getInitial;
-  readonly avatarColor = getAvatarColor;
-
   openAdd(): void {
-    this.bottomSheet.open(AddDebtSheetComponent);
+    this.sheets.openAddDebt();
   }
 
   openPay(debt: Debt): void {
-    this.dialog.open(PayDebtDialogComponent, {
-      data: { debt, personName: this.nameFor(debt) },
-    });
+    this.sheets.openPayDebt(debt, this.nameFor(debt));
   }
 
   async confirmRemove(debt: Debt): Promise<void> {
@@ -394,11 +381,9 @@ export class DebtsPage {
   async remove(debt: Debt): Promise<void> {
     try {
       await this.debtsService.delete(debt.id);
-      this.snack.open('Debt removed.', undefined, { duration: 2000 });
+      this.toast.success('Debt removed.');
     } catch (e: unknown) {
-      this.snack.open(errText(e, 'Couldn’t delete — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(e, 'Couldn’t delete — please try again.');
     }
   }
 }

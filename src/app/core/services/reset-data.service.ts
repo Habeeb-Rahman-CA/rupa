@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { AuthService } from './auth.service';
 import { DEVICE_KEYS, STORAGE_PREFIX } from '../config/storage-keys';
-import { errorText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
 
 /** Selectable data groups — must match the whitelist in migration 0026. */
 export type ResetGroupId =
@@ -174,11 +174,11 @@ export class ResetDataService {
         if (msg.includes('rate limit') || msg.includes('too many')) {
           return { ok: false, error: 'Too many attempts — wait a moment and try again.' };
         }
-        return { ok: false, error: errorText(error, 'Couldn’t verify your password.') };
+        return { ok: false, error: getErrorMessage(error, 'Couldn’t verify your password.') };
       }
       return { ok: true };
     } catch (err: unknown) {
-      return { ok: false, error: errorText(err, 'Couldn’t verify your password.') };
+      return { ok: false, error: getErrorMessage(err, 'Couldn’t verify your password.') };
     }
   }
 
@@ -188,13 +188,13 @@ export class ResetDataService {
       p_tables: [...groups],
       p_confirm: 'yes_i_understand_data_will_be_deleted',
     });
-    if (error) throw new Error(errorText(error, 'Couldn’t reset your data.'));
+    if (error) throw new Error(getErrorMessage(error, 'Couldn’t reset your data.'));
   }
 
   /** Export all user-owned data as JSON. Returns a downloadable Blob. */
   async exportUserData(): Promise<Blob> {
     const { data, error } = await this.supabase.client.rpc('export_user_data');
-    if (error) throw new Error(errorText(error, 'Couldn’t export your data.'));
+    if (error) throw new Error(getErrorMessage(error, 'Couldn’t export your data.'));
     const json = JSON.stringify(data, null, 2);
     return new Blob([json], { type: 'application/json' });
   }

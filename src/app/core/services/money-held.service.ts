@@ -10,7 +10,7 @@ import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { PeopleService } from './people.service';
 import { BankAccountsService } from './bank-accounts.service';
-import { roundCurrency } from '../../shared/utils/currency-utils';
+import { roundCurrency, formatInr } from '../../shared/utils/currency-utils';
 import { todayIso } from '../../shared/utils/budget-utils';
 
 /** Amounts at or above this threshold require explicit confirmation (E.164-style
@@ -227,7 +227,7 @@ export class MoneyHeldService {
     if (!(input.amount > 0)) throw new Error('Amount must be greater than zero.');
     if (input.amount >= MAX_AMOUNT_WARNING_THRESHOLD) {
       throw new Error(
-        `Amount ₹${input.amount.toLocaleString()} is unusually large. Confirm before proceeding.`,
+        `Amount ${formatInr(input.amount)} is unusually large. Confirm before proceeding.`,
       );
     }
     if (!this._heldPeople().some((person) => person.id === input.held_person_id)) {

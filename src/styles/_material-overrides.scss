@@ -1,0 +1,668 @@
+// =============================================================================
+// Global Material overrides — align everything to the new theme
+// =============================================================================
+
+// ---------- Bottom sheets ---------------------------------------------------
+.mat-bottom-sheet-container {
+  padding: 0 !important;
+  background: var(--app-surface) !important;
+  color: var(--app-ink) !important;
+  border-top-left-radius: var(--app-radius-xl) !important;
+  border-top-right-radius: var(--app-radius-xl) !important;
+  box-shadow: var(--app-shadow-modal) !important;
+  min-width: min(96vw, 520px) !important;
+  // Fixed width so a sheet never grows with its content: full width on
+  // phones, the 520px card everywhere else — every sheet renders the same.
+  width: min(100vw, 520px) !important;
+  padding-top: 12px !important;
+  padding-bottom: env(safe-area-inset-bottom) !important;
+
+  // Small drag handle at the top.
+  // Decorative only — sheets rendering a real, draggable `.sheet-handle`
+  // element (see SheetDragCloseDirective) suppress this pseudo-element.
+  &:not(:has(.sheet-handle))::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--app-hairline);
+    margin: 0 auto 8px;
+  }
+}
+
+// Real drag handle: overlays the container's top padding (same bar position
+// as the old ::before) without affecting layout. Drag down to close the sheet.
+.sheet-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  z-index: 2;
+  touch-action: none;
+  cursor: grab;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--app-hairline);
+  }
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+// ---------- Dialogs ---------------------------------------------------------
+// Material's dialog background comes from --mat-sys-surface (a light-dark()
+// token), which body{color-scheme:light} pins to the light branch even in dark
+// mode — while our title/body text uses --app-ink (near-white in dark), making
+// dialogs unreadable. Force the surface to the app's own themed surface token
+// (white in light, #14161b in dark) so it always matches the text.
+.mat-mdc-dialog-container,
+.mat-mdc-dialog-surface {
+  --mat-dialog-container-color: var(--app-surface);
+}
+.mat-mdc-dialog-container .mdc-dialog__surface {
+  border-radius: var(--app-radius-lg) !important;
+  box-shadow: var(--app-shadow-modal) !important;
+}
+.mat-mdc-dialog-container {
+  --mdc-dialog-container-shape: var(--app-radius-lg);
+}
+.mat-mdc-dialog-title {
+  font-family: inherit !important;
+  font-weight: 600 !important;
+  color: var(--app-ink) !important;
+}
+
+// ---------- Menus (used by ⋯ menus AND app-select-field) --------------------
+.mat-mdc-menu-panel {
+  border-radius: var(--app-radius-md) !important;
+  box-shadow: var(--app-shadow-lg) !important;
+  min-width: 200px !important;
+  max-width: calc(100vw - 32px) !important;
+  overflow-x: hidden !important;
+  padding: 6px !important;
+  background: var(--app-surface) !important;
+  border: 1px solid var(--app-hairline);
+  box-sizing: border-box !important;
+}
+.mat-mdc-menu-content {
+  padding: 0 !important;
+}
+.mat-mdc-menu-item {
+  border-radius: 10px !important;
+  min-height: 42px !important;
+  padding: 0 12px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  color: var(--app-ink) !important;
+  letter-spacing: 0 !important;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+
+  &:hover:not([disabled]) {
+    background: var(--app-canvas) !important;
+  }
+
+  .mat-mdc-menu-item-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  // Lucide icons sit inline with the label
+  lucide-icon {
+    color: var(--app-ink-muted);
+    width: 18px;
+    height: 18px;
+    margin-right: 10px;
+    flex: 0 0 auto;
+  }
+
+  // Selected state (used by app-select-field via .selected class)
+  &.selected {
+    background: var(--app-accent-soft) !important;
+    color: var(--app-accent) !important;
+    lucide-icon {
+      color: var(--app-accent);
+    }
+  }
+}
+
+// Small version line at the bottom of an actions menu.
+.menu-version {
+  border-top: 1px solid var(--app-hairline);
+  margin-top: 4px;
+  padding: 8px 14px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--app-ink-subtle);
+  letter-spacing: 0.02em;
+
+  strong {
+    color: var(--app-ink-muted);
+    font-weight: 700;
+  }
+}
+
+// Destructive menu item (Delete etc.) — pair with class="menu-danger"
+.mat-mdc-menu-item.menu-danger {
+  color: var(--app-negative) !important;
+  lucide-icon {
+    color: var(--app-negative) !important;
+  }
+
+  &:hover:not([disabled]) {
+    background: var(--app-negative-soft) !important;
+  }
+}
+
+// ---------- Select panel (native mat-select — mostly unused now) ------------
+.mat-mdc-select-panel {
+  border-radius: var(--app-radius-md) !important;
+  box-shadow: var(--app-shadow-lg) !important;
+  padding: 6px !important;
+}
+.mat-mdc-option {
+  border-radius: 10px !important;
+  min-height: 40px !important;
+  font-size: 14px !important;
+}
+
+// ---------- Datepicker calendar popup ---------------------------------------
+.mat-datepicker-content {
+  border-radius: var(--app-radius-lg) !important;
+  box-shadow: var(--app-shadow-lg) !important;
+  background: var(--app-surface) !important;
+  color: var(--app-ink) !important;
+  border: 1px solid var(--app-hairline);
+  --mat-datepicker-calendar-container-shape: var(--app-radius-lg);
+  // Date numbers — must be set explicitly. Without it Material falls back to
+  // var(--mat-sys-on-surface), which body{color-scheme:light} pins to the light
+  // branch (near-black), making dates invisible on our dark popup background.
+  --mat-datepicker-calendar-date-text-color: var(--app-ink);
+  --mat-datepicker-calendar-date-disabled-state-text-color: var(--app-ink-subtle);
+  --mat-datepicker-calendar-date-selected-state-background-color: var(--app-ink-dark);
+  --mat-datepicker-calendar-date-selected-state-text-color: var(--mat-sys-on-primary);
+  --mat-datepicker-calendar-date-today-outline-color: var(--app-ink-dark);
+  --mat-datepicker-calendar-date-focus-state-background-color: var(--app-ink-dark-soft);
+  --mat-datepicker-calendar-date-hover-state-background-color: var(--app-ink-dark-soft);
+  --mat-datepicker-calendar-date-in-range-state-background-color: var(--app-ink-dark-soft);
+  --mat-datepicker-calendar-header-text-color: var(--app-ink);
+  --mat-datepicker-calendar-body-label-text-color: var(--app-ink-muted);
+  --mat-datepicker-calendar-period-button-text-color: var(--app-ink);
+  --mat-datepicker-calendar-navigation-button-icon-color: var(--app-ink);
+}
+
+.mat-calendar-arrow {
+  fill: var(--app-ink) !important;
+}
+
+.mat-calendar-body-cell-content {
+  color: var(--app-ink);
+  font-weight: 500;
+}
+.mat-calendar-body-selected {
+  background-color: var(--app-ink-dark) !important;
+  color: var(--mat-sys-on-primary) !important;
+  border-color: var(--app-ink-dark) !important;
+}
+.mat-calendar-body-in-range::before {
+  background: var(--app-ink-dark-soft) !important;
+}
+
+.mat-calendar-table-header th {
+  color: var(--app-ink-muted);
+  font-weight: 500;
+}
+.mat-calendar-controls .mdc-icon-button {
+  color: var(--app-ink) !important;
+}
+.mat-calendar-period-button {
+  color: var(--app-ink) !important;
+  font-weight: 600;
+}
+
+// ---------- Snack bar -------------------------------------------------------
+.mat-mdc-snack-bar-container .mdc-snackbar__surface {
+  border-radius: var(--app-radius-md) !important;
+  background: #1f2028 !important;
+  color: #ffffff !important;
+}
+
+// Make the snackbar action button (e.g. "OK") visible on the dark surface.
+.mat-mdc-snack-bar-container .mdc-snackbar__surface button,
+.mat-mdc-snack-bar-container .mdc-snackbar__action {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+
+.mat-mdc-snack-bar-container .mdc-snackbar__surface button:hover,
+.mat-mdc-snack-bar-container .mdc-snackbar__surface button:focus {
+  opacity: 0.85 !important;
+}
+
+// ---------- Form field (FILL appearance) ------------------------------------
+// Every field in the app uses appearance="fill" so this styling reaches all
+// text inputs, selects, and datepickers. Matches the login-page look:
+// soft gray container, 14px radius, indigo border on focus, no underline.
+.mat-mdc-form-field.mat-mdc-form-field-appearance-fill {
+  --mdc-filled-text-field-container-color: var(--app-input-bg);
+  --mdc-filled-text-field-container-shape: 14px;
+  --mdc-filled-text-field-focus-active-indicator-color: transparent;
+  --mdc-filled-text-field-focus-active-indicator-height: 0;
+  --mdc-filled-text-field-active-indicator-color: transparent;
+  --mdc-filled-text-field-active-indicator-height: 0;
+  --mdc-filled-text-field-hover-active-indicator-color: transparent;
+  --mdc-filled-text-field-disabled-active-indicator-color: transparent;
+  --mdc-filled-text-field-error-active-indicator-color: transparent;
+  --mdc-filled-text-field-error-focus-active-indicator-color: transparent;
+  --mdc-filled-text-field-error-hover-active-indicator-color: transparent;
+  --mdc-filled-text-field-focus-label-text-color: var(--app-accent);
+  --mdc-filled-text-field-label-text-color: var(--app-ink-muted);
+  --mdc-filled-text-field-input-text-color: var(--app-ink);
+  --mdc-filled-text-field-caret-color: var(--app-accent);
+  --mat-form-field-container-height: 52px;
+  --mat-form-field-container-vertical-padding: 14px;
+  width: 100%;
+
+  // Kill the default bottom underline entirely
+  .mdc-line-ripple::before,
+  .mdc-line-ripple::after {
+    display: none !important;
+  }
+  .mdc-line-ripple {
+    display: none !important;
+  }
+
+  // The wrapper gets our transparent border ring that turns indigo on focus
+  .mat-mdc-text-field-wrapper,
+  .mdc-text-field.mdc-text-field--filled {
+    border: 1px solid transparent !important;
+    border-radius: 14px !important;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  // Focus → white bg + indigo border
+  &.mat-focused {
+    --mdc-filled-text-field-container-color: var(--app-surface);
+    .mat-mdc-text-field-wrapper,
+    .mdc-text-field.mdc-text-field--filled {
+      border-color: var(--app-accent) !important;
+    }
+  }
+
+  // Error → red border
+  &.mat-form-field-invalid {
+    .mat-mdc-text-field-wrapper,
+    .mdc-text-field.mdc-text-field--filled {
+      border-color: var(--app-negative) !important;
+    }
+  }
+
+  .mat-mdc-form-field-focus-overlay {
+    display: none !important;
+  }
+
+  input.mat-mdc-input-element,
+  .mat-mdc-select-value,
+  .mat-date-range-input-container {
+    font-size: 16px;
+    color: var(--app-ink);
+  }
+
+  .mat-mdc-form-field-icon-suffix,
+  .mat-mdc-form-field-icon-prefix,
+  .mat-mdc-form-field-text-suffix,
+  .mat-mdc-form-field-text-prefix {
+    color: var(--app-ink-muted);
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+  }
+}
+
+// Legacy outline overrides — kept lightly styled so any stray outline field
+// blends in until it's converted to appearance="fill".
+.mat-mdc-form-field.mat-mdc-form-field-appearance-outline {
+  --mdc-outlined-text-field-focus-label-text-color: var(--app-accent);
+  --mdc-outlined-text-field-label-text-color: var(--app-ink-muted);
+  --mdc-outlined-text-field-input-text-color: var(--app-ink);
+  --mdc-outlined-text-field-caret-color: var(--app-accent);
+  --mdc-outlined-text-field-outline-color: transparent;
+  --mdc-outlined-text-field-hover-outline-color: transparent;
+  --mdc-outlined-text-field-focus-outline-color: transparent;
+  --mdc-outlined-text-field-disabled-outline-color: transparent;
+  --mdc-outlined-text-field-error-outline-color: transparent;
+  --mdc-outlined-text-field-container-shape: 14px;
+  width: 100%;
+
+  // Kill the SVG-like outline border completely
+  .mdc-notched-outline__leading,
+  .mdc-notched-outline__notch,
+  .mdc-notched-outline__trailing {
+    border-color: transparent !important;
+    border-width: 0 !important;
+  }
+
+  // Style the outer wrapper (also carries .mdc-text-field) as our filled field
+  .mat-mdc-text-field-wrapper,
+  .mdc-text-field.mdc-text-field--outlined {
+    background: var(--app-input-bg) !important;
+    border-radius: 14px !important;
+    border: 1px solid transparent !important;
+    padding: 0 12px !important;
+    min-height: 52px !important;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .mat-mdc-form-field-flex {
+    align-items: center;
+    min-height: 52px;
+  }
+
+  .mat-mdc-form-field-infix {
+    min-height: 52px;
+    padding-top: 18px !important;
+    padding-bottom: 8px !important;
+    display: flex;
+    align-items: flex-end;
+  }
+
+  input.mat-mdc-input-element,
+  .mat-mdc-select-value,
+  .mat-date-range-input-container {
+    font-size: 16px;
+    color: var(--app-ink);
+  }
+
+  .mat-mdc-form-field-focus-overlay {
+    display: none !important;
+  }
+
+  // Focused state — white bg + indigo border
+  &.mat-focused .mat-mdc-text-field-wrapper,
+  &.mat-focused .mdc-text-field.mdc-text-field--outlined {
+    background: var(--app-surface) !important;
+    border-color: var(--app-accent) !important;
+  }
+
+  // Error state — red border regardless of focus
+  &.mat-form-field-invalid .mat-mdc-text-field-wrapper,
+  &.mat-form-field-invalid .mdc-text-field.mdc-text-field--outlined {
+    border-color: var(--app-negative) !important;
+  }
+
+  // Disabled state
+  &.mat-form-field-disabled .mat-mdc-text-field-wrapper,
+  &.mat-form-field-disabled .mdc-text-field.mdc-text-field--outlined {
+    opacity: 0.55;
+  }
+
+  // Icon suffix / prefix — align nicely with the taller field
+  .mat-mdc-form-field-icon-suffix,
+  .mat-mdc-form-field-icon-prefix,
+  .mat-mdc-form-field-text-suffix,
+  .mat-mdc-form-field-text-prefix {
+    color: var(--app-ink-muted);
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+  }
+}
+
+// Compact subscript on sheets/forms — kill the extra hint row unless used
+.compact-fields .mat-mdc-form-field-subscript-wrapper {
+  display: none;
+}
+
+// ---------- Buttons ---------------------------------------------------------
+.mat-mdc-button,
+.mat-mdc-outlined-button,
+.mat-mdc-unelevated-button,
+.mat-mdc-raised-button {
+  --mdc-outlined-button-container-shape: 12px;
+  --mdc-filled-button-container-shape: 12px;
+  --mdc-text-button-container-shape: 12px;
+  --mdc-protected-button-container-shape: 12px;
+  letter-spacing: 0 !important;
+  font-weight: 500 !important;
+}
+
+// Filled ("New", "Add", "Save") — always monochrome dark
+.mat-mdc-filled-button,
+.mat-mdc-filled-button.mat-primary,
+.mat-mdc-filled-button.mat-accent,
+.mat-mdc-filled-button[color='primary'],
+.mat-mdc-filled-button[color='accent'],
+.mat-mdc-unelevated-button,
+.mat-mdc-unelevated-button.mat-primary,
+.mat-mdc-unelevated-button.mat-accent,
+.mat-mdc-unelevated-button[color='primary'],
+.mat-mdc-unelevated-button[color='accent'] {
+  --mdc-filled-button-container-color: var(--app-ink-dark) !important;
+  --mdc-filled-button-label-text-color: var(--mat-sys-on-primary) !important;
+  --mdc-filled-button-disabled-container-color: #e7e7ea !important;
+  --mdc-filled-button-disabled-label-text-color: #9ca3af !important;
+  background-color: var(--app-ink-dark) !important;
+  color: var(--mat-sys-on-primary) !important;
+}
+
+// Text ("Cancel", "See all", secondary actions) — dark text
+.mat-mdc-button,
+.mat-mdc-button.mat-primary,
+.mat-mdc-button.mat-accent,
+.mat-mdc-button[color='primary'],
+.mat-mdc-button[color='accent'] {
+  --mdc-text-button-label-text-color: var(--app-ink) !important;
+  --mat-mdc-button-persistent-ripple-color: var(--app-ink-dark) !important;
+  --mat-mdc-button-ripple-color: rgba(11, 13, 16, 0.1) !important;
+  color: var(--app-ink) !important;
+}
+
+// Icon buttons — visible in both themes
+.mat-mdc-icon-button {
+  color: var(--app-ink-muted) !important;
+  --mdc-icon-button-label-text-color: var(--app-ink-muted) !important;
+  background-color: transparent !important;
+}
+.theme-toggle.mat-mdc-icon-button {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
+  border: 1px solid var(--app-hairline) !important;
+  background: var(--app-canvas) !important;
+  border-radius: var(--app-radius-md) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+.theme-toggle.mat-mdc-icon-button:hover {
+  background: var(--app-surface-variant) !important;
+}
+.theme-toggle.mat-mdc-icon-button lucide-icon {
+  width: 20px !important;
+  height: 20px !important;
+  color: var(--app-ink) !important;
+  display: block !important;
+}
+
+// Outlined — dark stroke + dark text
+.mat-mdc-outlined-button,
+.mat-mdc-outlined-button.mat-primary,
+.mat-mdc-outlined-button[color='primary'] {
+  --mdc-outlined-button-label-text-color: var(--app-ink) !important;
+  --mdc-outlined-button-outline-color: var(--app-hairline) !important;
+  --mat-mdc-button-persistent-ripple-color: var(--app-ink-dark) !important;
+}
+
+// Raised
+.mat-mdc-raised-button,
+.mat-mdc-raised-button.mat-primary,
+.mat-mdc-raised-button[color='primary'] {
+  --mdc-protected-button-container-color: var(--app-ink-dark) !important;
+  --mdc-protected-button-label-text-color: var(--mat-sys-on-primary) !important;
+}
+
+// ---------- Icon buttons ----------------------------------------------------
+.mat-mdc-icon-button {
+  color: var(--app-ink-muted);
+}
+.row-delete-btn {
+  color: var(--app-ink-subtle) !important;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease !important;
+
+  &:hover {
+    color: var(--app-negative) !important;
+    background: var(--app-negative-soft) !important;
+  }
+}
+
+// ---------- Chips -----------------------------------------------------------
+.mat-mdc-chip.mat-mdc-standard-chip,
+.mat-mdc-chip-option {
+  --mdc-chip-container-shape-radius: 999px;
+  --mdc-chip-label-text-color: var(--app-ink);
+  --mdc-chip-outline-color: var(--app-hairline);
+  --mdc-chip-hover-state-layer-color: var(--app-canvas);
+  --mdc-chip-elevated-container-color: var(--app-surface);
+  --mdc-chip-selected-label-text-color: var(--mat-sys-on-primary) !important;
+  --mdc-chip-elevated-selected-container-color: var(--app-ink-dark) !important;
+  --mdc-chip-selected-focus-state-layer-color: var(--app-ink-dark-soft) !important;
+  --mdc-chip-selected-hover-state-layer-color: var(--app-ink-dark-soft) !important;
+  --mdc-chip-selected-hover-state-layer-opacity: 0.08 !important;
+  font-weight: 500 !important;
+}
+.mat-mdc-chip-option.mdc-evolution-chip--selected .mdc-evolution-chip__icon--primary,
+.mat-mdc-chip-option.mdc-evolution-chip--selected lucide-icon {
+  color: var(--mat-sys-on-primary) !important;
+}
+
+// ---------- Toggle group ----------------------------------------------------
+.mat-button-toggle-group {
+  border-radius: 999px !important;
+  border: 1px solid var(--app-hairline) !important;
+  overflow: hidden;
+  background: var(--app-canvas) !important;
+}
+.mat-button-toggle {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--app-ink-muted) !important;
+  font-weight: 500 !important;
+
+  .mat-button-toggle-label-content {
+    padding: 0 14px !important;
+    line-height: 32px !important;
+  }
+}
+.mat-button-toggle-checked {
+  background: var(--app-surface) !important;
+  color: var(--app-ink) !important;
+  box-shadow: var(--app-shadow-sm);
+}
+
+// ---------- Checkbox --------------------------------------------------------
+.mat-mdc-checkbox {
+  --mdc-checkbox-selected-icon-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-focus-icon-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-hover-icon-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-pressed-icon-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-checkmark-color: var(--mat-sys-on-primary) !important;
+  --mdc-checkbox-selected-focus-state-layer-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-hover-state-layer-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-selected-pressed-state-layer-color: var(--app-ink-dark) !important;
+  --mdc-checkbox-unselected-focus-icon-color: var(--app-ink) !important;
+  --mdc-checkbox-unselected-hover-icon-color: var(--app-ink) !important;
+}
+
+// ---------- Radio -----------------------------------------------------------
+.mat-mdc-radio-button {
+  --mdc-radio-selected-icon-color: var(--app-ink-dark) !important;
+  --mdc-radio-selected-focus-icon-color: var(--app-ink-dark) !important;
+  --mdc-radio-selected-hover-icon-color: var(--app-ink-dark) !important;
+  --mdc-radio-selected-pressed-icon-color: var(--app-ink-dark) !important;
+}
+
+// ---------- Progress spinner (used inside submit button) --------------------
+.mat-mdc-progress-spinner {
+  --mdc-circular-progress-active-indicator-color: currentColor;
+}
+
+// ---------- Ripple layer (global) -------------------------------------------
+.mat-ripple-element {
+  background-color: rgba(11, 13, 16, 0.1) !important;
+}
+
+// ---------- Sidenav container (desktop) -------------------------------------
+.mat-drawer-container,
+.mat-drawer-content {
+  background: transparent !important;
+}
+.mat-drawer-container {
+  overflow: hidden !important;
+}
+// The inner scroll container is where Material renders its scrollbar — force
+// horizontal overflow to clip so long list items or emails don't cause a
+// horizontal scrollbar to appear across the sidebar.
+.mat-drawer-inner-container {
+  overflow-x: hidden !important;
+}
+.mat-drawer,
+.mat-sidenav {
+  overflow-x: hidden !important;
+}
+
+// ---------- View Transitions (Smooth 60fps/120fps Route Swaps) --------------
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+::view-transition-old(root) {
+  animation-name: rupa-fade-out;
+}
+
+::view-transition-new(root) {
+  animation-name: rupa-fade-in;
+}
+
+@keyframes rupa-fade-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes rupa-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(1.008);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

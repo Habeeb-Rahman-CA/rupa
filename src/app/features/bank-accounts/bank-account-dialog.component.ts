@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, Inject, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { LucideAngularModule } from 'lucide-angular';
 import { BankAccount, CardType, PaymentNetwork, CardTheme } from '../../core/models/domain.models';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SelectFieldComponent, SelectOption } from '../../shared/components/select-field.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 export interface BankAccountDialogData {
   account?: BankAccount;
@@ -21,316 +21,252 @@ export interface BankAccountDialogData {
   imports: [
     CommonModule,
     FormsModule,
-    MatDialogModule,
-    MatButtonModule,
     LucideAngularModule,
     TextFieldComponent,
     SelectFieldComponent,
+    OverlayShellComponent,
   ],
   template: `
-    <div class="dialog-container">
-      <!-- Header -->
-      <div class="dialog-header">
-        <div class="header-text-group">
-          <h2 mat-dialog-title class="dialog-title">
-            {{
-              isEdit
-                ? 'Edit Bank Card'
-                : isFirstCard
-                  ? 'Add Your First Bank Card'
-                  : 'Add Bank Account'
-            }}
-          </h2>
-          <p class="dialog-subtitle">Configure card details and physical appearance</p>
-        </div>
-      </div>
-
-      <mat-dialog-content class="dialog-content">
-        <!-- First Card Callout Notice -->
-        @if (isFirstCard && !isEdit) {
-          <div class="first-card-notice">
-            <div class="notice-icon-tile">
-              <lucide-icon name="sparkles" />
-            </div>
-            <div class="notice-body">
-              <div class="notice-title">Primary Card Automatic Setup</div>
-              <div class="notice-desc">
-                This will be designated as your <strong>Primary Account</strong>. Your current net
-                account balance (₹{{ currentBalance | number: '1.0-0' }}) and transactions will be
-                linked to this card.
-              </div>
-            </div>
+    <app-overlay-shell
+      mode="sheet"
+      [title]="
+        isEdit ? 'Edit Bank Card' : isFirstCard ? 'Add Your First Bank Card' : 'Add Bank Account'
+      "
+      subtitle="Configure card details and physical appearance"
+      maxWidth="520px"
+      [primaryLabel]="isEdit ? 'Save Changes' : 'Add Card'"
+      [primaryDisabled]="touched() && !canSave()"
+      (cancelClick)="close()"
+      (primaryClick)="save()"
+    >
+      <!-- First Card Callout Notice -->
+      @if (isFirstCard && !isEdit) {
+        <div class="first-card-notice">
+          <div class="notice-icon-tile">
+            <lucide-icon name="sparkles" />
           </div>
-        }
-
-        <!-- Live Physical Card Preview -->
-        <div class="preview-section">
-          <div class="micro-label">LIVE CARD PREVIEW</div>
-          <div class="card-item" [attr.data-theme]="theme()">
-            <!-- Card Header -->
-            <div class="card-header">
-              <div class="bank-title-wrap">
-                <lucide-icon name="landmark" class="bank-icon" />
-                <span class="bank-name">{{ bankName() || 'Bank Name' }}</span>
-              </div>
-              <lucide-icon name="wifi" class="wifi-icon" />
-            </div>
-
-            <!-- Card Body (EMV Chip & Network Logo) -->
-            <div class="card-body">
-              <div class="emv-chip">
-                <div class="chip-line"></div>
-                <div class="chip-line"></div>
-              </div>
-
-              <div class="network-badge">
-                @if (paymentNetwork() === 'visa') {
-                  <span class="visa-logo">VISA</span>
-                } @else if (paymentNetwork() === 'mastercard') {
-                  <div class="mc-logo">
-                    <span class="circle red"></span>
-                    <span class="circle orange"></span>
-                  </div>
-                } @else if (paymentNetwork() === 'rupay') {
-                  <span class="rupay-logo">RuPay</span>
-                } @else if (paymentNetwork() === 'amex') {
-                  <span class="amex-logo">AMEX</span>
-                } @else {
-                  <span class="generic-network">{{ paymentNetwork() | uppercase }}</span>
-                }
-              </div>
-            </div>
-
-            <!-- Card Number -->
-            <div class="card-number">•••• •••• •••• {{ last4Digits() || '4329' }}</div>
-
-            <!-- Card Footer Details -->
-            <div class="card-footer">
-              <div class="cardholder-group">
-                <div class="card-meta-label">CARD HOLDER</div>
-                <div class="card-meta-val">{{ cardholderName() || 'PRIMARY HOLDER' }}</div>
-              </div>
-
-              <div class="expiry-group">
-                <div class="card-meta-label">EXPIRES</div>
-                <div class="card-meta-val expiry-pill">{{ expiryDate() || '09/28' }}</div>
-              </div>
-
-              <div class="card-type-badge">
-                {{ cardType() | uppercase }}
-              </div>
+          <div class="notice-body">
+            <div class="notice-title">Primary Card Automatic Setup</div>
+            <div class="notice-desc">
+              This will be designated as your <strong>Primary Account</strong>. Your current net
+              account balance (₹{{ currentBalance | number: '1.0-0' }}) and transactions will be
+              linked to this card.
             </div>
           </div>
         </div>
+      }
 
-        <!-- Form Fields aligned with system theme -->
-        <form (ngSubmit)="save()" class="form-layout">
-          <!-- Bank Name Field -->
-          <div class="form-group full">
-            <app-text-field
-              label="Bank Name"
-              placeholder="Enter bank name (e.g. HDFC Bank, Chase, SBI)"
-              leadIcon="building-2"
-              [value]="bankName()"
-              (valueChange)="bankName.set($any($event) ?? '')"
-              [invalid]="touched() && !bankNameValid()"
-              [hint]="touched() && !bankNameValid() ? 'Bank name is required' : undefined"
-            />
-          </div>
-
-          <!-- Account Nickname -->
-          <div class="form-group full">
-            <app-text-field
-              label="Card / Account Nickname"
-              placeholder="e.g. Primary Salary Card, Travel Credit Card"
-              leadIcon="credit-card"
-              [value]="accountName()"
-              (valueChange)="accountName.set($any($event) ?? '')"
-            />
-          </div>
-
-          <!-- Card Type & Payment Network -->
-          <div class="form-group half">
-            <app-select-field
-              label="Card Type"
-              [options]="cardTypeOptions"
-              [value]="cardType()"
-              (valueChange)="cardType.set($any($event) ?? 'debit')"
-            />
-          </div>
-
-          <div class="form-group half">
-            <app-select-field
-              label="Payment Network"
-              [options]="networkOptions"
-              [value]="paymentNetwork()"
-              (valueChange)="paymentNetwork.set($any($event) ?? 'visa')"
-            />
-          </div>
-
-          <!-- Last 4 Digits & Expiry Date -->
-          <div class="form-group half">
-            <app-text-field
-              label="Last 4 Digits"
-              placeholder="e.g. 4329"
-              inputmode="numeric"
-              [maxlength]="4"
-              [value]="last4Digits()"
-              (valueChange)="last4Digits.set($any($event) ?? '')"
-              [invalid]="touched() && !last4Valid()"
-              [hint]="touched() && !last4Valid() ? 'Must be 4 digits' : undefined"
-            />
-          </div>
-
-          <div class="form-group half">
-            <app-text-field
-              label="Expiry Date"
-              placeholder="MM/YY (e.g. 09/28)"
-              [maxlength]="5"
-              [value]="expiryDate()"
-              (valueChange)="expiryDate.set($any($event) ?? '')"
-              [invalid]="touched() && !expiryValid()"
-              [hint]="touched() && !expiryValid() ? 'Must be MM/YY format' : undefined"
-            />
-          </div>
-
-          <!-- Cardholder Name -->
-          <div class="form-group full">
-            <app-text-field
-              label="Cardholder Name"
-              placeholder="e.g. PRIMARY HOLDER"
-              leadIcon="circle-user"
-              [value]="cardholderName()"
-              (valueChange)="cardholderName.set($any($event) ?? '')"
-            />
-          </div>
-
-          <!-- Card Balance & Credit Limit -->
-          <div
-            class="form-group"
-            [class.half]="cardType() === 'credit'"
-            [class.full]="cardType() !== 'credit'"
-          >
-            <app-text-field
-              label="Card Balance (₹)"
-              type="number"
-              placeholder="0"
-              leadIcon="wallet"
-              [value]="balance() ?? null"
-              (valueChange)="onBalanceChange($event)"
-            />
-          </div>
-
-          @if (cardType() === 'credit') {
-            <div class="form-group half">
-              <app-text-field
-                label="Credit Limit (₹)"
-                type="number"
-                placeholder="100000"
-                leadIcon="credit-card"
-                [value]="creditLimit() ?? null"
-                (valueChange)="onCreditLimitChange($event)"
-              />
+      <!-- Live Physical Card Preview -->
+      <div class="preview-section">
+        <div class="micro-label">LIVE CARD PREVIEW</div>
+        <div class="card-item" [attr.data-theme]="theme()">
+          <!-- Card Header -->
+          <div class="card-header">
+            <div class="bank-title-wrap">
+              <lucide-icon name="landmark" class="bank-icon" />
+              <span class="bank-name">{{ bankName() || 'Bank Name' }}</span>
             </div>
-          }
+            <lucide-icon name="wifi" class="wifi-icon" />
+          </div>
 
-          <!-- Card Theme Color Picker -->
-          <div class="form-group full">
-            <label class="ft-label">Card Theme Color</label>
-            <div class="theme-picker">
-              @for (t of themes; track t.id) {
-                <button
-                  type="button"
-                  class="theme-swatch"
-                  [attr.data-theme]="t.id"
-                  [class.active]="theme() === t.id"
-                  (click)="theme.set(t.id)"
-                  [title]="t.name"
-                >
-                  @if (theme() === t.id) {
-                    <lucide-icon name="check" class="check-icon" />
-                  }
-                </button>
+          <!-- Card Body (EMV Chip & Network Logo) -->
+          <div class="card-body">
+            <div class="emv-chip">
+              <div class="chip-line"></div>
+              <div class="chip-line"></div>
+            </div>
+
+            <div class="network-badge">
+              @if (paymentNetwork() === 'visa') {
+                <span class="visa-logo">VISA</span>
+              } @else if (paymentNetwork() === 'mastercard') {
+                <div class="mc-logo">
+                  <span class="circle red"></span>
+                  <span class="circle orange"></span>
+                </div>
+              } @else if (paymentNetwork() === 'rupay') {
+                <span class="rupay-logo">RuPay</span>
+              } @else if (paymentNetwork() === 'amex') {
+                <span class="amex-logo">AMEX</span>
+              } @else {
+                <span class="generic-network">{{ paymentNetwork() | uppercase }}</span>
               }
             </div>
           </div>
 
-          <!-- Primary Card Checkbox -->
-          @if (!isFirstCard) {
-            <div class="form-group full checkbox-row">
-              <label class="custom-checkbox-label">
-                <input
-                  type="checkbox"
-                  [(ngModel)]="isPrimary"
-                  name="isPrimary"
-                  class="system-checkbox"
-                />
-                <span>Set as primary card / default payment method</span>
-              </label>
-            </div>
-          }
-        </form>
-      </mat-dialog-content>
+          <!-- Card Number -->
+          <div class="card-number">•••• •••• •••• {{ last4Digits() || '4329' }}</div>
 
-      <!-- Actions Footer -->
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button mat-button type="button" (click)="close()" class="cancel-btn">Cancel</button>
-        <button
-          mat-flat-button
-          color="primary"
-          type="button"
-          (click)="save()"
-          [disabled]="touched() && !canSave()"
-          class="save-btn"
+          <!-- Card Footer Details -->
+          <div class="card-footer">
+            <div class="cardholder-group">
+              <div class="card-meta-label">CARD HOLDER</div>
+              <div class="card-meta-val">{{ cardholderName() || 'PRIMARY HOLDER' }}</div>
+            </div>
+
+            <div class="expiry-group">
+              <div class="card-meta-label">EXPIRES</div>
+              <div class="card-meta-val expiry-pill">{{ expiryDate() || '09/28' }}</div>
+            </div>
+
+            <div class="card-type-badge">
+              {{ cardType() | uppercase }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form Fields aligned with system theme -->
+      <form (ngSubmit)="save()" class="form-layout">
+        <!-- Bank Name Field -->
+        <div class="form-group full">
+          <app-text-field
+            label="Bank Name"
+            placeholder="Enter bank name (e.g. HDFC Bank, Chase, SBI)"
+            leadIcon="building-2"
+            [value]="bankName()"
+            (valueChange)="bankName.set($any($event) ?? '')"
+            [invalid]="touched() && !bankNameValid()"
+            [hint]="touched() && !bankNameValid() ? 'Bank name is required' : undefined"
+          />
+        </div>
+
+        <!-- Account Nickname -->
+        <div class="form-group full">
+          <app-text-field
+            label="Card / Account Nickname"
+            placeholder="e.g. Primary Salary Card, Travel Credit Card"
+            leadIcon="credit-card"
+            [value]="accountName()"
+            (valueChange)="accountName.set($any($event) ?? '')"
+          />
+        </div>
+
+        <!-- Card Type & Payment Network -->
+        <div class="form-group half">
+          <app-select-field
+            label="Card Type"
+            [options]="cardTypeOptions"
+            [value]="cardType()"
+            (valueChange)="cardType.set($any($event) ?? 'debit')"
+          />
+        </div>
+
+        <div class="form-group half">
+          <app-select-field
+            label="Payment Network"
+            [options]="networkOptions"
+            [value]="paymentNetwork()"
+            (valueChange)="paymentNetwork.set($any($event) ?? 'visa')"
+          />
+        </div>
+
+        <!-- Last 4 Digits & Expiry Date -->
+        <div class="form-group half">
+          <app-text-field
+            label="Last 4 Digits"
+            placeholder="e.g. 4329"
+            inputmode="numeric"
+            [maxlength]="4"
+            [value]="last4Digits()"
+            (valueChange)="last4Digits.set($any($event) ?? '')"
+            [invalid]="touched() && !last4Valid()"
+            [hint]="touched() && !last4Valid() ? 'Must be 4 digits' : undefined"
+          />
+        </div>
+
+        <div class="form-group half">
+          <app-text-field
+            label="Expiry Date"
+            placeholder="MM/YY (e.g. 09/28)"
+            [maxlength]="5"
+            [value]="expiryDate()"
+            (valueChange)="expiryDate.set($any($event) ?? '')"
+            [invalid]="touched() && !expiryValid()"
+            [hint]="touched() && !expiryValid() ? 'Must be MM/YY format' : undefined"
+          />
+        </div>
+
+        <!-- Cardholder Name -->
+        <div class="form-group full">
+          <app-text-field
+            label="Cardholder Name"
+            placeholder="e.g. PRIMARY HOLDER"
+            leadIcon="circle-user"
+            [value]="cardholderName()"
+            (valueChange)="cardholderName.set($any($event) ?? '')"
+          />
+        </div>
+
+        <!-- Card Balance & Credit Limit -->
+        <div
+          class="form-group"
+          [class.half]="cardType() === 'credit'"
+          [class.full]="cardType() !== 'credit'"
         >
-          {{ isEdit ? 'Save Changes' : 'Add Card' }}
-        </button>
-      </mat-dialog-actions>
-    </div>
+          <app-text-field
+            label="Card Balance (₹)"
+            type="number"
+            placeholder="0"
+            leadIcon="wallet"
+            [value]="balance() ?? null"
+            (valueChange)="onBalanceChange($event)"
+          />
+        </div>
+
+        @if (cardType() === 'credit') {
+          <div class="form-group half">
+            <app-text-field
+              label="Credit Limit (₹)"
+              type="number"
+              placeholder="100000"
+              leadIcon="credit-card"
+              [value]="creditLimit() ?? null"
+              (valueChange)="onCreditLimitChange($event)"
+            />
+          </div>
+        }
+
+        <!-- Card Theme Color Picker -->
+        <div class="form-group full">
+          <label class="ft-label">Card Theme Color</label>
+          <div class="theme-picker">
+            @for (t of themes; track t.id) {
+              <button
+                type="button"
+                class="theme-swatch"
+                [attr.data-theme]="t.id"
+                [class.active]="theme() === t.id"
+                (click)="theme.set(t.id)"
+                [title]="t.name"
+              >
+                @if (theme() === t.id) {
+                  <lucide-icon name="check" class="check-icon" />
+                }
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Primary Card Checkbox -->
+        @if (!isFirstCard) {
+          <div class="form-group full checkbox-row">
+            <label class="custom-checkbox-label">
+              <input
+                type="checkbox"
+                [(ngModel)]="isPrimary"
+                name="isPrimary"
+                class="system-checkbox"
+              />
+              <span>Set as primary card / default payment method</span>
+            </label>
+          </div>
+        }
+      </form>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        max-width: 520px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      /* Header */
-      .dialog-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        padding: 0 16px 12px 16px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .dialog-title {
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        color: var(--app-ink) !important;
-        margin: 0 !important;
-        line-height: 1.2 !important;
-        padding: 0 !important;
-      }
-      .dialog-subtitle {
-        font-size: 12px;
-        color: var(--app-ink-muted);
-        margin: 3px 0 0;
-        padding: 0 4px;
-      }
-      .close-btn {
-        color: var(--app-ink-muted);
-      }
-
-      .dialog-content {
-        padding-top: 16px !important;
-        padding-bottom: 16px !important;
-        max-height: 72vh;
-        overflow-y: auto;
-      }
-
       /* First Card Setup Notice */
       .first-card-notice {
         display: flex;
@@ -581,14 +517,6 @@ export interface BankAccountDialogData {
         width: calc(50% - 7px);
       }
 
-      .ft-label {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--app-ink);
-        margin-bottom: 6px;
-      }
-
       /* Swatches */
       .theme-picker {
         display: flex;
@@ -658,14 +586,6 @@ export interface BankAccountDialogData {
         height: 18px;
         accent-color: var(--app-ink-dark);
       }
-
-      .dialog-actions {
-        padding-top: 12px;
-      }
-      .cancel-btn {
-        border-radius: var(--app-radius-md) !important;
-        color: var(--app-ink-muted) !important;
-      }
     `,
   ],
 })
@@ -730,8 +650,8 @@ export class BankAccountDialogComponent {
   });
 
   constructor(
-    private dialogRef: MatDialogRef<BankAccountDialogComponent>,
-    @Inject(MAT_DIALOG_DATA) public data: BankAccountDialogData,
+    private dialogRef: MatBottomSheetRef<BankAccountDialogComponent>,
+    @Inject(MAT_BOTTOM_SHEET_DATA) public data: BankAccountDialogData,
   ) {
     this.isEdit = !!data?.account;
     this.isFirstCard = !!data?.isFirstCard;
@@ -792,10 +712,10 @@ export class BankAccountDialogComponent {
       is_primary: this.isFirstCard ? true : this.isPrimary(),
     };
 
-    this.dialogRef.close(result);
+    this.dialogRef.dismiss(result);
   }
 
   close(): void {
-    this.dialogRef.close();
+    this.dialogRef.dismiss();
   }
 }

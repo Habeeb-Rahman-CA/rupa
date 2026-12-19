@@ -7,10 +7,9 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { MatBottomSheet } from '@angular/material/bottom-sheet';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { MoneyHeldTransaction } from '../../core/models/domain.models';
@@ -21,14 +20,12 @@ import { EmptyStateComponent } from '../../shared/components/empty-state.compone
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
-import { errText } from '../../shared/utils/error-utils';
-import { OwedTabsComponent } from '../../shared/components/owed-tabs.component';
-import { AddMoneyHeldPersonDialogComponent } from './add-money-held-person-dialog.component';
-import {
-  RecordMoneyHeldSheetComponent,
-  RecordMoneyHeldSheetData,
-} from './record-money-held-sheet.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
+import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
+import { HistoryListComponent } from '../../shared/components/history-list.component';
+import { ListRowComponent } from '../../shared/components/list-row.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
 
 @Component({
   selector: 'app-money-held-page',
@@ -42,7 +39,10 @@ import {
     EmptyStateComponent,
     LoadingStateComponent,
     SignedMoneyPipe,
-    OwedTabsComponent,
+    AppSectionTabsComponent,
+    AppAvatarComponent,
+    HistoryListComponent,
+    ListRowComponent,
   ],
   template: `
     @if (moneyHeldEnabled()) {
@@ -53,7 +53,13 @@ import {
         </button>
       </app-page-header>
 
-      <app-owed-tabs />
+      <app-section-tabs
+        [tabs]="[
+          { icon: 'handshake', label: 'Owed', hint: 'Loans and IOUs', link: '/debts' },
+          { icon: 'wallet', label: 'Held', hint: 'For other people', link: '/money-held' },
+          { icon: 'percent', label: 'Interest', hint: 'Riba tracker', link: '/interest' },
+        ]"
+      />
 
       @if (!isAvailable()) {
         <app-empty-state
@@ -68,13 +74,12 @@ import {
           icon="wallet"
           title="No money held yet"
           message="Add someone, then record money received on their behalf."
-        />
-        <div class="empty-actions">
-          <button mat-flat-button color="primary" (click)="openAddPerson()">
+        >
+          <button actions mat-flat-button color="primary" (click)="openAddPerson()">
             <lucide-icon name="plus" />
             Add a person
           </button>
-        </div>
+        </app-empty-state>
       } @else {
         <section class="summary app-card">
           <div class="summary-main">
@@ -94,9 +99,7 @@ import {
           <section class="person-card app-card">
             <div class="person-head">
               <div class="person-info">
-                <div class="avatar" [style.background]="avatarColor(balance.name)">
-                  {{ initial(balance.name) }}
-                </div>
+                <app-avatar [name]="balance.name" />
                 <div>
                   <h2>{{ balance.name }}</h2>
                   <span class="record-count">
@@ -128,39 +131,25 @@ import {
               </button>
             </div>
 
-            <div class="history-head">Transaction history</div>
             @if (balance.records.length > 0) {
-              <ul class="history-list">
+              <app-history-list heading="Transaction history">
                 @for (record of balance.records; track record.id) {
-                  <li class="history-row">
-                    <div class="history-icon" [class.returned]="record.direction === 'returned'">
-                      <lucide-icon
-                        [name]="record.direction === 'received' ? 'arrow-down' : 'arrow-up'"
-                      />
-                    </div>
-                    <div class="history-main">
-                      <div class="history-title">
-                        {{ record.direction === 'received' ? 'Money received' : 'Money returned' }}
-                      </div>
-                      <div class="history-meta">
-                        {{ record.occurred_on | date: 'MMM d, y' }} ·
-                        {{ record.payment_mode === 'bank' ? 'Bank' : 'Cash' }}
-                        @if (record.notes) {
-                          · {{ record.notes }}
-                        }
-                      </div>
-                    </div>
-                    <div
-                      class="history-amount"
-                      [class.received]="record.direction === 'received'"
-                      [class.returned]="record.direction === 'returned'"
-                    >
-                      {{
-                        record.amount
-                          | signedMoney: (record.direction === 'received' ? 'in' : 'out')
-                      }}
-                    </div>
+                  <app-list-row
+                    [icon]="record.direction === 'received' ? 'arrow-down' : 'arrow-up'"
+                    [tone]="record.direction === 'received' ? 'positive' : 'negative'"
+                    [title]="record.direction === 'received' ? 'Money received' : 'Money returned'"
+                    [meta]="
+                      (record.occurred_on | date: 'MMM d, y') +
+                      ' · ' +
+                      (record.payment_mode === 'bank' ? 'Bank' : 'Cash') +
+                      (record.notes ? ' · ' + record.notes : '')
+                    "
+                    [amount]="
+                      record.amount | signedMoney: (record.direction === 'received' ? 'in' : 'out')
+                    "
+                  >
                     <button
+                      row-actions
                       mat-icon-button
                       type="button"
                       aria-label="Delete money-held record"
@@ -168,9 +157,9 @@ import {
                     >
                       <lucide-icon name="trash-2" />
                     </button>
-                  </li>
+                  </app-list-row>
                 }
-              </ul>
+              </app-history-list>
             } @else {
               <div class="history-empty">No transactions recorded yet.</div>
             }
@@ -205,19 +194,6 @@ import {
       .add-person-btn lucide-icon {
         width: 17px;
         height: 17px;
-      }
-      .empty-actions {
-        display: flex;
-        justify-content: center;
-        margin-top: 16px;
-      }
-      .empty-actions button {
-        border-radius: 999px;
-      }
-      .empty-actions lucide-icon {
-        width: 17px;
-        height: 17px;
-        margin-right: 5px;
       }
       .summary {
         display: flex;
@@ -284,17 +260,6 @@ import {
         justify-content: space-between;
         gap: 12px;
       }
-      .avatar {
-        display: grid;
-        place-items: center;
-        width: 40px;
-        height: 40px;
-        border-radius: 999px;
-        color: var(--mat-sys-on-primary);
-        font-size: 15px;
-        font-weight: 700;
-        flex: 0 0 auto;
-      }
       h2 {
         margin: 0;
         color: var(--app-ink);
@@ -345,6 +310,13 @@ import {
         background: var(--app-negative-soft) !important;
         color: var(--app-negative) !important;
       }
+      .person-actions .return-btn[disabled],
+      .person-actions .return-btn.mat-mdc-button-disabled {
+        border-color: var(--app-hairline) !important;
+        background: var(--app-bg-hover) !important;
+        color: var(--app-ink-muted) !important;
+        cursor: not-allowed;
+      }
       .person-actions .receive-btn:hover {
         background: rgba(22, 163, 74, 0.2) !important;
       }
@@ -355,69 +327,6 @@ import {
         width: 16px;
         height: 16px;
         margin-right: 4px;
-      }
-      .history-head {
-        margin-top: 18px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--app-hairline);
-        color: var(--app-ink-muted);
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .history-list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      .history-row {
-        display: grid;
-        grid-template-columns: 30px minmax(0, 1fr) auto auto;
-        gap: 9px;
-        align-items: center;
-        padding: 10px 0;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .history-row:last-child {
-        border-bottom: 0;
-      }
-      .history-icon.returned {
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-      }
-      .history-title {
-        color: var(--app-ink);
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .history-meta {
-        margin-top: 2px;
-        overflow: hidden;
-        color: var(--app-ink-muted);
-        font-size: 11px;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .history-amount {
-        font-size: 13px;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-      .history-amount.received {
-        color: var(--app-positive);
-      }
-      .history-amount.returned {
-        color: var(--app-negative);
-      }
-      .history-row button {
-        width: 32px;
-        height: 32px;
-      }
-      .history-row button lucide-icon {
-        width: 17px;
-        height: 17px;
       }
       @media (max-width: 480px) {
         .add-person-btn span {
@@ -431,27 +340,15 @@ import {
         .person-head {
           align-items: flex-start;
         }
-        .history-row {
-          grid-template-columns: 30px minmax(0, 1fr) auto;
-        }
-        .history-row button {
-          grid-column: 3;
-          grid-row: 1;
-        }
-        .history-amount {
-          grid-column: 2;
-          grid-row: 2;
-          justify-self: start;
-        }
       }
     `,
   ],
 })
 export class MoneyHeldPage {
+  private readonly toast = inject(ToastService);
   private readonly moneyHeldService = inject(MoneyHeldService);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly sheets = inject(AppSheetsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly moneyHeldEnabled = computed(
@@ -473,22 +370,15 @@ export class MoneyHeldPage {
     });
   }
 
-  readonly initial = getInitial;
-  readonly avatarColor = getAvatarColor;
-
   openAddPerson(): void {
-    this.dialog.open(AddMoneyHeldPersonDialogComponent, { width: '420px' });
+    this.sheets.openAddMoneyHeldPerson();
   }
 
   openRecord(balance: MoneyHeldBalance, direction: 'received' | 'returned'): void {
-    const data: RecordMoneyHeldSheetData = {
+    this.sheets.openMoneyHeld({
       heldPersonId: balance.id,
       personName: balance.name,
       direction,
-    };
-    this.bottomSheet.open(RecordMoneyHeldSheetComponent, {
-      data,
-      panelClass: 'quick-add-sheet',
     });
   }
 
@@ -503,11 +393,9 @@ export class MoneyHeldPage {
     if (!ok) return;
     try {
       await this.moneyHeldService.delete(record);
-      this.snack.open('Money-held record deleted.', undefined, { duration: 2000 });
+      this.toast.success('Money-held record deleted.');
     } catch (error: unknown) {
-      this.snack.open(errText(error, 'Couldn’t delete — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Couldn’t delete — please try again.');
     }
   }
 }

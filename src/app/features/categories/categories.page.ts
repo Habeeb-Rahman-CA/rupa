@@ -10,22 +10,22 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { CategoriesService } from '../../core/services/categories.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
-import { ManageDataTabsComponent } from '../../shared/components/manage-data-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { Category, isSavingsCategory } from '../../core/models/domain.models';
-import { CategoryDialogComponent } from './category-dialog.component';
-import { errText } from '../../shared/utils/error-utils';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
 import { colorFor, iconFor } from '../../shared/utils/category-utils';
+import { ToastService } from '../../core/ui/toast.service';
+import { withSubmit } from '../../shared/utils/with-submit';
 
 @Component({
   selector: 'app-categories-page',
@@ -36,7 +36,7 @@ import { colorFor, iconFor } from '../../shared/utils/category-utils';
     MatButtonToggleModule,
     LucideAngularModule,
     PageHeaderComponent,
-    ManageDataTabsComponent,
+    AppSectionTabsComponent,
     EmptyStateComponent,
     LoadingStateComponent,
     SwipeableRowComponent,
@@ -49,7 +49,17 @@ import { colorFor, iconFor } from '../../shared/utils/category-utils';
         </button>
       </app-page-header>
 
-      <app-manage-data-tabs />
+      <app-section-tabs
+        [tabs]="[
+          {
+            icon: 'tags',
+            label: 'Categories',
+            hint: 'Income & expense groups',
+            link: '/categories',
+          },
+          { icon: 'users', label: 'People', hint: 'Friends & family', link: '/people' },
+        ]"
+      />
 
       @if (isLoading() && categories().length === 0) {
         <app-loading-state label="Loading categories…" />
@@ -381,9 +391,10 @@ import { colorFor, iconFor } from '../../shared/utils/category-utils';
   ],
 })
 export class CategoriesPage {
+  private readonly toast = inject(ToastService);
   private readonly service = inject(CategoriesService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly sheets = inject(AppSheetsService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly categoriesEnabled = computed(
@@ -413,9 +424,7 @@ export class CategoriesPage {
   }
 
   openAddDialog(): void {
-    this.dialog.open(CategoryDialogComponent, {
-      width: '420px',
-    });
+    this.sheets.openAddCategory();
   }
 
   async confirmRemove(c: Category): Promise<void> {
@@ -435,25 +444,19 @@ export class CategoriesPage {
     try {
       await this.service.delete(id);
     } catch (e: unknown) {
-      this.snack.open(errText(e, 'Couldn’t delete — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(e, 'Couldn’t delete — please try again.');
     }
   }
 
   async seed(): Promise<void> {
-    if (this.submitting()) return;
-    this.submitting.set(true);
-    try {
-      await this.service.seedDefaults();
-      this.snack.open('Common categories added — you’re set.', undefined, { duration: 2500 });
-    } catch (e: unknown) {
-      this.snack.open(errText(e, 'Couldn’t seed — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
-    } finally {
-      this.submitting.set(false);
-    }
+    await withSubmit(
+      this.submitting,
+      async () => {
+        await this.service.seedDefaults();
+        this.toast.success('Common categories added — you’re set.');
+      },
+      (e) => this.toast.error(e, 'Couldn’t seed — please try again.'),
+    );
   }
 
   readonly iconFor = iconFor;

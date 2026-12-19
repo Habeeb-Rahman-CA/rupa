@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
-import { LucideAngularModule } from 'lucide-angular';
+import { MatDialogRef } from '@angular/material/dialog';
+import { OverlayShellComponent } from './overlay-shell.component';
 
 /**
  * Explicit consent prompt shown before a receipt image is sent to an
@@ -15,17 +14,19 @@ import { LucideAngularModule } from 'lucide-angular';
   selector: 'app-ai-consent-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatDialogModule, MatButtonModule, LucideAngularModule],
+  imports: [OverlayShellComponent],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div class="header-text">
-          <h2 mat-dialog-title>Scan receipts with AI?</h2>
-          <p class="dialog-subtitle">How rūpa reads your receipt photos.</p>
-        </div>
-      </header>
-
-      <mat-dialog-content class="dialog-content">
+    <app-overlay-shell
+      mode="dialog"
+      title="Scan receipts with AI?"
+      subtitle="How rūpa reads your receipt photos."
+      maxWidth="480px"
+      cancelLabel="Don’t allow"
+      primaryLabel="Allow"
+      (cancelClick)="close(false)"
+      (primaryClick)="close(true)"
+    >
+      <div class="consent-body">
         <p>
           To read the amount and merchant, rūpa sends the photo you choose to an
           <strong>external AI provider</strong>.
@@ -41,97 +42,32 @@ import { LucideAngularModule } from 'lucide-angular';
         <p class="decline-note">
           Prefer not to? Choose <strong>Don’t allow</strong> and enter the details manually instead.
         </p>
-      </mat-dialog-content>
-
-      <mat-dialog-actions align="end" class="dialog-actions">
-        <button mat-button type="button" class="cancel-btn" (click)="close(false)">
-          Don’t allow
-        </button>
-        <button mat-flat-button color="primary" type="button" (click)="close(true)">Allow</button>
-      </mat-dialog-actions>
-    </div>
+      </div>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        max-width: 480px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      /* Header — matches the app's standard dialog header (icon tile + text). */
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .header-icon {
-        display: grid;
-        place-items: center;
-        width: 38px;
-        height: 38px;
-        flex: 0 0 auto;
-        border-radius: 12px;
-        background: var(--app-accent-soft);
-        color: var(--app-accent);
-      }
-      .header-icon lucide-icon {
-        width: 19px;
-        height: 19px;
-      }
-      .header-text {
-        min-width: 0;
-      }
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-      }
-      .dialog-subtitle {
-        margin: 4px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-
-      .dialog-content {
-        padding: 16px !important;
+      .consent-body {
         color: var(--app-ink-muted);
         font-size: 14px;
         line-height: 1.5;
       }
-      .dialog-content p {
+      .consent-body p {
         margin: 0 0 10px;
       }
-      .dialog-content ul {
+      .consent-body ul {
         margin: 0 0 10px;
         padding-left: 18px;
       }
-      .dialog-content li {
+      .consent-body li {
         margin-bottom: 4px;
       }
-      .dialog-content strong {
+      .consent-body strong {
         color: var(--app-ink);
       }
       .decline-note {
         margin-bottom: 0 !important;
         font-size: 13px;
-      }
-
-      .dialog-actions {
-        padding: 0 16px 12px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      .cancel-btn {
-        color: var(--app-ink-muted) !important;
       }
     `,
   ],

@@ -19,6 +19,9 @@ import { LucideAngularModule } from 'lucide-angular';
       @if (message()) {
         <p>{{ message() }}</p>
       }
+      <div class="empty-actions">
+        <ng-content select="[actions]" />
+      </div>
     </div>
   `,
   styles: [
@@ -61,6 +64,20 @@ import { LucideAngularModule } from 'lucide-angular';
         max-width: 320px;
         font-size: 14px;
         color: var(--app-ink-muted);
+      }
+      .empty-actions {
+        display: flex;
+        justify-content: center;
+      }
+      .empty-actions:has(*) {
+        margin-top: 16px;
+      }
+      .empty-actions button {
+        border-radius: 999px;
+      }
+      .empty-actions lucide-icon {
+        width: 17px;
+        height: 17px;
       }
     `,
   ],

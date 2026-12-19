@@ -10,22 +10,21 @@ import {
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
-import { ManageDataTabsComponent } from '../../shared/components/manage-data-tabs.component';
+import { AppSectionTabsComponent } from '../../shared/components/app-section-tabs.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state.component';
+import { AppAvatarComponent } from '../../shared/components/app-avatar.component';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
 import { SwipeableRowComponent } from '../../shared/components/swipeable-row.component';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { PeopleService } from '../../core/services/people.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
 import { Person } from '../../core/models/domain.models';
-import { PersonDialogComponent } from './person-dialog.component';
-import { getAvatarColor, getInitial } from '../../shared/utils/avatar-utils';
-import { errText } from '../../shared/utils/error-utils';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { ToastService } from '../../core/ui/toast.service';
 
 @Component({
   selector: 'app-people-page',
@@ -35,9 +34,10 @@ import { errText } from '../../shared/utils/error-utils';
     MatButtonModule,
     LucideAngularModule,
     PageHeaderComponent,
-    ManageDataTabsComponent,
+    AppSectionTabsComponent,
     EmptyStateComponent,
     LoadingStateComponent,
+    AppAvatarComponent,
     TextFieldComponent,
     SwipeableRowComponent,
   ],
@@ -49,7 +49,17 @@ import { errText } from '../../shared/utils/error-utils';
         </button>
       </app-page-header>
 
-      <app-manage-data-tabs />
+      <app-section-tabs
+        [tabs]="[
+          {
+            icon: 'tags',
+            label: 'Categories',
+            hint: 'Income & expense groups',
+            link: '/categories',
+          },
+          { icon: 'users', label: 'People', hint: 'Friends & family', link: '/people' },
+        ]"
+      />
 
       @if (isLoading() && people().length === 0) {
         <app-loading-state label="Loading people…" />
@@ -95,9 +105,7 @@ import { errText } from '../../shared/utils/error-utils';
             @for (p of filteredPeople(); track p.id) {
               <app-swipeable-row (delete)="confirmRemove(p)">
                 <div class="row">
-                  <div class="avatar" [style.background]="avatarColor(p.name)">
-                    {{ initial(p.name) }}
-                  </div>
+                  <app-avatar [name]="p.name" />
                   <div class="mid">
                     <div class="title">{{ p.name }}</div>
                   </div>
@@ -192,16 +200,6 @@ import { errText } from '../../shared/utils/error-utils';
         border: 1px solid var(--app-hairline);
         box-shadow: var(--app-shadow-sm);
       }
-      .avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: 999px;
-        display: grid;
-        place-items: center;
-        color: var(--mat-sys-on-primary);
-        font-weight: 700;
-        font-size: 15px;
-      }
       .title {
         font-size: 14px;
         font-weight: 600;
@@ -211,9 +209,10 @@ import { errText } from '../../shared/utils/error-utils';
   ],
 })
 export class PeoplePage {
+  private readonly toast = inject(ToastService);
   private readonly service = inject(PeopleService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly sheets = inject(AppSheetsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
@@ -269,9 +268,7 @@ export class PeoplePage {
   }
 
   openAddDialog(): void {
-    this.dialog.open(PersonDialogComponent, {
-      width: '400px',
-    });
+    this.sheets.openAddPerson();
   }
 
   async confirmRemove(p: Person): Promise<void> {
@@ -291,12 +288,7 @@ export class PeoplePage {
     try {
       await this.service.delete(id);
     } catch (e: unknown) {
-      this.snack.open(errText(e, 'Couldn’t delete — please try again.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(e, 'Couldn’t delete — please try again.');
     }
   }
-
-  readonly initial = getInitial;
-  readonly avatarColor = getAvatarColor;
 }

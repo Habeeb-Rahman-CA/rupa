@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import {
@@ -10,7 +9,10 @@ import {
   ImportCounts,
 } from '../../core/services/data-transfer.service';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
-import { errorText } from '../../shared/utils/error-utils';
+import { getErrorMessage } from '../../shared/utils/error-utils';
+import { ToastService } from '../../core/ui/toast.service';
+import { AppNoticeComponent } from '../../shared/components/app-notice.component';
+import { OverlayShellComponent } from '../../shared/components/overlay-shell.component';
 
 type Stage = 'preview' | 'confirm' | 'done';
 
@@ -18,106 +20,105 @@ type Stage = 'preview' | 'confirm' | 'done';
   selector: 'app-import-data-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatDialogModule, MatButtonModule, LucideAngularModule, TextFieldComponent],
+  imports: [
+    MatButtonModule,
+    LucideAngularModule,
+    TextFieldComponent,
+    AppNoticeComponent,
+    OverlayShellComponent,
+  ],
   template: `
-    <div class="dialog-container">
-      <header class="dialog-header">
-        <div class="header-text">
-          <h2 mat-dialog-title>{{ title() }}</h2>
-          <p class="dialog-subtitle">{{ subtitle() }}</p>
-        </div>
-      </header>
+    <app-overlay-shell
+      mode="sheet"
+      [customFooter]="true"
+      [title]="title()"
+      [subtitle]="subtitle()"
+      maxWidth="420px"
+    >
+      @if (error(); as err) {
+        <app-notice type="error" icon="alert-circle" [message]="err" />
+      }
 
-      <mat-dialog-content class="dialog-content">
-        @if (error(); as err) {
-          <div class="error-notice" role="alert">
-            <lucide-icon name="alert-circle" />
-            <span>{{ err }}</span>
+      @if (stage() === 'preview') {
+        <p class="hint">
+          Choose an exported file produced by Rupa. Every sheet in the workbook will be restored,
+          replacing all data in this account. IDs are preserved exactly as exported.
+        </p>
+        <input
+          type="file"
+          accept=".xlsx"
+          #fileInput
+          (change)="onFileSelected($event)"
+          class="hidden-input"
+        />
+        <button
+          mat-flat-button
+          type="button"
+          class="pill-btn"
+          [disabled]="busy()"
+          (click)="fileInput.click()"
+        >
+          <lucide-icon name="upload" /> Choose file…
+        </button>
+
+        @if (counts(); as c) {
+          <div class="preview-card">
+            <h3 class="preview-title">Sheets in file</h3>
+            <ul class="preview-list">
+              @for (entry of sheetEntries(); track entry.table) {
+                <li class="preview-row">
+                  <span class="preview-table">{{ entry.table }}</span>
+                  <span class="preview-count">{{ entry.count }}</span>
+                </li>
+              }
+            </ul>
+            <p class="preview-total">
+              Total: {{ totalRows() }} row{{ totalRows() === 1 ? '' : 's' }}
+            </p>
           </div>
-        }
 
-        @if (stage() === 'preview') {
-          <p class="hint">
-            Choose an exported file produced by Rupa. Every sheet in the workbook will be restored,
-            replacing all data in this account. IDs are preserved exactly as exported.
-          </p>
-          <input
-            type="file"
-            accept=".xlsx"
-            #fileInput
-            (change)="onFileSelected($event)"
-            class="hidden-input"
-          />
-          <button
-            mat-flat-button
-            type="button"
-            class="pill-btn"
-            [disabled]="busy()"
-            (click)="fileInput.click()"
-          >
-            <lucide-icon name="upload" /> Choose file…
-          </button>
-
-          @if (counts(); as c) {
-            <div class="preview-card">
-              <h3 class="preview-title">Sheets in file</h3>
-              <ul class="preview-list">
-                @for (entry of sheetEntries(); track entry.table) {
-                  <li class="preview-row">
-                    <span class="preview-table">{{ entry.table }}</span>
-                    <span class="preview-count">{{ entry.count }}</span>
-                  </li>
-                }
-              </ul>
-              <p class="preview-total">
-                Total: {{ totalRows() }} row{{ totalRows() === 1 ? '' : 's' }}
-              </p>
+          @if (accountHasData()) {
+            <div class="warning-card">
+              <lucide-icon name="alert-triangle" />
+              <span class="warning-text">
+                This account already has data. Importing will
+                <strong>wipe and replace</strong> everything.
+              </span>
             </div>
-
-            @if (accountHasData()) {
-              <div class="warning-card">
-                <lucide-icon name="alert-triangle" />
-                <span class="warning-text">
-                  This account already has data. Importing will
-                  <strong>wipe and replace</strong> everything.
-                </span>
-              </div>
-            }
-
-            <app-text-field
-              label="Type IMPORT to confirm"
-              placeholder="IMPORT"
-              leadIcon="alert-circle"
-              [value]="confirmText()"
-              (valueChange)="confirmText.set($any($event) ?? '')"
-              (enter)="execute()"
-            />
           }
-        }
 
-        @if (stage() === 'confirm') {
-          <div class="summary">
-            <p class="summary-title">
-              Importing {{ totalRows() }} row{{ totalRows() === 1 ? '' : 's' }} across
-              {{ sheetEntries().length }} sheets
-            </p>
-          </div>
-          <p class="hint strong">This cannot be undone. Recovery is not possible after import.</p>
+          <app-text-field
+            label="Type IMPORT to confirm"
+            placeholder="IMPORT"
+            leadIcon="alert-circle"
+            [value]="confirmText()"
+            (valueChange)="confirmText.set($any($event) ?? '')"
+            (enter)="execute()"
+          />
         }
+      }
 
-        @if (stage() === 'done') {
-          <div class="done-card">
-            <lucide-icon name="check-circle" class="done-icon" />
-            <h3 class="done-title">Import complete</h3>
-            <p class="done-hint">
-              Your data has been restored. The app will reload so every service starts from the
-              imported data.
-            </p>
-          </div>
-        }
-      </mat-dialog-content>
+      @if (stage() === 'confirm') {
+        <div class="summary">
+          <p class="summary-title">
+            Importing {{ totalRows() }} row{{ totalRows() === 1 ? '' : 's' }} across
+            {{ sheetEntries().length }} sheets
+          </p>
+        </div>
+        <p class="hint strong">This cannot be undone. Recovery is not possible after import.</p>
+      }
 
-      <mat-dialog-actions align="end" class="dialog-actions">
+      @if (stage() === 'done') {
+        <div class="done-card">
+          <lucide-icon name="check-circle" class="done-icon" />
+          <h3 class="done-title">Import complete</h3>
+          <p class="done-hint">
+            Your data has been restored. The app will reload so every service starts from the
+            imported data.
+          </p>
+        </div>
+      }
+      <ng-container overlay-actions>
         <button mat-button type="button" class="cancel-btn" [disabled]="busy()" (click)="back()">
           {{ stage() === 'preview' ? 'Cancel' : 'Back' }}
         </button>
@@ -147,71 +148,11 @@ type Stage = 'preview' | 'confirm' | 'done';
             }
           </button>
         }
-      </mat-dialog-actions>
-    </div>
+      </ng-container>
+    </app-overlay-shell>
   `,
   styles: [
     `
-      .dialog-container {
-        padding: 4px;
-        min-width: 340px;
-        max-width: 420px;
-        background: var(--app-surface);
-        color: var(--app-ink);
-        font-family: inherit;
-      }
-
-      .dialog-header {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        padding: 4px 16px 14px;
-        border-bottom: 1px solid var(--app-hairline);
-      }
-      .header-text {
-        min-width: 0;
-      }
-      h2 {
-        margin: 0 !important;
-        padding: 0 !important;
-        font-size: 18px !important;
-        font-weight: 700 !important;
-        line-height: 1.2 !important;
-        color: var(--app-ink) !important;
-      }
-      .dialog-subtitle {
-        margin: 4px 0 0;
-        color: var(--app-ink-muted);
-        font-size: 12px;
-        line-height: 1.35;
-      }
-
-      .dialog-content {
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-        min-width: 340px;
-        max-height: 60vh;
-        padding: 16px !important;
-      }
-      .error-notice {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 10px 12px;
-        border-radius: 12px;
-        background: var(--app-negative-soft);
-        color: var(--app-negative);
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 1.35;
-      }
-      .error-notice lucide-icon {
-        width: 16px;
-        height: 16px;
-        flex: 0 0 auto;
-      }
-
       .hint {
         margin: 0;
         color: var(--app-ink-muted);
@@ -323,16 +264,7 @@ type Stage = 'preview' | 'confirm' | 'done';
         line-height: 1.45;
       }
 
-      .dialog-actions {
-        padding: 0 16px 12px;
-      }
-      .dialog-actions button {
-        border-radius: 999px;
-      }
-      .dialog-actions .cancel-btn {
-        color: var(--app-ink-muted) !important;
-      }
-      .dialog-actions .danger-flat {
+      .danger-flat {
         background: var(--app-negative, #dc2626) !important;
         color: #fff !important;
       }
@@ -343,9 +275,9 @@ type Stage = 'preview' | 'confirm' | 'done';
   ],
 })
 export class ImportDataDialogComponent {
-  readonly ref = inject<MatDialogRef<ImportDataDialogComponent, boolean>>(MatDialogRef);
+  readonly ref = inject<MatBottomSheetRef<ImportDataDialogComponent, boolean>>(MatBottomSheetRef);
+  private readonly toast = inject(ToastService);
   private readonly dataTransfer = inject(DataTransferService);
-  private readonly snackBar = inject(MatSnackBar);
 
   readonly stage = signal<Stage>('preview');
   readonly busy = signal(false);
@@ -422,7 +354,7 @@ export class ImportDataDialogComponent {
       }
       this.counts.set(counts);
     } catch (err: unknown) {
-      this.error.set(errorText(err, 'Could not read the export file.'));
+      this.error.set(getErrorMessage(err, 'Could not read the export file.'));
     } finally {
       this.busy.set(false);
     }
@@ -451,11 +383,11 @@ export class ImportDataDialogComponent {
     this.error.set(null);
     try {
       await this.dataTransfer.importXlsx(file);
-      this.snackBar.open('Your data has been imported.', undefined, { duration: 2500 });
+      this.toast.success('Your data has been imported.');
       this.stage.set('done');
       this.dataTransfer.reloadAfterImport();
     } catch (err: unknown) {
-      this.error.set(errorText(err, 'Could not import your data.'));
+      this.error.set(getErrorMessage(err, 'Could not import your data.'));
       this.busy.set(false);
     }
   }
@@ -467,6 +399,6 @@ export class ImportDataDialogComponent {
       this.stage.set('preview');
       return;
     }
-    this.ref.close(false);
+    this.ref.dismiss(false);
   }
 }

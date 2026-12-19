@@ -7,10 +7,9 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { MatBottomSheet } from '@angular/material/bottom-sheet';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { AccountTransfer } from '../../core/models/domain.models';
@@ -22,8 +21,9 @@ import { LoadingStateComponent } from '../../shared/components/loading-state.com
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
 import { SignedMoneyPipe } from '../../shared/pipes/signed-money.pipe';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
-import { errText } from '../../shared/utils/error-utils';
-import { TransferSheetComponent, TransferSheetData } from './transfer-sheet.component';
+import { AppSheetsService } from '../../core/ui/app-sheets.service';
+import { ToastService } from '../../core/ui/toast.service';
+import { formatInr } from '../../shared/utils/currency-utils';
 
 @Component({
   selector: 'app-transfers-page',
@@ -71,13 +71,12 @@ import { TransferSheetComponent, TransferSheetData } from './transfer-sheet.comp
           icon="arrow-left-right"
           title="No transfers yet"
           message="Move money between your accounts without affecting income or expense totals."
-        />
-        <div class="empty-actions">
-          <button mat-flat-button color="primary" (click)="openAdd()">
+        >
+          <button actions mat-flat-button color="primary" (click)="openAdd()">
             <lucide-icon name="arrow-left-right" />
             Make a transfer
           </button>
-        </div>
+        </app-empty-state>
       } @else {
         <section class="summary app-card">
           <div class="summary-icon"><lucide-icon name="arrow-left-right" /></div>
@@ -164,19 +163,6 @@ import { TransferSheetComponent, TransferSheetData } from './transfer-sheet.comp
       .add-transfer-btn lucide-icon {
         width: 17px;
         height: 17px;
-      }
-      .empty-actions {
-        display: flex;
-        justify-content: center;
-        margin-top: 16px;
-      }
-      .empty-actions button {
-        border-radius: 999px;
-      }
-      .empty-actions lucide-icon {
-        width: 17px;
-        height: 17px;
-        margin-right: 5px;
       }
       .summary {
         display: flex;
@@ -349,11 +335,11 @@ import { TransferSheetComponent, TransferSheetData } from './transfer-sheet.comp
   ],
 })
 export class TransfersPage {
+  private readonly toast = inject(ToastService);
   private readonly transfersService = inject(TransfersService);
   private readonly bankAccountsService = inject(BankAccountsService);
-  private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly sheets = inject(AppSheetsService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
 
   readonly transfersEnabled = computed(
@@ -375,17 +361,14 @@ export class TransfersPage {
 
   openAdd(): void {
     if (this.accounts().length < 2) {
-      this.snack.open('Add at least two bank accounts first.', undefined, { duration: 2500 });
+      this.toast.info('Add at least two bank accounts first.');
       return;
     }
-    this.bottomSheet.open(TransferSheetComponent, { panelClass: 'quick-add-sheet' });
+    this.sheets.openTransfer();
   }
 
   openEdit(transfer: AccountTransfer): void {
-    this.bottomSheet.open(TransferSheetComponent, {
-      data: { transfer } satisfies TransferSheetData,
-      panelClass: 'quick-add-sheet',
-    });
+    this.sheets.openTransfer(transfer);
   }
 
   accountLabel(id: string): string {
@@ -396,7 +379,7 @@ export class TransfersPage {
   async confirmDelete(transfer: AccountTransfer): Promise<void> {
     const ok = await openConfirm(this.dialog, {
       title: 'Delete transfer?',
-      message: `This will return ₹${transfer.amount} to the source account and remove both linked ledger entries.`,
+      message: `This will return ${formatInr(transfer.amount)} to the source account and remove both linked ledger entries.`,
       confirmLabel: 'Delete',
       destructive: true,
       icon: 'trash-2',
@@ -405,11 +388,9 @@ export class TransfersPage {
 
     try {
       await this.transfersService.delete(transfer.id);
-      this.snack.open('Transfer deleted.', undefined, { duration: 2000 });
+      this.toast.success('Transfer deleted.');
     } catch (error: unknown) {
-      this.snack.open(errText(error, 'Could not delete the transfer.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(error, 'Could not delete the transfer.');
     }
   }
 }

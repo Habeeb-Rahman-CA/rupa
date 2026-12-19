@@ -12,7 +12,6 @@ import { Router } from '@angular/router';
 
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { PageHeaderComponent } from '../../shared/components/page-header.component';
@@ -34,7 +33,7 @@ import { AppSettingsService } from '../../core/services/app-settings.service';
 import { AudioCaptureService } from '../../core/services/audio-capture.service';
 import { SpeechToTextService } from '../../core/services/speech-to-text.service';
 import { ApplicationFeaturesService } from '../../core/services/application-features.service';
-import { errText } from '../../shared/utils/error-utils';
+import { ToastService } from '../../core/ui/toast.service';
 
 /** A quick-action answer flattened for rendering. */
 interface QuickResult {
@@ -801,12 +800,7 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
         border: 2px solid currentColor;
         border-top-color: transparent;
         border-radius: 999px;
-        animation: spin 0.7s linear infinite;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+        animation: app-spin 0.7s linear infinite;
       }
 
       .hint {
@@ -843,10 +837,10 @@ const QUICK_META: Record<AiQuickActionType, { title: string; icon: string }> = {
 export class AiAssistantPage {
   readonly svc = inject(AiFinancialAssistantService);
   readonly theme = inject(ThemeService);
+  private readonly toast = inject(ToastService);
   private readonly settings = inject(AppSettingsService);
   private readonly consent = inject(AiConsentService);
   private readonly dialog = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
   private readonly audioCapture = inject(AudioCaptureService);
   private readonly speechToText = inject(SpeechToTextService);
@@ -943,9 +937,7 @@ export class AiAssistantPage {
     try {
       await this.svc.deleteConversation(conversation.id);
     } catch (e: unknown) {
-      this.snack.open(errText(e, 'Could not delete that conversation.'), 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error(e, 'Could not delete that conversation.');
     }
   }
 
@@ -1022,10 +1014,8 @@ export class AiAssistantPage {
     if (this.isListening() || this.svc.isLoading()) return;
 
     if (!this.voiceConfigured()) {
-      this.snack.open(
+      this.toast.error(
         'Voice input is not configured on this device. You can still type your message.',
-        'Dismiss',
-        { duration: 4000 },
       );
       return;
     }
@@ -1037,7 +1027,7 @@ export class AiAssistantPage {
     } catch (err) {
       this.isListening.set(false);
       const message = err instanceof Error ? err.message : 'Microphone access was denied.';
-      this.snack.open(message, 'Dismiss', { duration: 4000 });
+      this.toast.error(message);
       console.error('Audio capture start failed', err);
     }
   }
@@ -1051,16 +1041,12 @@ export class AiAssistantPage {
       blob = result.blob;
     } catch (err) {
       console.error('Audio capture stop failed', err);
-      this.snack.open('Could not finish recording. Try typing your message instead.', 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error('Could not finish recording. Try typing your message instead.');
       return;
     }
 
     if (!blob || blob.size === 0) {
-      this.snack.open('No audio recorded. Try again or type your message.', 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error('No audio recorded. Try again or type your message.');
       return;
     }
 
@@ -1075,9 +1061,7 @@ export class AiAssistantPage {
       }
     } catch (err) {
       console.error('Speech-to-text failed', err);
-      this.snack.open('Voice transcription failed. Try typing your message instead.', 'Dismiss', {
-        duration: 4000,
-      });
+      this.toast.error('Voice transcription failed. Try typing your message instead.');
     }
   }
 

@@ -14,6 +14,7 @@ import { LucideAngularModule } from 'lucide-angular';
 import { MpinService } from '../../core/services/mpin.service';
 import { MpinKeypadComponent } from '../../shared/components/mpin-keypad.component';
 import { MpinDialogComponent } from '../settings/mpin-dialog.component';
+import { OverlayService } from '../../core/ui/overlay.service';
 import { openConfirm } from '../../shared/components/confirm-dialog.component';
 import { TIMEOUTS } from '../../core/time/timeouts';
 
@@ -138,6 +139,7 @@ export class LockPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = inject(MatDialog);
+  private readonly overlays = inject(OverlayService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly busy = signal(false);
@@ -204,11 +206,11 @@ export class LockPage {
     });
     if (!confirmed) return;
 
-    const ref = this.dialog.open(MpinDialogComponent, {
+    const ref = this.overlays.openSheet(MpinDialogComponent, {
       data: { mode: 'reset' },
       disableClose: true,
     });
-    ref.afterClosed().subscribe((saved) => {
+    ref.afterDismissed().subscribe((saved) => {
       if (saved) {
         this.error.set(null);
         const returnUrl = this.returnUrl();

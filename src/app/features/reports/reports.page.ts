@@ -22,6 +22,7 @@ import {
   ReportDetailRow,
 } from './report-detail-dialog.component';
 
+import { OverlayService } from '../../core/ui/overlay.service';
 import { TransactionsService } from '../../core/services/transactions.service';
 import { CategoriesService } from '../../core/services/categories.service';
 import { DebtsService } from '../../core/services/debts.service';
@@ -1248,7 +1249,7 @@ export class ReportsPage {
   private readonly peopleService = inject(PeopleService);
   private readonly appSettings = inject(AppSettingsService);
   private readonly applicationFeatures = inject(ApplicationFeaturesService);
-  private readonly dialog = inject(MatDialog);
+  private readonly overlays = inject(OverlayService);
 
   readonly reportsEnabled = computed(
     () =>
@@ -2103,10 +2104,7 @@ export class ReportsPage {
   }
 
   private openDetail(data: ReportDetailData): void {
-    this.dialog.open(ReportDetailDialogComponent, {
-      data,
-      width: 'min(520px, calc(100vw - 24px))',
-    });
+    this.overlays.openSheet(ReportDetailDialogComponent, { data });
   }
 }
 

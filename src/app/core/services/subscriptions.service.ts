@@ -15,7 +15,8 @@ import { TransactionsService } from './transactions.service';
 import { CategoriesService } from './categories.service';
 import { BankAccountsService } from './bank-accounts.service';
 import { isEqualCurrency, roundCurrency } from '../../shared/utils/currency-utils';
-import { todayIso, toIsoDate } from '../../shared/utils/budget-utils';
+import { todayIso } from '../../shared/utils/budget-utils';
+import { parseIsoDateOrNull, toIsoDate } from '../../shared/utils/date-utils';
 
 export interface CreateSubscriptionInput {
   name: string;
@@ -774,21 +775,18 @@ export function yearlyEquivalent(amount: number, cycle: SubscriptionBillingCycle
 }
 
 export function daysBetween(from: string, to: string): number {
-  const start = parseIsoDate(from).getTime();
-  const end = parseIsoDate(to).getTime();
+  // Unreadable bounds used to reach here as an Invalid Date and yield a NaN
+  // difference; `?? NaN` keeps that behaviour without the detour.
+  const start = parseIsoDateOrNull(from)?.getTime() ?? Number.NaN;
+  const end = parseIsoDateOrNull(to)?.getTime() ?? Number.NaN;
   return Math.round((end - start) / 86_400_000);
 }
 
 function advanceDate(date: string, cycle: SubscriptionBillingCycle): string {
-  const parsed = parseIsoDate(date);
+  const parsed = parseIsoDateOrNull(date) ?? new Date();
   if (cycle === 'weekly') parsed.setDate(parsed.getDate() + 7);
   if (cycle === 'monthly') parsed.setMonth(parsed.getMonth() + 1);
   if (cycle === 'quarterly') parsed.setMonth(parsed.getMonth() + 3);
   if (cycle === 'yearly') parsed.setFullYear(parsed.getFullYear() + 1);
   return toIsoDate(parsed);
-}
-
-function parseIsoDate(value: string): Date {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, (month || 1) - 1, day || 1);
 }

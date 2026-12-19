@@ -3,9 +3,9 @@ import {
   filterTransactions,
   relativeDayLabel,
   summarizeTransactions,
-  toIsoDate,
   WALLET_CATEGORY_ID,
 } from './transaction-filters';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 describe('transaction filters', () => {
   const transactions: Transaction[] = [

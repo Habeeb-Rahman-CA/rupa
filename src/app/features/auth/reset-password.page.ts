@@ -14,6 +14,8 @@ import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '../../core/services/auth.service';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
+import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
+import { withSubmit } from '../../shared/utils/with-submit';
 
 /**
  * Landing page for the password-reset email link.
@@ -33,7 +35,7 @@ import { TextFieldComponent } from '../../shared/components/text-field.component
   selector: 'app-reset-password-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatProgressSpinnerModule, LucideAngularModule, TextFieldComponent],
+  imports: [MatProgressSpinnerModule, LucideAngularModule, TextFieldComponent, AppSpinnerComponent],
   template: `
     <div class="page">
       <!-- Hero -->
@@ -137,7 +139,7 @@ import { TextFieldComponent } from '../../shared/components/text-field.component
             >
               @if (submitting()) {
                 <div class="submit-loading">
-                  <mat-spinner diameter="18" class="submit-spinner" />
+                  <app-spinner size="block" />
                   <span>Resetting…</span>
                 </div>
               } @else {
@@ -307,13 +309,6 @@ import { TextFieldComponent } from '../../shared/components/text-field.component
         color: var(--mat-sys-on-primary);
       }
 
-      .submit-spinner {
-        --mdc-circular-progress-active-indicator-color: var(--mat-sys-on-primary) !important;
-        circle {
-          stroke: var(--mat-sys-on-primary) !important;
-        }
-      }
-
       /* ---------- States (loading / invalid / done) ------------------- */
       .state {
         display: flex;
@@ -448,30 +443,28 @@ export class ResetPasswordPage implements OnInit {
   async submit(): Promise<void> {
     this.touched.set(true);
     this.errorMessage.set(null);
-    if (!this.canSubmit() || this.submitting() || this.done()) return;
+    if (!this.canSubmit() || this.done()) return;
 
-    this.submitting.set(true);
-    const { error } = await this.auth.updatePassword(this.password());
-    this.submitting.set(false);
-
-    if (error) {
-      console.error('auth: password reset failed', error);
-      this.errorMessage.set(friendlyResetError(error));
-      return;
-    }
-
-    this.done.set(true);
-    // Persist so a reload after success shows the "password changed" message
-    // instead of reverting to the form or an "invalid link" state.
-    try {
-      sessionStorage.setItem(
-        this.RESET_DONE_KEY,
-        JSON.stringify({ done: true, email: this.email() }),
-      );
-    } catch {
-      // Storage unavailable — proceed to redirect anyway.
-    }
-    this.scheduleLoginRedirect();
+    let ok = false;
+    await withSubmit(this.submitting, async () => {
+      const { error } = await this.auth.updatePassword(this.password());
+      if (error) {
+        console.error('auth: password reset failed', error);
+        this.errorMessage.set(friendlyResetError(error));
+        return;
+      }
+      ok = true;
+      this.done.set(true);
+      try {
+        sessionStorage.setItem(
+          this.RESET_DONE_KEY,
+          JSON.stringify({ done: true, email: this.email() }),
+        );
+      } catch {
+        // Storage unavailable — proceed to redirect anyway.
+      }
+    });
+    if (ok) this.scheduleLoginRedirect();
   }
 
   /** Invalid link: plain trip back to the login form. */

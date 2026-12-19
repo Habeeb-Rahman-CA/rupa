@@ -23,7 +23,8 @@ import {
   Subscription,
   Wallet,
 } from '../models/domain.models';
-import { todayIso, toIsoDate } from '../../shared/utils/budget-utils';
+import { todayIso } from '../../shared/utils/budget-utils';
+import { toIsoDate } from '../../shared/utils/date-utils';
 
 const OWNER = 'owner-1';
 

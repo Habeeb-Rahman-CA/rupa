@@ -9,14 +9,15 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatDialog } from '@angular/material/dialog';
+import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { LucideAngularModule } from 'lucide-angular';
 
 import { AuthService } from '../../core/services/auth.service';
 import { TextFieldComponent } from '../../shared/components/text-field.component';
+import { AppSpinnerComponent } from '../../shared/components/app-spinner.component';
 import { openContactDialog } from '../legal/contact-dialog.component';
+import { ToastService } from '../../core/ui/toast.service';
+import { withSubmit } from '../../shared/utils/with-submit';
 
 type Mode = 'login' | 'signup';
 
@@ -24,13 +25,7 @@ type Mode = 'login' | 'signup';
   selector: 'app-login-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    FormsModule,
-    RouterLink,
-    MatProgressSpinnerModule,
-    LucideAngularModule,
-    TextFieldComponent,
-  ],
+  imports: [FormsModule, RouterLink, AppSpinnerComponent, LucideAngularModule, TextFieldComponent],
   template: `
     <div class="page">
       <!-- Hero -->
@@ -121,7 +116,7 @@ type Mode = 'login' | 'signup';
           <button type="submit" class="submit" [disabled]="!canSubmit() || submitting()">
             @if (submitting()) {
               <div class="submit-loading">
-                <mat-spinner diameter="18" class="submit-spinner" />
+                <app-spinner size="block" />
                 <span>{{ mode() === 'login' ? 'Logging in…' : 'Signing up…' }}</span>
               </div>
             } @else {
@@ -352,13 +347,6 @@ type Mode = 'login' | 'signup';
         color: var(--mat-sys-on-primary);
       }
 
-      .submit-spinner {
-        --mdc-circular-progress-active-indicator-color: var(--mat-sys-on-primary) !important;
-        circle {
-          stroke: var(--mat-sys-on-primary) !important;
-        }
-      }
-
       .terms-notice {
         margin: 16px 4px 0;
         font-size: 12px;
@@ -427,11 +415,11 @@ type Mode = 'login' | 'signup';
   ],
 })
 export class LoginPage implements OnInit {
+  private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly snack = inject(MatSnackBar);
-  private readonly dialog = inject(MatDialog);
+  private readonly bottomSheet = inject(MatBottomSheet);
 
   readonly mode = signal<Mode>('login');
   readonly submitting = signal(false);
@@ -490,37 +478,36 @@ export class LoginPage implements OnInit {
     this.errorMessage.set(null);
     this.infoMessage.set(null);
     if (!this.canSubmit()) return;
-    this.submitting.set(true);
 
-    const em = this.email().trim();
-    const pw = this.password();
-    const nm = this.name().trim();
+    await withSubmit(this.submitting, async () => {
+      const em = this.email().trim();
+      const pw = this.password();
+      const nm = this.name().trim();
 
-    if (this.mode() === 'signup') {
-      const { data, error } = await this.auth.signUp(em, pw, nm || undefined);
-      this.submitting.set(false);
+      if (this.mode() === 'signup') {
+        const { data, error } = await this.auth.signUp(em, pw, nm || undefined);
+        if (error) {
+          this.errorMessage.set(error.message);
+          return;
+        }
+        if (data.session) {
+          this.router.navigateByUrl(this.getRedirectUrl());
+        } else {
+          this.infoMessage.set(
+            'Almost there — check your email for a confirmation link, then log in.',
+          );
+          this.setMode('login');
+        }
+        return;
+      }
+
+      const { error } = await this.auth.signInWithPassword(em, pw);
       if (error) {
         this.errorMessage.set(error.message);
         return;
       }
-      if (data.session) {
-        this.router.navigateByUrl(this.getRedirectUrl());
-      } else {
-        this.infoMessage.set(
-          'Almost there — check your email for a confirmation link, then log in.',
-        );
-        this.setMode('login');
-      }
-      return;
-    }
-
-    const { error } = await this.auth.signInWithPassword(em, pw);
-    this.submitting.set(false);
-    if (error) {
-      this.errorMessage.set(error.message);
-      return;
-    }
-    this.router.navigateByUrl(this.getRedirectUrl());
+      this.router.navigateByUrl(this.getRedirectUrl());
+    });
   }
 
   private getRedirectUrl(): string {
@@ -554,7 +541,7 @@ export class LoginPage implements OnInit {
   }
 
   openContact(): void {
-    openContactDialog(this.dialog);
+    openContactDialog(this.bottomSheet);
   }
 
   /** One reset request per email per minute, enforced client-side. */
@@ -564,9 +551,7 @@ export class LoginPage implements OnInit {
     const em = this.email().trim();
     if (!isEmail(em)) {
       this.touched.set(true);
-      this.snack.open('Type your email above first, then tap "Forgot password".', undefined, {
-        duration: 3500,
-      });
+      this.toast.warn('Type your email above first, then tap "Forgot password".');
       return;
     }
 
@@ -578,10 +563,8 @@ export class LoginPage implements OnInit {
     }
     const remainingMs = this.RESET_RATE_LIMIT_MS - (now - lastAttempt);
     if (remainingMs > 0) {
-      this.snack.open(
+      this.toast.warn(
         `Please wait ${Math.ceil(remainingMs / 1000)}s before requesting another reset link.`,
-        undefined,
-        { duration: 4000 },
       );
       return;
     }
@@ -597,9 +580,7 @@ export class LoginPage implements OnInit {
     if (error) {
       console.error('auth: password reset failed', error);
     }
-    this.snack.open('If an account exists, a reset link has been sent.', undefined, {
-      duration: 4000,
-    });
+    this.toast.warn('If an account exists, a reset link has been sent.');
   }
 }
 
