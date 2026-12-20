@@ -22,7 +22,7 @@ import { ApplicationFeaturesService } from '@core/platform/application-features.
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { OverviewCardComponent } from '@shared/ui/overview-card.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { CardSkeletonComponent } from '@shared/ui/card-skeleton.component';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
 import { BankAccountDialogComponent } from './bank-account-sheet.component';
@@ -43,7 +43,7 @@ import { OverlayService } from '@core/ui/overlay.service';
     PageHeaderComponent,
     OverviewCardComponent,
     EmptyStateComponent,
-    LoadingStateComponent,
+    CardSkeletonComponent,
     SignedMoneyPipe,
     AppSectionTabsComponent,
   ],
@@ -77,7 +77,7 @@ import { OverlayService } from '@core/ui/overlay.service';
 
       <!-- Cards Display Grid -->
       @if (isLoading() && cards().length === 0) {
-        <app-loading-state label="Loading bank accounts…" />
+        <app-card-skeleton variant="bank-card" ariaLabel="Loading bank accounts…" />
       } @else if (cards().length === 0) {
         <app-empty-state
           icon="credit-card"

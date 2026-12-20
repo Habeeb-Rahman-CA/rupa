@@ -7,6 +7,7 @@ export { AppSectionTabsComponent, type SectionTab } from './ui/app-section-tabs.
 export { AppSpinnerComponent } from './ui/app-spinner.component';
 export { AuthShellComponent } from './ui/auth-shell.component';
 export { ButtonComponent } from './ui/button.component';
+export { CardSkeletonComponent, type CardSkeletonVariant } from './ui/card-skeleton.component';
 export { EmptyStateComponent } from './ui/empty-state.component';
 export {
   IconActionButtonComponent,

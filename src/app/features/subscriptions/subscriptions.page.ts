@@ -25,7 +25,7 @@ import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { AppSectionTabsComponent } from '@shared/ui/app-section-tabs.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
 import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { CardSkeletonComponent } from '@shared/ui/card-skeleton.component';
 import { todayIso } from '@shared/utils/budget-utils';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
 import { openConfirm } from '@shared/overlays/confirm-dialog.component';
@@ -48,7 +48,7 @@ import { OverlayService } from '@core/ui/overlay.service';
     AppSectionTabsComponent,
     EmptyStateComponent,
     IconActionButtonComponent,
-    LoadingStateComponent,
+    CardSkeletonComponent,
     SignedMoneyPipe,
   ],
   template: `
@@ -76,7 +76,11 @@ import { OverlayService } from '@core/ui/overlay.service';
       />
 
       @if (isLoading() && subscriptions().length === 0) {
-        <app-loading-state label="Loading subscriptions…" />
+        <app-card-skeleton
+          variant="subscription"
+          [showOverview]="false"
+          ariaLabel="Loading subscriptions…"
+        />
       } @else if (subscriptions().length === 0) {
         <app-empty-state
           icon="repeat"

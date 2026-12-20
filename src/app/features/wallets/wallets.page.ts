@@ -17,7 +17,7 @@ import { WalletsService } from '@core/data/wallets.service';
 import { ApplicationFeaturesService } from '@core/platform/application-features.service';
 import { EmptyStateComponent } from '@shared/ui/empty-state.component';
 import { IconActionButtonComponent } from '@shared/ui/icon-action-button.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state.component';
+import { CardSkeletonComponent } from '@shared/ui/card-skeleton.component';
 import { PageHeaderComponent } from '@shared/ui/page-header.component';
 import { OverviewCardComponent } from '@shared/ui/overview-card.component';
 import { SignedMoneyPipe } from '@shared/pipes/signed-money.pipe';
@@ -43,7 +43,7 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
     OverviewCardComponent,
     EmptyStateComponent,
     IconActionButtonComponent,
-    LoadingStateComponent,
+    CardSkeletonComponent,
     SignedMoneyPipe,
     AppSectionTabsComponent,
     HistoryListComponent,
@@ -78,7 +78,7 @@ import { AppSheetsService } from '@core/ui/app-sheets.service';
           message="Apply database migration 0011_wallets.sql, then reload the app."
         />
       } @else if (isLoading() && wallets().length === 0) {
-        <app-loading-state label="Loading wallets…" />
+        <app-card-skeleton variant="wallet" ariaLabel="Loading wallets…" />
       } @else if (wallets().length === 0) {
         <app-empty-state
           icon="wallet"
