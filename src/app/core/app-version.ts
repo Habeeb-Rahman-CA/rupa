@@ -2,7 +2,7 @@
  * Single source of truth for the app version shown in the UI.
  * Bump this together with `package.json` when releasing.
  */
-export const APP_VERSION = '1.4.3';
+export const APP_VERSION = '1.4.4';
 
 /**
  * A build tag included alongside the version in some diagnostic surfaces
@@ -24,7 +24,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    title: 'Smoother loading for cards, wallets & subscriptions',
-    body: 'Added clean card-shaped loading placeholders on your Cards, Wallets, and Subscriptions screens so pages feel faster and steadier while loading.',
+    title: 'Profile card layout fix',
+    body: 'Fixed the edit button alignment on the User Settings profile card so everything sits neatly in one row.',
   },
 ];

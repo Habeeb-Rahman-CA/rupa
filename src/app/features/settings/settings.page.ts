@@ -369,34 +369,20 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
       }
 
       .profile-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
         padding: 16px;
         margin: 0 0 16px;
-        position: relative;
       }
 
       .profile-head {
         display: flex;
         align-items: center;
-        gap: 16px;
-      }
-      .edit-card-btn {
-        position: absolute;
-        bottom: 16px;
-        right: 16px;
-        width: 34px;
-        height: 34px;
-        padding: 0;
-        border-radius: 50%;
-        background: var(--app-ink) !important;
-        color: var(--app-ink-inverse) !important;
-        border: none;
-        display: grid;
-        place-items: center;
-      }
-      .edit-card-btn lucide-icon {
-        width: 16px;
-        height: 16px;
-        color: var(--app-ink-inverse) !important;
+        gap: 14px;
+        flex: 1;
+        min-width: 0;
       }
       .profile-info {
         min-width: 0;
@@ -407,12 +393,18 @@ const STATUS_META: Record<PushStatus, { label: string; hint: string }> = {
         font-size: 17px;
         font-weight: 700;
         letter-spacing: -0.01em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .profile-email {
         margin: 2px 0 0;
         color: var(--app-ink-muted);
         font-size: 13px;
         line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .profile-hint {
         margin: 10px 0 0;

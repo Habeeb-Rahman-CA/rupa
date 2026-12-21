@@ -1,10 +1,10 @@
 {
-  "version": "1.4.3",
+  "version": "1.4.4",
   "channel": "stable",
   "notes": [
     {
-      "title": "Smoother loading for cards, wallets & subscriptions",
-      "body": "Added clean card-shaped loading placeholders on your Cards, Wallets, and Subscriptions screens so pages feel faster and steadier while loading."
+      "title": "Profile card layout fix",
+      "body": "Fixed the edit button alignment on the User Settings profile card so everything sits neatly in one row."
     }
   ]
 }
